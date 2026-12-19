@@ -230,7 +230,7 @@ final class ServerSceneRenderer {
     }
 
     static Rendered develop(BufferedImage photograph, PhotoProfile profile) {
-        profile.develop(photograph);
+        profile.developCapture(photograph);
 
         // 两次精确减半，单张相纸的每个像素汇聚 4×4 条射线。先缩小，最后才加框和量化。
         var half = resize(photograph, IMAGE_WIDTH / 2, IMAGE_HEIGHT / 2);

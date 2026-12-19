@@ -87,7 +87,6 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
     /** 在相纸边框与地图量化前冲洗。仅修改调用方提供的工作副本。 */
     public void develop(BufferedImage image) {
         if (equals(CLEAR)) return;
-        optics.applyLensEffects(image);
         int width = image.getWidth(), height = image.getHeight();
         // sRGB -> 线性曝光 -> sRGB，查表避免逐像素 pow。
         double compensation = optics.mode() == Optics.Mode.M ? 0 : settings.correction(image);
@@ -143,6 +142,13 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
             }
             image.setRGB(0, y, width, 1, row, 0, width);
         }
+    }
+
+    /** 最终成片入口。取景测光和暗房预览只调用 develop，避免预览重复应用镜头取样。 */
+    public void developCapture(BufferedImage image) {
+        if (equals(CLEAR)) return;
+        optics.applyLensEffects(image);
+        develop(image);
     }
 
     private static int channel(double value) {

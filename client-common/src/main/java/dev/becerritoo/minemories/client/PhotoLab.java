@@ -44,7 +44,7 @@ final class PhotoLab {
     static PhotoData develop(PhotoData source, PhotoProfile profile) {
         if (profile.equals(PhotoProfile.CLEAR)) return source;
         BufferedImage image = decode(source);
-        profile.develop(image);
+        profile.developCapture(image);
         try (var bytes = new ByteArrayOutputStream()) {
             if (!ImageIO.write(image, "png", bytes)) throw new IOException("PNG no disponible");
             return new PhotoData(bytes.toByteArray(), image.getWidth(), image.getHeight(),
