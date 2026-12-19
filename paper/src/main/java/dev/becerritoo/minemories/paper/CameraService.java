@@ -62,6 +62,8 @@ final class CameraService implements Listener, AutoCloseable {
     private final MinemoriesPlugin plugin;
     private CameraItems items;
     final Studio studio;
+    final PhotoWall wall;
+    final PhotoViewer viewer;
     CameraItems items() { return items; }
     private static final Map<FilmStock, Material> EMULSIONS = Map.of(FilmStock.DAYLIGHT, Material.SUNFLOWER,
             FilmStock.PORTRAIT, Material.GOLDEN_CARROT, FilmStock.MONO, Material.AMETHYST_SHARD);
@@ -128,10 +130,13 @@ final class CameraService implements Listener, AutoCloseable {
         this.copyPreviewKey = key("copy_preview");
         studio = new Studio(plugin, this, store);
         restorePrints();
+        viewer = new PhotoViewer(plugin, this, store);
+        wall = new PhotoWall(plugin, this, store);
         try {
             registerRecipes();
             Bukkit.getPluginManager().registerEvents(panel, plugin);
             Bukkit.getPluginManager().registerEvents(studio, plugin);
+            Bukkit.getPluginManager().registerEvents(wall, plugin);
             Bukkit.getOnlinePlayers().forEach(player -> {
                 discoverRecipes(player);
                 migrateInventory(player);
@@ -1280,7 +1285,7 @@ final class CameraService implements Listener, AutoCloseable {
         return item;
     }
 
-    private static byte[] muralTile(byte[] mural, int gridSize, int tileX, int tileY) {
+    static byte[] muralTile(byte[] mural, int gridSize, int tileX, int tileY) {
         byte[] tile = new byte[MapPaletteCodec.PIXEL_COUNT];
         int muralSize = MapPaletteCodec.MAP_SIZE * gridSize;
         for (int y = 0; y < MapPaletteCodec.MAP_SIZE; y++) {
@@ -1482,6 +1487,7 @@ final class CameraService implements Listener, AutoCloseable {
         cancelTimer(playerId);
         aiming.remove(playerId);
         lastControl.remove(playerId);
+        viewer.quit(playerId);
         invalidateCapture(playerId);
     }
 
@@ -1760,6 +1766,8 @@ final class CameraService implements Listener, AutoCloseable {
         timers.clear();
         panel.close();
         studio.close();
+        wall.close();
+        viewer.close();
         Bukkit.removeRecipe(cameraRecipe);
         Bukkit.removeRecipe(rollRecipe);
         EMULSIONS.keySet().forEach(stock -> Bukkit.removeRecipe(key(stock.id)));

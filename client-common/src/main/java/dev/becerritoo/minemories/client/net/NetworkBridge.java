@@ -34,6 +34,7 @@ public final class NetworkBridge {
     private static final ArrayDeque<QueuedUpload> QUEUE = new ArrayDeque<>();
     private static QueuedUpload activeUpload;
     private static OutgoingTransfer outgoingTransfer;
+    private static final Protocol.PhotoStream VIEW = new Protocol.PhotoStream();
     private static long retainedSourceBytes;
     private static long nextUploadAtMillis;
     private static boolean drainScheduled;
@@ -211,6 +212,7 @@ public final class NetworkBridge {
     }
 
     public static void disconnected() {
+        VIEW.clear();
         CameraAimController.reset();
         clearQueue("与服务器的连接已断开。");
     }
@@ -239,6 +241,12 @@ public final class NetworkBridge {
                 CameraAimController.setDialState(Protocol.decodeDialState(data));
             } catch (Protocol.ProtocolException ignored) {
                 return;
+            }
+        } else if (opcode == Protocol.PHOTO_STRIP) {
+            byte[] pixels = VIEW.accept(data);
+            var client = Minecraft.getInstance();
+            if (pixels != null && client.player != null && client.gui.screen() == null) {
+                client.gui.setScreen(new PhotoViewerScreen(pixels));
             }
         } else if (opcode == Protocol.CAMERA_TRIGGER) {
             handleCameraTrigger(data);

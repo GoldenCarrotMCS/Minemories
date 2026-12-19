@@ -41,6 +41,9 @@ jobs:
               unzip -p "$ce" "$root/$asset" | cmp - "resource-pack/assets/minemories/$asset"
             done
           done
+          for asset in font/studio_pixel.json textures/font/studio_pixel.png; do
+            unzip -p "$ce" "$root/$asset" | cmp - "resource-pack/assets/minemories/$asset"
+          done
           pack="build/release/minemories-resource-pack-${version}.zip"
           test -s "$pack" || { echo "::error::文件缺失或为空：$pack"; exit 1; }
 

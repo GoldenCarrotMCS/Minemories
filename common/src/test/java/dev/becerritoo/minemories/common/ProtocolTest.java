@@ -8,6 +8,25 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ProtocolTest {
+    @Test void photoViewerAcceptsOnlyCompleteOrderedPaletteImages() {
+        var stream = new Protocol.PhotoStream();
+        byte[] image = new byte[MapPaletteCodec.MURAL_PIXEL_COUNT];
+        for (int i = 0; i < image.length; i++) image[i] = (byte) (4 + (i % 241));
+        for (int i = 0; i < 16; i++) {
+            byte[] packet = Protocol.photoStrip(12, image, i);
+            assertTrue(packet.length <= Protocol.MAX_PACKET_BYTES);
+            var result = stream.accept(packet);
+            if (i < 15) org.junit.jupiter.api.Assertions.assertNull(result);
+            else org.junit.jupiter.api.Assertions.assertArrayEquals(image, result);
+        }
+        for (int i = 0; i < 16; i++)
+            org.junit.jupiter.api.Assertions.assertNull(stream.accept(Protocol.photoStrip(i == 2 ? 11 : 12, image, i)));
+        byte[] old = java.util.Arrays.copyOf(image, MapPaletteCodec.PIXEL_COUNT);
+        org.junit.jupiter.api.Assertions.assertArrayEquals(old, stream.accept(Protocol.photoStrip(1, old, 0)));
+        old[0] = 0;
+        org.junit.jupiter.api.Assertions.assertNull(stream.accept(Protocol.photoStrip(1, old, 0)));
+    }
+
     @Test void onlySingleStepsOnDialsAndExplicitEditFlagsAreAccepted() throws Exception {
         for (var dial : Protocol.Dial.values()) {
             for (int step : new int[]{-1, 1}) {

@@ -1,0 +1,6 @@
+{
+  "providers": [
+    { "type": "bitmap", "file": "minemories:font/studio_pixel.png", "height": 10, "ascent": 8, "chars": ["█"] },
+    { "type": "space", "advances": { "\u200b": -1 } }
+  ]
+}

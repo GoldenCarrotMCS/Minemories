@@ -158,7 +158,7 @@ final class ServerCaptureService implements AutoCloseable {
         try {
             info = CameraService.shotInfo(player, location, profile);
             scene = ServerSceneRenderer.capture(player, settings, pending.anchor(),
-                    pending.anchor() == null ? Set.of() : cameras.studio.consumeGuests(player));
+                    pending.anchor() == null ? Set.of() : cameras.studio.consumeGuests(player), profile);
         } catch (RuntimeException exception) {
             finishFailure(pending, "无法读取拍摄场景，请稍后重试。");
             return;

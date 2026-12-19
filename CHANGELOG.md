@@ -2,6 +2,10 @@
 
 Este proyecto sigue [Semantic Versioning](https://semver.org/).
 
+## [2.2.0-review.1.dev.2]
+
+Versión de desarrollo, no publicada. Fotografías murales sin marco con ancho y alto ajustables, visor de la imagen maestra en Java y ampliación por zonas sin mod. Paper descarta chunks fuera del campo visual antes de copiarlos. Actualiza el paquete de CraftEngine para incluir la fuente del mural.
+
 ## [2.2.0-review.1.dev.1]
 
 Compilación de desarrollo, no publicada. R abre el panel o los diales del visor en Java; soltar al editar no dispara. Añade perfiles de escena, proyección a resolución completa para teleobjetivos y muestreo de 496×448 en Paper con una imagen independiente para murales. El mapa sigue siendo de 128×128.

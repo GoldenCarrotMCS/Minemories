@@ -37,7 +37,7 @@ final class ServerSceneRenderer {
     }
 
     /** 在主线程复制拍摄范围内已加载的区块和实体信息。 */
-    static Scene capture(Player player, Settings settings, org.bukkit.Location anchor, Set<UUID> guests) {
+    static Scene capture(Player player, Settings settings, org.bukkit.Location anchor, Set<UUID> guests, PhotoProfile profile) {
         World world = player.getWorld();
         var eye = anchor == null ? player.getEyeLocation() : anchor;
         Vector forward = eye.getDirection().normalize();
@@ -49,6 +49,8 @@ final class ServerSceneRenderer {
         }
         Vector up = right.clone().crossProduct(forward).normalize();
         int distance = settings.serverRendererDistance();
+        var view = new ViewCone(eye.getX(), eye.getZ(), vec(forward), vec(right), vec(up),
+                distance, verticalSlope(profile));
         int minChunkX = Math.floorDiv(eye.getBlockX() - distance, 16);
         int maxChunkX = Math.floorDiv(eye.getBlockX() + distance, 16);
         int minChunkZ = Math.floorDiv(eye.getBlockZ() - distance, 16);
@@ -56,7 +58,7 @@ final class ServerSceneRenderer {
         Map<Long, ChunkSnapshot> chunks = new HashMap<>();
         for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
             for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
-                if (world.isChunkLoaded(chunkX, chunkZ)) {
+                if (view.intersects(chunkX, chunkZ) && world.isChunkLoaded(chunkX, chunkZ)) {
                     chunks.put(chunkKey(chunkX, chunkZ),
                             world.getChunkAt(chunkX, chunkZ).getChunkSnapshot(false, false, false));
                 }
@@ -119,10 +121,40 @@ final class ServerSceneRenderer {
         return result;
     }
 
+    private static double verticalSlope(PhotoProfile profile) {
+        return Math.tan(Math.toRadians(35)) / profile.optics().zoom();
+    }
+
+    /** 投影到水平面：用四条角射线的支撑线排除完全在视野外的区块。
+     * 保留相交和贴边区块；俯拍、仰拍时视野可能覆盖所有水平方向。 */
+    record ViewCone(double x, double z, Vec forward, Vec right, Vec up, int distance, double vertical) {
+        boolean intersects(int chunkX, int chunkZ) {
+            double dx = chunkX * 16.0 + 8 - x, dz = chunkZ * 16.0 + 8 - z;
+            double nearX = Math.max(0, Math.abs(dx) - 8), nearZ = Math.max(0, Math.abs(dz) - 8);
+            if (nearX * nearX + nearZ * nearZ > distance * distance) return false;
+            double horizontal = vertical * IMAGE_WIDTH / IMAGE_HEIGHT;
+            for (int i = 0; i < 4; i++) {
+                double h = (i & 1) == 0 ? horizontal : -horizontal;
+                double v = (i & 2) == 0 ? vertical : -vertical;
+                double nx = forward.z + h * right.z + v * up.z;
+                double nz = -(forward.x + h * right.x + v * up.x);
+                double center = nx * dx + nz * dz;
+                double extent = 8 * (Math.abs(nx) + Math.abs(nz)) + 1e-7;
+                double axis = nx * forward.x + nz * forward.z;
+                double spread = horizontal * Math.abs(nx * right.x + nz * right.z)
+                        + vertical * Math.abs(nx * up.x + nz * up.z);
+                // 归一化之前的射线长度至少为 1，参数范围必在 [0, distance] 内。
+                if (center - extent > distance * Math.max(0, axis + spread)
+                        || center + extent < distance * Math.min(0, axis - spread)) return false;
+            }
+            return true;
+        }
+    }
+
     static BufferedImage frame(Scene scene, PhotoProfile profile, List<Light> lights) {
         BufferedImage photograph = new BufferedImage(IMAGE_WIDTH, IMAGE_HEIGHT, BufferedImage.TYPE_INT_RGB);
         double[] depth = new double[IMAGE_WIDTH * IMAGE_HEIGHT];
-        double tanVertical = Math.tan(Math.toRadians(70.0 / 2.0)) / profile.optics().zoom();
+        double tanVertical = verticalSlope(profile);
         double tanHorizontal = tanVertical * IMAGE_WIDTH / (double) IMAGE_HEIGHT;
         for (int y = 0; y < IMAGE_HEIGHT; y++) {
             double screenY = (1.0 - 2.0 * ((y + 0.5) / IMAGE_HEIGHT)) * tanVertical;

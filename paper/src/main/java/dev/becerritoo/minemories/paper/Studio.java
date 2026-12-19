@@ -103,6 +103,10 @@ final class Studio implements Listener {
         if (!cameras.allowPanel(player)) return;
         var items = cameras.items();
         Menu menu = new Menu(27, "Golden Carrot · 摄影中心");
+        menu.button(2, icon(Material.SPYGLASS, "查看照片", "持单张照片，模组可全屏缩放"), () -> cameras.viewer.view(player, false));
+        menu.button(4, icon(Material.MAP, "分区放大", "无需模组 · 选择母图局部"), () -> cameras.viewer.view(player, true));
+        menu.button(6, icon(Material.PAINTING, "墙贴尺寸", "无需展示框 · 潜行右键实墙", "空手潜行右键取回"),
+                () -> cameras.wall.configure(player, new String[]{"size"}));
         menu.button(10, icon(items.camera(), "相机面板", "主手持相机，选择胶卷与拍摄参数"), () -> cameras.openPanel(player));
         menu.button(12, icon(items.album(), "摄影相册", "主手持相册，收藏或取出照片"), () -> album(player));
         menu.button(14, icon(items.darkroom(), "暗房指南", "放置暗房工作台后，与设备交互", "冲洗底片或将照片放大为壁画"),
@@ -511,22 +515,22 @@ final class Studio implements Listener {
         player.openInventory(menu.inventory);
     }
 
-    /** 只读取原版展示框，不生成副本实体或托管玩家作品。 */
+    /** 墙贴与旧展示框共用只读目录。 */
     private void wall(Player player, BukkitFurniture device) {
         Menu menu = new Menu(54, "作品墙 · 展览目录");
         int slot = 0;
         for (var entity : device.location().getWorld().getNearbyEntities(device.location(), 5, 5, 5)) {
             if (slot >= 45) break;
-            if (!(entity instanceof org.bukkit.entity.ItemFrame frame) || !player.canSee(frame)
-                    || !player.hasLineOfSight(frame) || !original(frame.getItem())) continue;
-            var item = frame.getItem().clone();
+            var displayed = cameras.wall.displayed(entity);
+            if (displayed == null || !player.canSee(entity) || !player.hasLineOfSight(entity) || !original(displayed)) continue;
+            var item = displayed.clone();
             menu.button(slot++, item.clone(), () -> {
-                if (near(player, device) && frame.isValid() && player.canSee(frame) && player.hasLineOfSight(frame)
-                        && item.equals(frame.getItem())) details(player, item);
+                if (near(player, device) && entity.isValid() && player.canSee(entity) && player.hasLineOfSight(entity)
+                        && item.equals(cameras.wall.displayed(entity))) details(player, item);
             });
         }
-        menu.inventory.setItem(49, icon(Material.ITEM_FRAME, "展出作品 · " + slot,
-                "在展台周围 5 格内的展示框挂上单张照片", "点击可见作品查看档案 · 取回请操作原展示框"));
+        menu.inventory.setItem(49, icon(Material.PAINTING, "展出作品 · " + slot,
+                "收录展台周围 5 格内的墙贴与展示框", "点击查看档案 · 空手潜行右键墙贴取回"));
         player.openInventory(menu.inventory);
     }
 

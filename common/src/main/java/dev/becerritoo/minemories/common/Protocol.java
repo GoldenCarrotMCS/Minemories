@@ -77,6 +77,51 @@ public final class Protocol {
     public static final int DIAL_STATE = 13;
     public static final int CAMERA_PANEL = 14;
     public static final int DIAL_EDIT = 15;
+    public static final int PHOTO_STRIP = 16;
+
+    /** 一片为连续的 16 KiB 行数据。原地图一片，512 母图十六片，不是制图台的方形拼块。 */
+    public static byte[] photoStrip(int map, byte[] pixels, int index) {
+        int stride = MapPaletteCodec.PIXEL_COUNT;
+        if ((pixels.length != stride && pixels.length != MapPaletteCodec.MURAL_PIXEL_COUNT)
+                || index < 0 || index >= pixels.length / stride) throw new IllegalArgumentException("无效照片分片");
+        return java.nio.ByteBuffer.allocate(8 + stride).put((byte) VERSION).put((byte) PHOTO_STRIP)
+                .putInt(map).put((byte) (pixels.length / stride)).put((byte) index)
+                .put(pixels, index * stride, stride).array();
+    }
+
+    /** 连接内只有一张在途照片，乱序或切图即丢弃未完成的图。 */
+    public static final class PhotoStream {
+        private int map, next;
+        private byte[] image;
+
+        public void clear() { image = null; next = 0; }
+
+        public byte[] accept(byte[] packet) {
+            int stride = MapPaletteCodec.PIXEL_COUNT;
+            if (packet.length != 8 + stride || packet[0] != VERSION || packet[1] != PHOTO_STRIP
+                    || (packet[6] != 1 && packet[6] != 16)) {
+                clear();
+                return null;
+            }
+            int id = java.nio.ByteBuffer.wrap(packet).getInt(2);
+            int index = packet[7];
+            if (index == 0) {
+                clear();
+                map = id;
+                image = new byte[packet[6] * stride];
+            }
+            if (image == null || id != map || next != index || image.length != packet[6] * stride) {
+                clear();
+                return null;
+            }
+            System.arraycopy(packet, 8, image, next * stride, stride);
+            if (++next < packet[6]) return null;
+            byte[] result = image;
+            clear();
+            return MapPaletteCodec.valid(result) || MapPaletteCodec.validMural(result) ? result : null;
+        }
+    }
+
 
     public static byte[] encodeEdit(boolean editing) {
         return new byte[]{VERSION, DIAL_EDIT, (byte) (editing ? 1 : 0)};

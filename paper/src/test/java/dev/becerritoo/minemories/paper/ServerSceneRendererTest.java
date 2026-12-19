@@ -12,6 +12,22 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 class ServerSceneRendererTest {
+    @Test void snapshotSkipsBehindAndOutsideButKeepsCornersAndOverhead() {
+        var north = new ServerSceneRenderer.Vec(0, 0, -1);
+        var east = new ServerSceneRenderer.Vec(1, 0, 0);
+        var up = new ServerSceneRenderer.Vec(0, 1, 0);
+        var cone = new ServerSceneRenderer.ViewCone(8, 8, north, east, up, 48, 0.7);
+        assertEquals(true, cone.intersects(0, 0));
+        assertEquals(true, cone.intersects(1, -1));
+        assertEquals(false, cone.intersects(0, 1));
+        assertEquals(false, cone.intersects(3, -3));
+        var tele = new ServerSceneRenderer.ViewCone(8, 8, north, east, up, 48, 0.12);
+        assertEquals(false, tele.intersects(1, -1));
+        assertEquals(true, tele.intersects(0, -3));
+        var vertical = new ServerSceneRenderer.ViewCone(8, 8, up, east, north, 48, 0.7);
+        assertEquals(true, vertical.intersects(-1, 1));
+    }
+
     @Test
     void createsPersistentInstaxSizedMapWithoutLoadedChunks() {
         ServerSceneRenderer.Scene scene = new ServerSceneRenderer.Scene(
