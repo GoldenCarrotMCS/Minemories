@@ -87,6 +87,7 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
     /** 在相纸边框与地图量化前冲洗。仅修改调用方提供的工作副本。 */
     public void develop(BufferedImage image) {
         if (equals(CLEAR)) return;
+        optics.applyLensEffects(image);
         int width = image.getWidth(), height = image.getHeight();
         // sRGB -> 线性曝光 -> sRGB，查表避免逐像素 pow。
         double compensation = optics.mode() == Optics.Mode.M ? 0 : settings.correction(image);

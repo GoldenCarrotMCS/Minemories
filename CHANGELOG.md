@@ -2,6 +2,10 @@
 
 Este proyecto sigue [Semantic Versioning](https://semver.org/).
 
+## [2.2.0-review.1.dev.5]
+
+Versión de desarrollo, no publicada. Mejora el revelado de profundidad con un modelo de círculo de confusión normalizado por resolución, muestreo en varios niveles, protección de bordes entre primer plano y fondo y un núcleo de apertura de seis palas con preservación moderada de altas luces. Añade una corrección óptica pequeña y determinista para distorsión y aberración cromática fuera del eje. No introduce CUDA/OptiX, no cambia el protocolo y no afirma mejoras de rendimiento sin mediciones en el juego.
+
 ## [2.2.0-review.1.dev.4]
 
 Versión de desarrollo, no publicada. Añade una ruta opcional de profundidad del cliente basada en el `RenderTarget` de la misma captura. Reduce la profundidad a 41×25, la lee de forma asíncrona y la convierte con la matriz de proyección capturada; si el dispositivo o el formato no están disponibles, conserva la muestra dispersa por rayos. No realiza una lectura completa síncrona del búfer GPU ni afirma mejoras de rendimiento sin mediciones.

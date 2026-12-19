@@ -69,4 +69,21 @@ class OpticsTest {
                 .focus(frame, depth, CaptureSettings.STANDARD));
         assertEquals(0xffffff, frame.getRGB(0, 0) & 0xffffff);
     }
+
+    @Test void circleOfConfusionScalesWithOutputResolution() {
+        var lens = new Optics(85, Optics.Mode.A, 0, 4, 0);
+        double small = lens.blurRadius(2.5, 2, 320);
+        double large = lens.blurRadius(2.5, 2, 640);
+        assertTrue(small > 0);
+        assertEquals(small * 2, large, 1e-9);
+        assertEquals(0, lens.blurRadius(Double.POSITIVE_INFINITY, 2, 640));
+    }
+
+    @Test void opticalCenterStaysStableWhenLensEffectsAreApplied() {
+        var frame = new BufferedImage(17, 17, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < 17; y++) for (int x = 0; x < 17; x++) frame.setRGB(x, y, 0x224466);
+        frame.setRGB(8, 8, 0xeeddcc);
+        new Optics(24, Optics.Mode.AUTO, 2, 2, 0).applyLensEffects(frame);
+        assertEquals(0xeeddcc, frame.getRGB(8, 8) & 0xffffff);
+    }
 }
