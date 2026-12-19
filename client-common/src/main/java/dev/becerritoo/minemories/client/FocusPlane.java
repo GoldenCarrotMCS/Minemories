@@ -45,7 +45,7 @@ final class FocusPlane implements DepthPlane {
         return plane;
     }
 
-    void apply(BufferedImage image, PhotoProfile profile) {
+    public void apply(BufferedImage image, PhotoProfile profile) {
         int w = image.getWidth(), h = image.getHeight();
         if (w < 5 || h < 5) return;
         double[] field = new double[w * h];
