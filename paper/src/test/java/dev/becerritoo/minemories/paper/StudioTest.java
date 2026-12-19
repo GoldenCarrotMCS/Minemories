@@ -1,5 +1,8 @@
 package dev.becerritoo.minemories.paper;
 
+import dev.becerritoo.minemories.common.Protocol.Scene;
+import dev.becerritoo.minemories.common.PhotoProfile.Lens;
+import dev.becerritoo.minemories.common.Optics;
 import java.awt.image.BufferedImage;
 import java.util.List;
 import java.util.Set;
@@ -8,6 +11,41 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class StudioTest {
+    @Test void releaseWhileEditingDoesNotShootOrRestartTheAimSession() {
+        var aim = new CameraService.AimSession(UUID.randomUUID(), 7, 1000, 53, false);
+        assertTrue(aim.shootOnRelease(false));
+        assertFalse(aim.shootOnRelease(true));
+        assertFalse(aim.edit(true).shootOnRelease(false));
+        assertEquals(aim, aim.edit(true).edit(false));
+    }
+
+    @Test void scenePresetsLeaveEquipmentStyleAndTimerIntact() {
+        var d = new CameraPanel.Dials();
+        d.mm = 85; d.filter = Lens.AMBER; d.grain = 1; d.delay = 10;
+        d.preset(1);
+        assertEquals(Scene.LANDSCAPE, d.scene);
+        assertEquals(5, d.aperture);
+        d.preset(1);
+        assertEquals(Scene.PORTRAIT, d.scene);
+        assertEquals(0, d.aperture);
+        d.preset(1);
+        assertEquals(Scene.ACTION, d.scene);
+        assertEquals(5, d.shutter);
+        d.preset(1);
+        assertEquals(Scene.NIGHT, d.scene);
+        assertEquals(4000, d.kelvin);
+        d.preset(1);
+        assertEquals(Scene.AUTO, d.scene);
+        assertEquals(Optics.Mode.AUTO, d.mode);
+        assertEquals(5500, d.kelvin);
+        d.preset(-1);
+        assertEquals(Scene.NIGHT, d.scene);
+        assertEquals(85, d.mm);
+        assertEquals(Lens.AMBER, d.filter);
+        assertEquals(1, d.grain);
+        assertEquals(10, d.delay);
+    }
+
     @Test void consentIsOptInRevocableBoundToHostAndSpentOnExposure() {
         var book = new GroupInvitations();
         UUID host = UUID.randomUUID(), guest = UUID.randomUUID(), other = UUID.randomUUID();

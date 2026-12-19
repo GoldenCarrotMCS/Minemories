@@ -124,11 +124,7 @@ Los webhooks personales son una función separada: sus URLs se guardan sin ocult
 
 ## Compilar
 
-```bash
-./gradlew clean check release
-```
-
-Todos los JAR cliente, el JAR Paper y el paquete de recursos aparecen en `build/release/`.
+En este fork, la compilación, las pruebas automatizadas y el empaquetado solo se realizan en [GitHub Actions CI](https://github.com/GoldenCarrotMCS/Minemories/actions/workflows/ci.yml). Descarga `minemories-<SHA del commit>` en **Artifacts**. No compiles en local.
 
 Para preparar un fork o enviar cambios, consulta [CONTRIBUTING.md](../CONTRIBUTING.md).
 

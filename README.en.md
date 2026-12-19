@@ -64,10 +64,6 @@ Start with the [documentation index](docs/README.en.md), or open the [complete u
 
 ## Building
 
-```bash
-./gradlew clean test release
-```
-
-Release artifacts are written to `build/release/`.
+This fork uses [GitHub Actions CI](https://github.com/GoldenCarrotMCS/Minemories/actions/workflows/ci.yml) exclusively for builds, automated tests and packaging. Download `minemories-<commit SHA>` under **Artifacts**. Do not build locally.
 
 Minemories is MIT licensed and developed by Becerritoo.

@@ -176,7 +176,7 @@ final class DarkroomScreen extends Screen {
                         i == 0 || i == 63 ? 0xffef785d : 0xff82b6bb);
             }
         } else g.centeredText(font, Component.literal(message), mid, top + h / 2, 0xffeeeeee);
-        g.text(font, Component.literal(busy ? "正在处理…" : profile.optics().crop(negative.width()) + " × " + profile.optics().crop(negative.height())),
+        g.text(font, Component.literal(busy ? "正在处理…" : negative.width() + " × " + negative.height()),
                 left + 92, top + h - 22, GOLD);
         super.extractRenderState(g, mx, my, delta);
     }

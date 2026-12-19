@@ -2,6 +2,10 @@
 
 Este proyecto sigue [Semantic Versioning](https://semver.org/).
 
+## [2.2.0-review.1.dev.1]
+
+Compilación de desarrollo, no publicada. R abre el panel o los diales del visor en Java; soltar al editar no dispara. Añade perfiles de escena, proyección a resolución completa para teleobjetivos y muestreo de 496×448 en Paper con una imagen independiente para murales. El mapa sigue siendo de 128×128.
+
 ## [2.2.0-review.1] - 2026-12-19
 
 Primera versión preliminar de Golden Carrot para Minecraft Java 26.3, Java 25 y protocolo 6. No es una versión estable y aún no se ha probado en un servidor de juego.

@@ -4,6 +4,8 @@ import dev.becerritoo.minemories.common.CaptureSettings;
 import dev.becerritoo.minemories.common.MapPaletteCodec;
 import dev.becerritoo.minemories.common.Optics;
 import dev.becerritoo.minemories.common.PhotoProfile;
+import dev.becerritoo.minemories.common.Protocol;
+import dev.becerritoo.minemories.common.FilmStock;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -28,8 +30,7 @@ public final class Viewfinder {
 
     private void paint(Minecraft client) {
         int mm = CameraAimController.focalLength();
-        int cw = Math.max(1, (int) Math.round(w * 35.0 / Math.max(35, mm)));
-        int ch = Math.max(1, (int) Math.round(h * 35.0 / Math.max(35, mm)));
+        int cw = w, ch = h;
         int aspect = CameraAimController.aspect();
         double ratio = switch (aspect) {
             case 0 -> MapPaletteCodec.PHOTO_WIDTH / (double) MapPaletteCodec.PHOTO_HEIGHT;
@@ -51,7 +52,6 @@ public final class Viewfinder {
                         Math.max(1, cw / 96), 1, 0xbaff653c);
             }
         }
-        mask(cw, ch, 0xa8030810);
         mask(fw, fh, 0x39030810);
         if (display != 2) grid(x, y, fw, fh);
         corners(x, y, fw, fh, Math.min(13, fh / 5), GOLD);
@@ -60,11 +60,15 @@ public final class Viewfinder {
         double measured = CameraAimController.distance();
         double target = profile == null || profile.settings().focus() == CaptureSettings.Focus.AFC
                 ? measured : profile.settings().meters();
-        boolean sharp = measured > 0 && Math.abs(1 / Math.max(0.5, target) - 1 / Math.max(0.5, measured)) < 0.08;
+        double near = mm == 100 ? 0.2 : 0.5;
+        boolean sharp = measured > 0 && Math.abs(1 / Math.max(near, target) - 1 / Math.max(near, measured)) < 0.08;
         int size = Math.clamp(fh / 16, 4, 11);
         corners(cx - size, cy - size, size * 2 + 1, size * 2 + 1, size / 2,
                 measured == 0 ? WHITE : sharp ? MINT : GOLD);
         rect(cx, cy, 1, 1, WHITE);
+        var state = CameraAimController.dialState();
+        boolean editing = CameraAimController.editing() && profile != null && state != null;
+        if (editing) dialPanel(profile, state);
         if (display == 2 || w < 290 || h < 180) return;
 
         var camera = client.gameRenderer.mainCamera();
@@ -100,11 +104,58 @@ public final class Viewfinder {
             label(profile.lens().title, 6, cy + 9, DIM);
             exposure(profile, sample);
         } else label(distance(measured), 6, cy - 7, WHITE);
-        pitch(Math.round(-camera.xRot()));
+        if (!editing) pitch(Math.round(-camera.xRot()));
+        if (state != null && !editing) {
+            String delay = state.delay() == 0 ? "" : "  " + state.delay() + "s";
+            label("R  调参 · " + state.scene().label + delay, 6, 41, MINT);
+        }
         if (sample != null && status != null) histogram(sample);
+        if (editing) {
+            label("R  返回", w - 61, h - 37, GOLD);
+            label("松手收起", w - 61, h - 21, MINT);
+            return;
+        }
         String controls = display == 1 ? "V  高光" : "V  显示";
         label(controls, w - 51, h - 37, display == 1 ? GOLD : DIM);
         label("G  构图", w - 51, h - 21, DIM);
+    }
+
+    private void dialPanel(PhotoProfile profile, Protocol.DialState state) {
+        var dial = CameraAimController.dial(0);
+        String value = dialValue(dial, profile, state);
+        int width = Math.max(96, font.width(value) + 38);
+        int x = w - width - 6, y = cy - 42, middle = x + width / 2;
+        rect(x, y, width, 84, GLASS);
+        rect(w - 8, y, 2, 84, GOLD);
+        center("↑  " + CameraAimController.dial(-1).label, middle, y + 6, DIM);
+        rect(x + 3, y + 19, width - 8, 32, 0x40448d88);
+        center(dial.label, middle, y + 23, MINT);
+        center("‹  " + value + "  ›", middle, y + 37, WHITE);
+        center("↓  " + CameraAimController.dial(1).label, middle, y + 55, DIM);
+        center("← 调节 →", middle, y + 70, GOLD);
+    }
+
+    static String dialValue(Protocol.Dial dial, PhotoProfile profile, Protocol.DialState state) {
+        var o = profile.optics();
+        var s = profile.settings();
+        return switch (dial) {
+            case EV -> profile.exposure();
+            case SCENE -> state.scene().label;
+            case LENS -> o.mm() + " mm";
+            case MODE -> o.mode().name();
+            case APERTURE -> o.fNumber();
+            case SHUTTER -> o.speed() + " s";
+            case ISO -> o.sensitivity() + (profile.stock() == FilmStock.INSTANT ? "" : " 固定");
+            case FOCUS -> s.focusLabel();
+            case RANGE -> s.focus() != CaptureSettings.Focus.MF ? "切换 MF" : s.focusLabel();
+            case METER -> s.meter().label;
+            case WB -> s.kelvin() + " K";
+            case FILTER -> profile.lens().title;
+            case WARMTH -> Integer.toString(profile.warmth());
+            case GRAIN -> Integer.toString(profile.grain());
+            case VIGNETTE -> profile.vignette() ? "开" : "关";
+            case TIMER -> state.delay() == 0 ? "关闭" : state.delay() + " 秒";
+        };
     }
 
     private void exposure(PhotoProfile p, ViewfinderMeter.Sample sample) {

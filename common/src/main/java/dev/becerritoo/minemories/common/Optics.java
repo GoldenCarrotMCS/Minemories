@@ -41,7 +41,11 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
         };
     }
 
-    public int crop(int size) { return Math.max(1, (int) Math.round(size / Math.max(1, zoom()))); }
+    /** 直接调整投影，长焦也使用完整帧缓冲。 */
+    public static float fieldOfView(float degrees, int mm) {
+        if (mm == 35 || !supported(mm)) return degrees;
+        return (float) Math.toDegrees(2 * Math.atan(Math.tan(Math.toRadians(degrees / 2.0)) * 35 / mm));
+    }
 
     /** 代拍具有真实射线深度；取中心 5×5 的中值对焦，避免单像素跳焦。 */
     public void focus(BufferedImage image, double[] depth) {

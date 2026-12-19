@@ -8,6 +8,22 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ProtocolTest {
+    @Test void onlySingleStepsOnDialsAndExplicitEditFlagsAreAccepted() throws Exception {
+        for (var dial : Protocol.Dial.values()) {
+            for (int step : new int[]{-1, 1}) {
+                assertEquals(new Protocol.DialStep(dial, step), Protocol.decodeDial(Protocol.encodeDial(dial, step)));
+            }
+        }
+        for (byte[] bad : new byte[][]{{6, 12, 42, 1}, {6, 12, 20, 2}, {6, 12, 20, 1, 0}, {6, 12}})
+            assertThrows(Protocol.ProtocolException.class, () -> Protocol.decodeDial(bad));
+        assertTrue(Protocol.decodeEdit(Protocol.encodeEdit(true)));
+        assertFalse(Protocol.decodeEdit(Protocol.encodeEdit(false)));
+        assertThrows(Protocol.ProtocolException.class, () -> Protocol.decodeEdit(new byte[]{6, 15, 2}));
+        assertEquals(new Protocol.DialState(Protocol.Scene.PORTRAIT, 3),
+                Protocol.decodeDialState(Protocol.encodeDialState(Protocol.Scene.PORTRAIT, 3)));
+        assertThrows(Protocol.ProtocolException.class, () -> Protocol.decodeDialState(new byte[]{6, 13, 0, 1}));
+    }
+
     @Test
     void requestRoundTrip() throws Exception {
         assertEquals(42L, Protocol.decodeRequest(Protocol.encodeRequest(42L)).requestId());

@@ -1,6 +1,10 @@
 # 开发与贡献指南
 
-感谢你参与 Minemories。普通构建无需发布令牌、Discord 服务或正在运行的游戏服务器。首次构建需要联网下载 Gradle、插件、游戏依赖和测试库。
+本 Fork 的工作要求见 [AGENTS.md](AGENTS.md)。只在 GitHub Actions 的 CI 中构建、自动化测试与打包，不在本地运行 Gradle、手动编译或打包，也不搭建本地游戏测试服。普通 CI 不需要发布令牌、Discord 服务或运行中的游戏服务器。
+
+## 接手现有工作
+
+先读[开发交接报告](docs/开发交接报告.md)，确认目标版本、当前分支、提交和未跟踪文件。修复发行版问题时对照相应标签；延续开发时确认所需功能已在当前分支，不要默认切回 `main`。修改前在[架构图](docs/ARCHITECTURE.md)中确认职责与调用方向。
 
 ## 云端构建
 
@@ -9,30 +13,11 @@
 3. GitHub 托管的 Ubuntu 运行器使用 Temurin 25 和仓库自带 Wrapper 运行完整测试及打包。成功后打开该次运行，在 **Artifacts** 下载 `minemories-<提交 SHA>`，解压后按平台选用。此操作不会创建 GitHub Release，也不会发布到 Modrinth 或 Hangar。
 4. 若失败，在 `build` 作业中查看失败步骤及异常堆栈。若测试已生成 HTML 报告，下载 `test-reports-<提交 SHA>`；依赖下载或配置阶段失败可能没有报告。
 
-## 从 Fork 开始（本地可选）
+## 修改位置与验证
 
-准备 Git 与 **JDK 25**，确认 `java -version` 和 `javac -version` 一致。仓库包含 Gradle 9.6.0 Wrapper，无需另装 Gradle。下例使用 POSIX shell；Windows 可使用 Git Bash 或 WSL，仓库未附 `gradlew.bat`。
-
-```bash
-git clone https://github.com/GoldenCarrotMCS/Minemories.git
-cd Minemories
-git switch -c docs/my-change
-./gradlew clean test release
-```
-
-其他 Fork 请替换远端地址。从最新 `main` 建分支，避免混入不相关修改。根项目会先解析各平台插件；即使只跑一个子项目，也可能需要访问其他平台的 Maven 仓库。
-
-## 修改位置与测试
-
-|改动|先看这些入口|对应命令|
-|---|---|---|
-|消息、色板、旧相册|`common` 的 `Protocol`、`MapPaletteCodec`、`AlbumArchive`|`./gradlew :common:test`|
-|拍摄、编辑、发布队列|`client-common` 的 `CaptureManager`、`PreviewScreen`、`NetworkBridge`|`./gradlew :fabric:test`（共享测试在 Fabric 下运行）|
-|平台事件、注册、发送|`fabric`、`forge`、`neoforge` 的入口和 `ClientPlatform` 实现|`./gradlew :fabric:jar :forge:jar :neoforge:jar`|
-|物品、地图、存储、渲染、投递|`paper` 的 `MinemoriesPlugin`、`CameraService`、`CameraStore`、`MinecraftUploadService`、`ServerCaptureService`|`./gradlew :paper:test`|
-|资源包|`resource-pack` 及 Fabric 自带的 `assets/`|`./gradlew resourcePack craftEnginePack`|
-
-`./gradlew clean check release` 可执行各项目的检查任务。与 CI 一致的提交前命令为 `./gradlew clean test release`，产物在 `build/release/`：
+- [按问题定位源码与测试](docs/开发交接报告.md#4-按需求定位源码与测试)。`common` 和 `paper` 有各自的测试目录；`client-common` 的共享测试由 Fabric 接入；三端的加载器适配代码分别构建。
+- 代码或资源改动：开发分支仅 push 不会自动构建，按上面的手动方式触发或提交 PR。核对运行详情中的完整提交 SHA、结论与资源检查结果；不要用同名分支上其他提交的绿灯代替。只更新文档时检查相对链接和 `git diff --check`，不为文档单独打包。
+- `release` 是 CI 运行器上的 Gradle 汇总任务，不会创建 GitHub Release。`build/release/` 中的六个文件由 CI 上传：
 
 - `minemories-fabric-<version>.jar`
 - `minemories-forge-<version>.jar`
@@ -41,11 +26,11 @@ git switch -c docs/my-change
 - `minemories-resource-pack-<version>.zip`
 - `minemories-craftengine-<version>.zip`（解压至 `plugins/CraftEngine/resources/`）
 
-`release` 仅在本地汇总文件，不要求 `MODRINTH_TOKEN`。上游的 Modrinth 和 Hangar 工作流限制了仓库身份。构建日志中若先出现 Wrapper 下载或插件解析失败，应先排查网络和仓库可达性，不要删除模块、跳过测试或改游戏版本来消除错误。
+GitHub 发行版由标签触发，见[版本策略](VERSIONING.md)。上游的 Modrinth 和 Hangar 工作流限制了仓库身份。构建日志中若先出现 Wrapper 下载或插件解析失败，应先排查网络和仓库可达性，不要删除模块、跳过测试或改游戏版本来消除错误。
 
 ## 提交前
 
 1. 阅读[架构说明](docs/ARCHITECTURE.md)。区分加载器适配与共享逻辑；访问游戏世界、玩家、纹理和界面前确认线程归属。按现有包布局写 Java 和 JUnit 测试，源文件用 UTF-8。
 2. 修改消息、持久格式或物品签名前先读[协议](docs/PROTOCOL.md)和[版本策略](VERSIONING.md)，同步评估三端、Paper 与旧存档。不要用生产存档做实验。
-3. 改动尽可能聚焦，为行为变化补对应测试。网络或生命周期改动还要在隔离世界检查连接、取景、退出与重启恢复，记录实际验证的平台。仅运行单元测试不等于验证了客户端与 Paper 互通。
+3. 改动尽可能聚焦，为行为变化补对应测试。CI 通过不等于完成实机验证。说明尚未确认的游戏内表现，依据服主反馈处理运行问题，不将联调作为交付前提。
 4. 不提交世界、日志、数据库、私人截图、生产配置、webhook、令牌或 `security.yml`。保留 MIT 许可与原作者署名。提交 PR 时说明原行为、新行为、测试结果及未验证事项。安全问题使用[私下报告渠道](SECURITY.md)。

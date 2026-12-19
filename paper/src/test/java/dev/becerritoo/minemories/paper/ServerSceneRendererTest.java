@@ -22,7 +22,10 @@ class ServerSceneRendererTest {
                 -64, 320, 48, World.Environment.NORMAL, 6_000, false,
                 Map.of(), List.of());
 
-        ServerSceneRenderer.Rendered rendered = ServerSceneRenderer.render(scene);
+        var frame = ServerSceneRenderer.frame(scene, PhotoProfile.CLEAR, List.of());
+        assertEquals(496, frame.getWidth());
+        assertEquals(448, frame.getHeight());
+        var rendered = ServerSceneRenderer.develop(frame, PhotoProfile.CLEAR);
 
         assertEquals(128, rendered.image().getWidth());
         assertEquals(128, rendered.image().getHeight());
@@ -48,14 +51,17 @@ class ServerSceneRendererTest {
     }
 
     @Test
-    void upscalesWithHardPixelEdges() {
-        BufferedImage source = new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB);
-        source.setRGB(0, 0, 0xff112233);
-
-        BufferedImage enlarged = ServerSceneRenderer.upscale(source, 4);
-
-        assertEquals(8, enlarged.getWidth());
-        assertEquals(8, enlarged.getHeight());
-        assertEquals(source.getRGB(0, 0), enlarged.getRGB(3, 3));
+    void subpixelDetailSurvivesInShareAndMuralWhileMapIntegratesSamples() {
+        var source = new BufferedImage(496, 448, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < 448; y++) for (int x = 0; x < 496; x += 2) source.setRGB(x, y, 0xffffff);
+        var map = ServerSceneRenderer.develop(source, PhotoProfile.CLEAR);
+        assertEquals(128, map.image().getRGB(64, 64) & 255);
+        var share = ServerSceneRenderer.share(source, 4);
+        assertEquals(512, share.getWidth());
+        assertEquals(255, share.getRGB(256, 256) & 255);
+        assertEquals(0, share.getRGB(257, 256) & 255);
+        byte[] mural = ServerSceneRenderer.mural(source);
+        assertEquals(512 * 512, mural.length);
+        assertNotEquals(mural[0], mural[1]);
     }
 }

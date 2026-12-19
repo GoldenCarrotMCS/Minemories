@@ -63,9 +63,9 @@ public final class ViewfinderMeter {
     }
 
     static Sample measure(int[] rgb, PhotoProfile profile) {
-        int w = profile.optics().crop(W), h = profile.optics().crop(H);
+        int w = W, h = H;
         BufferedImage frame = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
-        frame.setRGB(0, 0, w, h, rgb, (H - h) / 2 * W + (W - w) / 2, W);
+        frame.setRGB(0, 0, w, h, rgb, 0, W);
         double correction = profile.settings().correction(frame);
         profile.develop(frame);
         int[] bins = new int[32];

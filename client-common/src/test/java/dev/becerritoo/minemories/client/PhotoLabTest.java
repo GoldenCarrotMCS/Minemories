@@ -2,6 +2,8 @@ package dev.becerritoo.minemories.client;
 
 import dev.becerritoo.minemories.common.PhotoProfile;
 import dev.becerritoo.minemories.common.Optics;
+import dev.becerritoo.minemories.common.Protocol;
+import dev.becerritoo.minemories.common.FilmStock;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -10,25 +12,29 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PhotoLabTest {
-    @Test void histogramOnlyCountsTheCurrentLensAndFlagsHighlights() {
+    @Test void dialUsesConfirmedSceneTimerAndFilmSensitivity() {
+        var state = new Protocol.DialState(Protocol.Scene.PORTRAIT, 10);
+        var film = FilmStock.PORTRAIT;
+        var profile = new PhotoProfile(PhotoProfile.Lens.CLEAR, 0, 0, 0, false,
+                film.dial(85, Optics.Mode.A, 0, 2, 0), film);
+        assertEquals("人像", Viewfinder.dialValue(Protocol.Dial.SCENE, profile, state));
+        assertEquals("10 秒", Viewfinder.dialValue(Protocol.Dial.TIMER, profile, state));
+        assertEquals("ISO 400 固定", Viewfinder.dialValue(Protocol.Dial.ISO, profile, state));
+        assertEquals("F2", Viewfinder.dialValue(Protocol.Dial.APERTURE, profile, state));
+    }
+
+    @Test void telephotoMetersTheEntireProjectedImageIncludingTheEdges() {
         int[] pixels = new int[160 * 96];
-        java.util.Arrays.fill(pixels, 0xffffffff);
+        pixels[0] = 0xffffffff;
         var lens = Optics.dial(200, Optics.Mode.AUTO, 2, 2, 0);
-        int width = lens.crop(160), height = lens.crop(96);
-        for (int y = (96 - height) / 2; y < (96 - height) / 2 + height; y++) {
-            int start = y * 160 + (160 - width) / 2;
-            java.util.Arrays.fill(pixels, start, start + width, 0xff000000);
-        }
         var profile = new PhotoProfile(PhotoProfile.Lens.CLEAR, 0, 0, 0, false, lens);
-        var crop = ViewfinderMeter.measure(pixels, profile);
-        assertEquals(width * height, crop.bins()[0]);
-        assertEquals(0, crop.clipped());
-        var full = ViewfinderMeter.measure(pixels, PhotoProfile.CLEAR);
-        assertEquals(160 * 96 - width * height, full.bins()[31]);
+        var full = ViewfinderMeter.measure(pixels, profile);
+        assertEquals(160 * 96 - 1, full.bins()[0]);
+        assertEquals(1, full.bins()[31]);
         assertTrue(full.highlights()[0]);
     }
 
-    @Test void lensCropsTheSameCentralAreaForProofAndExport() throws Exception {
+    @Test void telephotoKeepsNativeResolutionForProofAndExport() throws Exception {
         var image = new BufferedImage(170, 136, BufferedImage.TYPE_INT_RGB);
         image.setRGB(85, 68, 0xff884422);
         var out = new ByteArrayOutputStream();
@@ -36,12 +42,12 @@ class PhotoLabTest {
         var profile = new PhotoProfile(PhotoProfile.Lens.CLEAR, 0, 0, 0, false,
                 Optics.dial(85, Optics.Mode.AUTO, 2, 2, 0));
         var source = new PhotoData(out.toByteArray(), 170, 136, 1L, profile.captureToken("nonce"));
-        assertEquals(70, PhotoLab.proof(source).getWidth());
+        assertEquals(170, PhotoLab.proof(source).getWidth());
         var developed = PhotoLab.develop(source, profile);
-        assertEquals(70, developed.width());
-        assertEquals(56, developed.height());
+        assertEquals(170, developed.width());
+        assertEquals(136, developed.height());
         var result = ImageIO.read(new ByteArrayInputStream(developed.pngBytes()));
-        assertEquals(0xff884422, result.getRGB(35, 28));
+        assertEquals(0xff884422, result.getRGB(85, 68));
     }
 
     @Test void developFromOriginalWithoutChangingSession() throws Exception {

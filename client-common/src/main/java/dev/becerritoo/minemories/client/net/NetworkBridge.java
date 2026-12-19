@@ -60,11 +60,15 @@ public final class NetworkBridge {
     }
 
     public static boolean requestCameraShutter() {
+        return cameraControl(Protocol.encodeCameraShutter());
+    }
+
+    public static boolean cameraControl(byte[] command) {
         if (!serverAvailable()) {
             return false;
         }
         try {
-            MinemoriesClient.platform().sendToServer(Protocol.encodeCameraShutter());
+            MinemoriesClient.platform().sendToServer(command);
             return true;
         } catch (RuntimeException ignored) {
             return false;
@@ -229,6 +233,12 @@ public final class NetworkBridge {
                 CameraAimController.setStatus(Protocol.decodeStatus(data));
             } catch (Protocol.ProtocolException ignored) {
                 // 保留独立的旧版焦距读数。
+            }
+        } else if (opcode == Protocol.DIAL_STATE) {
+            try {
+                CameraAimController.setDialState(Protocol.decodeDialState(data));
+            } catch (Protocol.ProtocolException ignored) {
+                return;
             }
         } else if (opcode == Protocol.CAMERA_TRIGGER) {
             handleCameraTrigger(data);

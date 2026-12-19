@@ -23,7 +23,7 @@ final class FocusPlane {
         var camera = client.gameRenderer.mainCamera();
         var target = client.gameRenderer.mainRenderTarget();
         Vec3 eye = camera.position(), forward = new Vec3(camera.forwardVector());
-        double vertical = Math.tan(Math.toRadians(camera.getFov() * 0.5)) / Math.max(1, lens.zoom());
+        double vertical = Math.tan(Math.toRadians(camera.getFov() * 0.5));
         Vec3 up = new Vec3(camera.upVector()).scale(vertical);
         Vec3 left = new Vec3(camera.leftVector()).scale(vertical * target.width / Math.max(1, target.height));
         var player = client.player;

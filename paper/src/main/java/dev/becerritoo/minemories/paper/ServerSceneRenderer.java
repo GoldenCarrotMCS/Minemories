@@ -29,8 +29,9 @@ final class ServerSceneRenderer {
     static final int MAP_SIZE = MapPaletteCodec.MAP_SIZE;
     private static final int IMAGE_X = MapPaletteCodec.PHOTO_X;
     private static final int IMAGE_Y = MapPaletteCodec.PHOTO_Y;
-    private static final int IMAGE_WIDTH = MapPaletteCodec.PHOTO_WIDTH;
-    private static final int IMAGE_HEIGHT = MapPaletteCodec.PHOTO_HEIGHT;
+    private static final int SCALE = 4;
+    private static final int IMAGE_WIDTH = MapPaletteCodec.PHOTO_WIDTH * SCALE;
+    private static final int IMAGE_HEIGHT = MapPaletteCodec.PHOTO_HEIGHT * SCALE;
 
     private ServerSceneRenderer() {
     }
@@ -132,7 +133,7 @@ final class ServerSceneRenderer {
                 Hit hit = cast(scene, direction);
                 int rgb;
                 if (hit == null) {
-                    rgb = sky(scene, y).getRGB();
+                    rgb = sky(scene, y / SCALE).getRGB();
                     depth[y * IMAGE_WIDTH + x] = Double.POSITIVE_INFINITY;
                 } else {
                     rgb = shade(blockColor(hit.material()), hit.brightness() * hit.variation(),
@@ -165,45 +166,65 @@ final class ServerSceneRenderer {
     static Rendered develop(BufferedImage photograph, PhotoProfile profile) {
         profile.develop(photograph);
 
-        BufferedImage instax = new BufferedImage(MAP_SIZE, MAP_SIZE, BufferedImage.TYPE_INT_RGB);
-        Graphics2D graphics = instax.createGraphics();
-        try {
-            graphics.setColor(new Color(244, 238, 219));
-            graphics.fillRect(0, 0, MAP_SIZE, MAP_SIZE);
-            graphics.setColor(new Color(83, 77, 65));
-            graphics.drawRect(1, 1, IMAGE_WIDTH + 1, IMAGE_HEIGHT + 1);
-            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
-                    RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
-            graphics.drawImage(photograph, IMAGE_X, IMAGE_Y, IMAGE_WIDTH, IMAGE_HEIGHT, null);
-            graphics.setColor(new Color(103, 95, 79));
-            graphics.fillRect(54, 121, 20, 1);
-        } finally {
-            graphics.dispose();
-        }
+        // 两次精确减半，单张相纸的每个像素汇聚 4×4 条射线。先缩小，最后才加框和量化。
+        var half = resize(photograph, IMAGE_WIDTH / 2, IMAGE_HEIGHT / 2);
+        var instax = border(resize(half, MapPaletteCodec.PHOTO_WIDTH, MapPaletteCodec.PHOTO_HEIGHT), 1);
         int[] rgb = instax.getRGB(0, 0, MAP_SIZE, MAP_SIZE, null, 0, MAP_SIZE);
         return new Rendered(instax, MapPaletteCodec.quantizeDithered(rgb, MAP_SIZE, MAP_SIZE));
     }
 
-    /** 无独立母图的代拍从相纸中央按需放大，不为每张地图持久化三份插值副本。 */
+    static BufferedImage share(BufferedImage photograph, int scale) {
+        return border(resize(photograph, MapPaletteCodec.PHOTO_WIDTH * scale,
+                MapPaletteCodec.PHOTO_HEIGHT * scale), scale);
+    }
+
+    private static BufferedImage border(BufferedImage photograph, int scale) {
+        int size = MAP_SIZE * scale;
+        BufferedImage instax = new BufferedImage(size, size, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = instax.createGraphics();
+        try {
+            g.setColor(new Color(244, 238, 219));
+            g.fillRect(0, 0, size, size);
+            g.setColor(new Color(83, 77, 65));
+            g.fillRect(scale, scale, photograph.getWidth() + 2 * scale, photograph.getHeight() + 2 * scale);
+            g.drawImage(photograph, IMAGE_X * scale, IMAGE_Y * scale, null);
+            g.setColor(new Color(103, 95, 79));
+            g.fillRect(54 * scale, 121 * scale, 20 * scale, scale);
+        } finally {
+            g.dispose();
+        }
+        return instax;
+    }
+
+    static byte[] mural(BufferedImage photograph) {
+        int side = MapPaletteCodec.MURAL_SIZE;
+        int h = photograph.getHeight();
+        var center = photograph.getSubimage((photograph.getWidth() - h) / 2, 0, h, h);
+        var square = resize(center, side, side);
+        return MapPaletteCodec.quantizeDithered(square.getRGB(0, 0, side, side, null, 0, side), side, side);
+    }
+
+    /** 旧照片没有独立母图时才从相纸中央放大。 */
     static byte[] mural(byte[] pixels, int grid) {
         int side = MAP_SIZE * grid;
         byte[] square = new byte[side * side];
-        int left = IMAGE_X + (IMAGE_WIDTH - IMAGE_HEIGHT) / 2;
+        int crop = MapPaletteCodec.PHOTO_HEIGHT;
+        int left = IMAGE_X + (MapPaletteCodec.PHOTO_WIDTH - crop) / 2;
         for (int y = 0; y < side; y++) {
-            int offset = (IMAGE_Y + y * IMAGE_HEIGHT / side) * MAP_SIZE + left;
-            for (int x = 0; x < side; x++) square[y * side + x] = pixels[offset + x * IMAGE_HEIGHT / side];
+            int offset = (IMAGE_Y + y * crop / side) * MAP_SIZE + left;
+            for (int x = 0; x < side; x++) square[y * side + x] = pixels[offset + x * crop / side];
         }
         return square;
     }
 
-    static BufferedImage upscale(BufferedImage source, int factor) {
-        int width = source.getWidth() * factor;
-        int height = source.getHeight() * factor;
+    private static BufferedImage resize(BufferedImage source, int width, int height) {
+        if (width == source.getWidth() && height == source.getHeight()) return source;
         BufferedImage result = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = result.createGraphics();
         try {
             graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
-                    RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+                    width < source.getWidth() ? RenderingHints.VALUE_INTERPOLATION_BILINEAR
+                            : RenderingHints.VALUE_INTERPOLATION_BICUBIC);
             graphics.drawImage(source, 0, 0, width, height, null);
         } finally {
             graphics.dispose();
@@ -226,6 +247,9 @@ final class ServerSceneRenderer {
         double maxZ = boundary(scene.z(), z, stepZ, ray.z());
         double distance = 0;
         double face = 1.0;
+        // 同一条射线只在跨区块时查表，避免高采样下每个方块都装箱区块坐标。
+        long currentChunk = Long.MIN_VALUE;
+        ChunkSnapshot chunk = null;
         while (distance <= scene.distance()) {
             if (maxX < maxY && maxX < maxZ) {
                 x += stepX;
@@ -243,10 +267,15 @@ final class ServerSceneRenderer {
                 maxZ += deltaZ;
                 face = 0.72;
             }
+            if (distance > scene.distance()) break;
             if (y < scene.minY() || y >= scene.maxY()) {
                 continue;
             }
-            ChunkSnapshot chunk = scene.chunks().get(chunkKey(Math.floorDiv(x, 16), Math.floorDiv(z, 16)));
+            long key = chunkKey(Math.floorDiv(x, 16), Math.floorDiv(z, 16));
+            if (key != currentChunk) {
+                currentChunk = key;
+                chunk = scene.chunks().get(key);
+            }
             if (chunk == null) {
                 continue;
             }
@@ -278,10 +307,11 @@ final class ServerSceneRenderer {
                     * IMAGE_WIDTH * 0.5));
             int pixelHeight = Math.max(2, (int) Math.round(entity.height() / (cameraZ * tanVertical)
                     * IMAGE_HEIGHT * 0.5));
-            int left = Math.max(0, centerX - pixelWidth / 2);
-            int right = Math.min(IMAGE_WIDTH - 1, centerX + pixelWidth / 2);
-            int top = Math.max(0, bottomY - pixelHeight);
-            int bottom = Math.min(IMAGE_HEIGHT - 1, bottomY);
+            int left = centerX - pixelWidth / 2;
+            int right = centerX + pixelWidth / 2;
+            int top = bottomY - pixelHeight;
+            int bottom = bottomY;
+            if (right < 0 || bottom < 0 || left >= IMAGE_WIDTH || top >= IMAGE_HEIGHT) continue;
             drawSprite(image, depth, entity, left, top, right, bottom, cameraZ);
         }
     }
@@ -391,8 +421,8 @@ final class ServerSceneRenderer {
         int toX = Math.min(right, left + (int) Math.ceil(maxX * width) - 1);
         int fromY = Math.max(top, top + (int) Math.floor(minY * height));
         int toY = Math.min(bottom, top + (int) Math.ceil(maxY * height) - 1);
-        for (int y = fromY; y <= toY; y++) {
-            for (int x = fromX; x <= toX; x++) {
+        for (int y = Math.max(0, fromY); y <= Math.min(IMAGE_HEIGHT - 1, toY); y++) {
+            for (int x = Math.max(0, fromX); x <= Math.min(IMAGE_WIDTH - 1, toX); x++) {
                 int index = y * IMAGE_WIDTH + x;
                 if (cameraZ < depth[index]) {
                     image.setRGB(x, y, color.getRGB());

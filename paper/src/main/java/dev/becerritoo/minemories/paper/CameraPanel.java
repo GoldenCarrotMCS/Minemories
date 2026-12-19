@@ -6,6 +6,8 @@ import dev.becerritoo.minemories.common.CaptureSettings.Meter;
 import dev.becerritoo.minemories.common.FilmStock;
 import dev.becerritoo.minemories.paper.CameraItems.Gear;
 import dev.becerritoo.minemories.common.Optics;
+import dev.becerritoo.minemories.common.Protocol;
+import dev.becerritoo.minemories.common.Protocol.Scene;
 import dev.becerritoo.minemories.common.PhotoProfile;
 import dev.becerritoo.minemories.common.PhotoProfile.Lens;
 import org.bukkit.Bukkit;
@@ -36,7 +38,26 @@ final class CameraPanel implements Listener {
 
     private static final List<Integer> FOCALS = List.of(24, 28, 35, 40, 50, 55, 70, 85, 100, 135, 200);
     private static final int[] RANGES = {5, 10, 20, 50, 100, 200, 0, 2, 3};
-    private static final class Dials {
+    static final class Dials {
+        Scene scene = Scene.AUTO;
+
+        void preset(int step) {
+            // 场景只改曝光、测光、白平衡和对焦；镜头、胶片、个人风格与定时保持不变。
+            var choices = Scene.values();
+            do {
+                scene = choices[Math.floorMod(scene.ordinal() + step, choices.length)];
+            } while (scene == Scene.CUSTOM);
+            aperture = 2; shutter = 2; iso = 0; ev = 0; kelvin = 5500;
+            focus = Focus.AFC; meter = Meter.OFF; mode = Optics.Mode.AUTO;
+            switch (scene) {
+                case LANDSCAPE -> { mode = Optics.Mode.A; aperture = 5; iso = 1; meter = Meter.MATRIX; }
+                case PORTRAIT -> { mode = Optics.Mode.A; aperture = 0; meter = Meter.CENTER; kelvin = 6000; }
+                case ACTION -> { mode = Optics.Mode.S; shutter = 5; iso = 2; meter = Meter.CENTER; }
+                case NIGHT -> { mode = Optics.Mode.S; shutter = 0; meter = Meter.MATRIX; ev = -1; kelvin = 4000; }
+                default -> { }
+            }
+        }
+
         int kelvin = 5500, range = 3;
         Focus focus = Focus.AFC;
         Meter meter = Meter.OFF;
@@ -75,6 +96,11 @@ final class CameraPanel implements Listener {
         return new PhotoProfile(hand == Lens.CLEAR ? d.filter : hand, d.ev, d.warmth, d.grain, d.vignette,
                 stock.dial(d.mm, d.mode, d.aperture, d.shutter, d.iso), stock,
                 new CaptureSettings(d.meter, d.kelvin, d.focus, d.focus == Focus.MF ? RANGES[d.range] : 0));
+    }
+
+    byte[] dialState(Player player) {
+        Dials d = dials(player);
+        return Protocol.encodeDialState(d.scene, d.delay);
     }
 
     int delay(Player player) { return dials(player).delay; }
@@ -116,6 +142,8 @@ final class CameraPanel implements Listener {
         menu.setItem(14, icon(Material.REPEATER, "快门 · " + o.speed() + " 秒", "模拟曝光，不产生运动拖影"));
         menu.setItem(15, icon(Material.GLOWSTONE_DUST, o.sensitivity(), panel.stock == FilmStock.INSTANT ? "提高感光度会增加噪点" : "感光度由胶卷决定，无法单独调整"));
         menu.setItem(16, icon(Material.CLOCK, "定时 · " + d.delay + " 秒", "0 → 3 → 10 · 潜行取消"));
+        menu.setItem(19, icon(Material.PAINTING, "场景 · " + d.scene.label, "自动 / 风景 / 人像 / 运动 / 夜景",
+                "一键设置曝光、测光、对焦和白平衡", "不更换器材、滤镜、定时或胶卷"));
         menu.setItem(20, icon(Material.SUNFLOWER, "曝光补偿 · " + look.exposure(), "每次半档 · 首尾循环"));
         menu.setItem(21, icon(Material.BLAZE_POWDER, "冷暖 · " + d.warmth, "冷 -2 → 暖 +2"));
         menu.setItem(22, icon(Material.GUNPOWDER, "颗粒 · " + d.grain));
@@ -179,64 +207,9 @@ final class CameraPanel implements Listener {
         event.setCancelled(true);
         if (panel.pending || !(event.getWhoClicked() instanceof Player player)
                 || !(event.isLeftClick() || event.isRightClick()) || event.isShiftClick()) return;
-        Dials d = dials(player);
         int step = event.isRightClick() ? -1 : 1;
         int slot = event.getRawSlot();
         switch (slot) {
-            case 10 -> {
-                List<Integer> choices = FOCALS;
-                do {
-                    d.mm = choices.get(Math.floorMod(choices.indexOf(d.mm) + step, choices.size()));
-                } while (d.mm != 35 && !panel.items.carries(player, panel.items.lensFor(d.mm)));
-                if (d.mm == 35) player.sendMessage("§7内置 35 mm · 在器材管理中查看随身镜头与可用焦段。");
-            }
-            case 11 -> {
-                if (panel.items.lens(player.getInventory().getItemInOffHand()) != Lens.CLEAR) {
-                    player.sendMessage("§e请先取下副手滤镜。");
-                    return;
-                }
-                do {
-                    d.filter = Lens.values()[Math.floorMod(d.filter.ordinal() + step, Lens.values().length)];
-                } while (d.filter != Lens.CLEAR && !panel.items.carries(player, panel.items.lenses().get(d.filter)));
-            }
-            case 12 -> d.mode = Optics.Mode.values()[Math.floorMod(d.mode.ordinal() + step, Optics.Mode.values().length)];
-            case 13 -> {
-                d.aperture = Math.floorMod(profile(player, panel.items, panel.stock).optics().aperture() + step, 7);
-                if (d.mode != Optics.Mode.M) d.mode = Optics.Mode.A;
-            }
-            case 14 -> {
-                d.shutter = Math.floorMod(profile(player, panel.items, panel.stock).optics().shutter() + step, 7);
-                if (d.mode != Optics.Mode.M) d.mode = Optics.Mode.S;
-            }
-            case 15 -> {
-                if (panel.stock != FilmStock.INSTANT) {
-                    player.sendMessage("§7当前使用" + panel.stock.label() + "，感光度已固定。");
-                    return;
-                }
-                if (d.mode == Optics.Mode.AUTO) {
-                    d.mode = Optics.Mode.M;
-                    d.aperture = d.shutter = 2;
-                    d.iso = 0;
-                }
-                d.iso = Math.floorMod(d.iso + step, 7);
-            }
-            case 16 -> d.delay = switch (d.delay) {
-                case 0 -> step > 0 ? 3 : 10;
-                case 3 -> step > 0 ? 10 : 0;
-                default -> step > 0 ? 0 : 3;
-            };
-            case 20 -> d.ev = Math.floorMod(d.ev + 4 + step, 9) - 4;
-            case 21 -> d.warmth = Math.floorMod(d.warmth + 2 + step, 5) - 2;
-            case 22 -> d.grain = Math.floorMod(d.grain + step, 3);
-            case 23 -> d.vignette = !d.vignette;
-            case 28 -> d.focus = Focus.values()[Math.floorMod(d.focus.ordinal() + step, Focus.values().length)];
-            case 29 -> {
-                d.focus = Focus.MF;
-                d.range = Math.floorMod(d.range + step, d.mm == 100 ? RANGES.length : 7);
-            }
-            case 33 -> d.meter = Meter.values()[Math.floorMod(d.meter.ordinal() + step, Meter.values().length)];
-            case 34 -> d.kelvin = 2000 + 500 * Math.floorMod((d.kelvin - 2000) / 500 + step, 17);
-            case 39 -> settings.put(player.getUniqueId(), new Dials());
             case 4, 36, 37, 38, 40, 41, 42, 44 -> {
                 panel.pending = true;
                 CameraService owner = plugin.cameras();
@@ -256,10 +229,80 @@ final class CameraPanel implements Listener {
                 });
                 return;
             }
-            default -> { return; }
+            default -> { if (turn(player, panel.items, panel.stock, slot, step)) draw(player, panel); }
         }
+    }
+
+    boolean turn(Player player, CameraItems items, FilmStock stock, int slot, int step) {
+        Dials d = dials(player);
+        switch (slot) {
+            case 10 -> {
+                List<Integer> choices = FOCALS;
+                do {
+                    d.mm = choices.get(Math.floorMod(choices.indexOf(d.mm) + step, choices.size()));
+                } while (d.mm != 35 && !items.carries(player, items.lensFor(d.mm)));
+                if (d.mm == 35) player.sendMessage("§7内置 35 mm · 在器材管理中查看随身镜头与可用焦段。");
+            }
+            case 11 -> {
+                if (items.lens(player.getInventory().getItemInOffHand()) != Lens.CLEAR) {
+                    player.sendMessage("§e请先取下副手滤镜。");
+                    return false;
+                }
+                do {
+                    d.filter = Lens.values()[Math.floorMod(d.filter.ordinal() + step, Lens.values().length)];
+                } while (d.filter != Lens.CLEAR && !items.carries(player, items.lenses().get(d.filter)));
+            }
+            case 12 -> {
+                var current = profile(player, items, stock).optics();
+                d.aperture = current.aperture();
+                d.shutter = current.shutter();
+                if (stock == FilmStock.INSTANT) d.iso = current.iso();
+                d.mode = Optics.Mode.values()[Math.floorMod(d.mode.ordinal() + step, Optics.Mode.values().length)];
+            }
+            case 13 -> {
+                d.aperture = Math.floorMod(profile(player, items, stock).optics().aperture() + step, 7);
+                if (d.mode != Optics.Mode.M) d.mode = Optics.Mode.A;
+            }
+            case 14 -> {
+                d.shutter = Math.floorMod(profile(player, items, stock).optics().shutter() + step, 7);
+                if (d.mode != Optics.Mode.M) d.mode = Optics.Mode.S;
+            }
+            case 15 -> {
+                if (stock != FilmStock.INSTANT) {
+                    player.sendMessage("§7当前使用" + stock.label() + "，感光度已固定。");
+                    return false;
+                }
+                if (d.mode == Optics.Mode.AUTO) {
+                    d.mode = Optics.Mode.M;
+                    d.aperture = d.shutter = 2;
+                    d.iso = 0;
+                }
+                d.iso = Math.floorMod(d.iso + step, 7);
+            }
+            case 16 -> d.delay = switch (d.delay) {
+                case 0 -> step > 0 ? 3 : 10;
+                case 3 -> step > 0 ? 10 : 0;
+                default -> step > 0 ? 0 : 3;
+            };
+            case 19 -> d.preset(step);
+            case 20 -> d.ev = Math.floorMod(d.ev + 4 + step, 9) - 4;
+            case 21 -> d.warmth = Math.floorMod(d.warmth + 2 + step, 5) - 2;
+            case 22 -> d.grain = Math.floorMod(d.grain + step, 3);
+            case 23 -> d.vignette = !d.vignette;
+            case 28 -> d.focus = Focus.values()[Math.floorMod(d.focus.ordinal() + step, Focus.values().length)];
+            case 29 -> {
+                d.focus = Focus.MF;
+                d.range = Math.floorMod(d.range + step, d.mm == 100 ? RANGES.length : 7);
+            }
+            case 33 -> d.meter = Meter.values()[Math.floorMod(d.meter.ordinal() + step, Meter.values().length)];
+            case 34 -> d.kelvin = 2000 + 500 * Math.floorMod((d.kelvin - 2000) / 500 + step, 17);
+            case 39 -> settings.put(player.getUniqueId(), new Dials());
+            default -> { return false; }
+        }
+        if (slot >= 12 && slot <= 15 || slot == 20 || slot == 28 || slot == 29 || slot == 33 || slot == 34)
+            d.scene = Scene.CUSTOM;
         player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.35f, 1.6f);
-        draw(player, panel);
+        return true;
     }
 
     @EventHandler

@@ -1,15 +1,15 @@
 # Minemories 项目架构与开发导航
 
-[文档索引](README.md) · [协议 6](PROTOCOL.md) · [配置与操作](GUIDE.md) · [审查记录](AUDIT.md)
+[开发交接报告](开发交接报告.md) · [文档索引](README.md) · [协议 6](PROTOCOL.md) · [配置与操作](GUIDE.md) · [审查记录](AUDIT.md)
 
-本文对应 `2.2.0-review.1`。**Paper 是实体物品和地图的权威端，三个客户端模组互为替代品。Paper 端依赖 CraftEngine 26.11：`craftengine/` 定义外观模板，`craftEnginePack` 将其与 `resource-pack/assets` 合并成 CE 内容包，由 CE 托管分发。** 无模组也能由 Paper 代拍；没有 Paper 时，模组仍可本地截图或向个人目的地发送。服务器不会运行三个加载器，模组也不需要直接访问 SQLite。
+本文对应 `2.2.0-review.1.dev.1`。**Paper 是实体物品和地图的权威端，三个客户端模组互为替代品。Paper 端依赖 CraftEngine 26.11：`craftengine/` 定义外观模板，`craftEnginePack` 将其与 `resource-pack/assets` 合并成 CE 内容包，由 CE 托管分发。** 无模组也能由 Paper 代拍；没有 Paper 时，模组仍可本地截图或向个人目的地发送。服务器不会运行三个加载器，模组也不需要直接访问 SQLite。
 
 ## 仓库与构建边界
 
 ```mermaid
 flowchart TB
   subgraph Build[构建时]
-    Common[common：协议 / 色板 / 旧相册]
+    Common[common：协议 / 光学与胶片 / 色板 / 旧相册]
     Client[client-common：界面 / Mixin / 编码 / 队列]
     Common -->|项目依赖并嵌入| F[Fabric]
     Common -->|直接编译源码| G[Forge]
@@ -20,8 +20,10 @@ flowchart TB
     Client -->|共享源码| N
     R[resource-pack] -->|全部资源| G
     R -->|全部资源| N
-    R -->|仅 pack.mcmeta| F
-    R --> Z[独立 ZIP]
+    R -->|pack.mcmeta 与选定器材| F
+    R --> Z[独立资源包 ZIP]
+    R -->|assets| CE[CraftEngine 内容包 ZIP]
+    T[craftengine：包描述 / 物品 / 家具] --> CE
   end
 ```
 
@@ -29,19 +31,20 @@ flowchart TB
 
 |路径|职责、依赖与产物|
 |---|---|
-|`common/`|纯 Java 库。`Protocol` 定义协议常量、消息 record 与编解码；`MapPaletteCodec` 负责色板量化、校验和缩放；`AlbumArchive` 保留旧相册格式。|
+|`common/`|纯 Java 库。`Optics`、`CaptureSettings`、`FilmStock`、`PhotoProfile` 共享成像规则；`Protocol` 定义协议常量、消息 record 与编解码；`MapPaletteCodec` 负责色板量化、校验和缩放；`AlbumArchive` 保留旧相册格式。|
 |`client-common/`|依赖 Minecraft 客户端、Mixin、Gson、原生图像接口和 Java ImageIO。`client.mixin` 接入输入/绘制，`client.net` 管理载荷与队列，`client` 放配置、编辑器和图像处理。|
-|`fabric/`|Fabric Loom 1.17.21、Loader 0.20.1、Fabric API 0.165.2+26.3。`fabric.mod.json` 声明客户端入口及 Mixin；`include` 嵌入 common，自带 `assets/`。|
+|`fabric/`|Fabric Loom 1.17.21、Loader 0.20.1、Fabric API 0.165.2+26.3。`fabric.mod.json` 声明客户端入口及 Mixin；`include` 嵌入 common。自带 `camera`、`camera_broken`、`film_roll` 三套资源，其余按 `processResources` 的匹配规则引入。|
 |`forge/`|ForgeGradle `[7.0.17,8)`、Forge 66.1.5、eventbus-validator 7.0.6。`mods.toml` 声明环境，JAR 清单指定 Mixin 配置。|
 |`neoforge/`|ModDevGradle 2.0.148、NeoForge 26.3.0.101，`neoforge.mods.toml` 声明依赖和 Mixin。|
-|`paper/`|Paper API `26.3.build.240-stable` 为编译期依赖。运行时使用 Bukkit/Paper、JDBC、JDK HTTP 和图像库。可选集成通过反射接入。`sqlite-jdbc:3.49.1.0` 仅在测试运行时声明。|
+|`paper/`|Paper API `26.3.build.240-stable` 为编译期依赖。CraftEngine Core/Bukkit 26.11 为 `compileOnly`，运行时由服务器安装。另用 Bukkit/Paper、JDBC、JDK HTTP 和图像库。可选集成通过反射接入。`sqlite-jdbc:3.49.1.0` 仅在测试运行时声明。|
+|`craftengine/`|`pack.yml` 声明包，`configuration/items.yml` 和 `configuration/furniture.yml` 定义模板与家具。根构建脚本将这些文件放在 ZIP 的 `minemories/` 下，素材位于 `minemories/resourcepack/assets/`。独立资源 ZIP 没有这些注册配置。|
 |`resource-pack/`|格式 97.1；相机、损坏相机、胶卷、四款滤镜、六支定焦镜头、一支变焦镜头、机背图标、三脚架、暗房、无线快门、底片、相册、棚灯、反光板、闪光灯和展览台的物品定义、模型和贴图。与 Fabric 内置资源同名。|
 |`tools/`|`TextureResizer.java` 是独立的 32×32 最近邻纹理转换工具，不是构建步骤。|
 |`gradle/`、`gradlew`、`gradle.properties`|Gradle 9.6.0 Wrapper、版本和缓存参数。构建脚本为 Groovy DSL，运行代码为 Java。|
-|`.github/workflows/`|`ci.yml` 检查 main 与 PR；`release.yml` 校验标签、构建、生成 SHA-256 和 GitHub Release；Modrinth、Hangar 发布工作流限定上游库，后者使用 Hangar 插件 0.1.4。|
+|`.github/workflows/`|`ci.yml` 监听 main 推送、PR 和手动运行；`release.yml` 根据标签发布，Review 复用同 SHA 的成功主线 CI 产物。Modrinth、Hangar 发布工作流限定上游库，后者使用 Hangar 插件 0.1.4。|
 |`docs/` 和根文档|安装、开发、协议、安全、审查、版本与贡献约定。`LICENSE` 为原作者 MIT 许可。|
 
-`release` 是本地复制任务，依赖四个 `jar`、`resourcePack` 和 `craftEnginePack`，不是网络发布。输出见 `build/release/`。JUnit Jupiter BOM 5.11.4 与 Platform Launcher 1.11.4 用于测试；具体命令见[贡献指南](../CONTRIBUTING.md)。
+`release` 是 CI 在运行器上执行的 Gradle 汇总任务，依赖四个 `jar`、`resourcePack` 和 `craftEnginePack`，不是网络发布。输出见 `build/release/`。JUnit Jupiter BOM 5.11.4 与 Platform Launcher 1.11.4 用于测试；验证流程见[贡献指南](../CONTRIBUTING.md#云端构建)。
 
 ## 运行时协作
 
@@ -50,9 +53,11 @@ flowchart LR
   subgraph Client[玩家端：任选一种加载器]
     Loader[Fabric / Forge / NeoForge] --> Adapter[ClientPlatform]
     Input[按键及渲染 Mixin] --> Capture[CaptureManager]
+    Input --> Aim[CameraAimController / Viewfinder]
     Capture --> UI[PreviewScreen 和 Instax 编辑器]
     UI --> Local[PhotoStorage → 本地 PNG]
     UI --> Queue[NetworkBridge 队列]
+    Aim <--> Queue
     Queue <--> Encoder[ImageEncoder / InstaxEncoder]
     Queue <--> Adapter
     Queue --> Personal[PersonalWebhookClient]
@@ -62,6 +67,11 @@ flowchart LR
     Plugin --> Upload[MinecraftUploadService]
     Plugin --> Camera[CameraService]
     Events[交互、合成、铁砧、制图台] --> Camera
+    CE[CraftEngine 模板与家具事件] --> Items[CameraItems / Studio]
+    Items <--> Camera
+    Camera <--> Panel[CameraPanel / 机背与拨盘]
+    Plugin --> Cmd[MinemoriesCommand]
+    Cmd --> Camera
     Camera --> Render[ServerCaptureService / ServerSceneRenderer]
     Upload --> San[ImageSanitizer]
     Render --> San
@@ -80,8 +90,8 @@ flowchart LR
 ### 启动、配置与退出
 
 1. `plugin.yml` 指向 `MinemoriesPlugin.onEnable`。首次保存默认配置，加载 `BanStore`，注册收发通道、玩家事件及 `/minemories` 执行器与补全器，并登记已有在线玩家。
-2. `reloadServices` 通过 `Settings.load` 生成设置快照，处理文件大小单位和上下限，构造 DiscordSRV、AuthMe 桥接对象并检查配置。选择 DiscordSRV 机器人、未安装时的 webhook，或不发布。配置校验失败时不建立上传服务。
-3. 在 `CraftEngineReloadEvent` 中取得所有器材模板；配置有效且 `camera.enabled` 时，`CameraService` 先读取 `ItemSecurity`，再打开 `CameraStore` 初始化表和兼容列，建立命名空间键、注册配方、恢复地图，为在线玩家发现配方并迁移旧物品。注册监听器后按设置创建代拍服务。
+2. `reloadAll` 通过 `Settings.load` 生成候选快照并检查设置，忙时或配置无效时保留现有服务。首次加载成功或接受重载后，`reloadServices` 构造 DiscordSRV、AuthMe 桥接对象并检查配置。选择 DiscordSRV 机器人、未安装时的 webhook，或不发布。首次配置校验失败时不建立上传服务。
+3. `refreshCraftEngineItems` 在 `CraftEngineReloadEvent` 后读取器材模板；CE 先于本插件就绪时，启动后下一 tick 也会尝试加载。配置有效且 `camera.enabled` 时，`CameraService` 先读取 `ItemSecurity`，再打开 `CameraStore` 初始化表和兼容列，建立命名空间键、注册配方、恢复地图，为在线玩家发现配方并迁移旧物品。注册监听器后按设置创建代拍服务。
 4. 加载器入口分别为 Fabric `MinemoriesClient.onInitializeClient`、Forge `ForgeMinemories → ForgeClient.initialize`、NeoForge `NeoForgeMinemories`。都调用共享 `MinemoriesClient.initialize` 注入 `ClientPlatform` 并加载 `ClientConfig`。Fabric 用 `canSend`，Forge 用可选 `minemories:transport` 通道的远端状态，NeoForge 用 `NetworkRegistry.hasChannel`；业务载荷均为 `ControlPayload`。NeoForge 注册字符串 `1` 不是 `Protocol.VERSION`。
 5. 玩家退出：Paper 清在线标记、票据、接收中的传输、瞄准和编辑会话；代拍队列轮到该玩家时检查在线状态。客户端重置快门和上传队列。`reloadAll` 先检查候选配置并拒绝在忙时重载，空闲且配置有效时才停服务、清票据并重启；`onDisable` 还清在线集合并注销通道。关闭服务会清理队列、监听器和配方，但不能据此认定已派发的后台任务全部终止。
 
@@ -96,8 +106,14 @@ sequenceDiagram
   participant D as SQLite
   U->>P: 合成、装卷、按住使用键瞄准
   P->>D: 核对相机修订号和剩余曝光
+  opt 支持取景拨盘的客户端
+    P->>C: 焦段 10、相机状态 11、场景与定时 13
+    C->>P: 打开拨盘 15，单步调参 12
+    P->>C: 校验后回传 11、13
+    Note over C,P: 编辑中松手只收起，显式快门仍可拍摄
+  end
+  U->>P: 有效快门（左键消息 9 或非编辑状态松手）
   alt 客户端取景
-    C->>P: 左键快门 9（松开使用也可触发）
     P->>C: 激活 6，附拍摄令牌
     C->>C: 截帧、预览、编辑、排队
     C->>P: 票据请求 1
@@ -112,19 +128,26 @@ sequenceDiagram
       W->>D: 写入三种放大尺寸
     end
   else Paper 代拍
-    U->>P: 松开使用键
     P->>P: 代拍排队、检查、限流
     P->>D: reserveDirect 经 reserveShot 结算
     P->>W: 已加载区块和实体快照
-    W->>W: 投射射线、生成地图像素、放大和编码
+    W->>W: 射线、布光和景深，按模式合成，再冲洗
+    opt 启用地图交付
+      W->>D: 从冲洗画面生成并保存三档壁画
+    end
   end
   opt 请求发布且存在目的地
     W->>W: 调用 DiscordDelivery
   end
   W->>P: 提交完成回调
   opt 允许打印且满足交付条件
-    P->>D: 保存 mapId 与色板像素
-    P->>U: 发放地图或按条件掉落
+    alt 即时相纸
+      P->>D: 保存 mapId、色板像素和作品档案
+      P->>U: 交付地图
+    else 负片胶卷
+      P->>D: 登记底片与档案，冲洗时才关联原片 mapId
+      P->>U: 交付实体底片
+    end
   end
   opt 客户端上传
     P->>C: 上传结果 5
@@ -138,7 +161,7 @@ sequenceDiagram
 - **机背与成像**：`CameraPanel` 管理玩家会话拨盘；`CameraService` 在定时结束时复核相机，再从副手 CE ID 和拨盘取得 `PhotoProfile`。客户端与 `ServerSceneRenderer` 共用它执行线性曝光、冷暖调整、镜片色调、暗角和颗粒。代拍在相纸合成前处理，客户端在 Instax 裁切和 JPEG 压缩前处理。
 - **编码与发送**：`NetworkBridge` 只处理一张活动照片，按数量及原 PNG 总量 64 MiB 管理队列。授权后组合服务器与个人限制，以 `CompletableFuture` 异步准备。`ImageEncoder` 尝试调低 JPEG 质量及缩小尺寸；独立的 `InstaxEncoder` 生成带边框地图及无边框母图，可复用预览像素。每次发送循环至多四片，另有 100 ms 后备调度；等待授权 12 秒、传输结果 45 秒。个人目的地直接走 HTTPS，实体相机即使只向个人发布也可能需 Paper 打印。普通 F2 不携带相机令牌。
 - **Paper 收图**：`issueTicket` 检查状态、权限、封禁、登录及适用的发布条件。`MinecraftUploadService.begin` 消费票据并检查传输声明、标题、并发名额和共享限流器。主线程按序组装；后台 `ImageSanitizer` 先读尺寸再完整解码，转 RGB 后重编码。`DiscordDelivery` 负责投递，游戏内物品和玩家反馈在主线程处理。不能把传输成功等同于一定拿到地图。
-- **无模组代拍**：`ServerCaptureService` 同时只运行一个请求。主线程以玩家当时的位置取已加载区块快照与实体数据；后台 `ServerSceneRenderer` 以 124×112 画面、射线和深度近似场景，组合为地图。当前仍进行 PNG 中转和 JPEG 编码，即使不发布。没有独立母图时，仅在放大时从已有色板像素中央裁切 112×112 并等比放大。CE 家具事件打开 `Studio` 原版容器菜单，资源转换交给 CE 的 Geyser 扩展。
+- **无模组代拍**：`ServerCaptureService` 同时只运行一个请求。主线程以玩家当时的位置取已加载区块快照与实体数据；后台 `ServerSceneRenderer` 以 496×448 画面、射线和深度近似场景。冲洗后两次减半生成单张相纸；交付地图时从中央 448×448 区域生成 512×512 母图并复用三档存储，旧片无母图时仍从 112×112 区域放大。每张代拍新增约 464 KiB 色板数据，渲染和存储成本高于 Review 1。仅发布时生成 Discord 分享图。CE 家具事件打开 `Studio` 原版容器菜单，资源转换交给 CE 的 Geyser 扩展。
 
 ## 存储与恢复
 
@@ -164,9 +187,9 @@ SQL 事务仅覆盖相应数据库操作，不包括玩家背包、世界存档�
 - **事件与状态**：Bukkit 监听器、加载器事件及 Mixin 驱动状态；客户端以锁保护队列并回到游戏线程处理完成回调。Paper 主线程操作世界与背包，后台处理 CPU 和网络工作。`CameraStore` 使用同步方法、短连接及显式事务，不能假设所有 I/O 都异步。
 - **数据边界**：常用 `final` 类、包内可见服务、Java `record` 快照、`Optional` 和结果对象；多个像素数组使用防御性复制。修改协议时须同步更新编码、解码、测试和说明；修改物品状态时须考虑旧签名和存档。
 
-### Golden Carrot · 光学与社交首批
+### Golden Carrot · 光学、取景与工作室
 
-- `Optics` 统一管理焦距、曝光档位和景深；`CaptureSettings` 负责测光、白平衡与焦点设置。`PhotoLab` 从原片进行一次中心裁切，暗房调参保留光学参数。`Protocol` 的 10 号提示更新取景范围；24/28 mm 由 `CameraMixin` 扩展视场，裁切不超出原帧，11 号消息同步只读状态。`ViewfinderMeter` 在 GUI 合成前读回 160×96 缩略图，`FocusPlane` 在快门时采集 41×25 深度，冲洗线程不读取世界。
-- `CameraPanel` 不保管装备，面板操作在下一 tick 复核持有者的相机身份与修订。`CameraService` 沿用胶卷签名和装卸事务，新增背包槽位、题赠和机位生命周期。`ServerCaptureService` 在出队扣片前再次验证合影机位，`ServerSceneRenderer` 按固定机位取景并允许摄影师入镜。`GroupInvitations` 仅保留在线的一次性邀请，主线程在固定机位采样时消费名单，并在复制玩家外观前过滤其他玩家。合影和工作室不调用 Discord 发送。
+- `Optics` 统一管理焦距、曝光档位和景深；`CaptureSettings` 负责测光、白平衡与焦点设置。`CameraMixin` 直接调整 24–200 mm 投影视场，`PhotoLab` 和测光不再按焦距二次裁切。消息 10、11 下发焦距和取景状态，12–15 支持机背快捷键与电子拨盘。`ViewfinderMeter` 在 GUI 合成前读回 160×96 缩略图，`FocusPlane` 在快门时采集 41×25 深度，冲洗线程不读取世界。
+- `CameraPanel` 不保管装备，参数点击直接调整会话设置；装卸、拍摄等菜单动作延后到下一 tick，并在 `panelAction` 复核相机身份与修订。`CameraService` 沿用胶卷签名和装卸事务，新增背包槽位、题赠和机位生命周期。`ServerCaptureService` 在出队扣片前再次验证合影机位，`ServerSceneRenderer` 按固定机位取景并允许摄影师入镜。`GroupInvitations` 仅保留在线的一次性邀请，主线程在固定机位采样时消费名单，并在复制玩家外观前过滤其他玩家。合影和工作室不调用 Discord 发送。
 - `StudioMode` 定义每次快门的帧数和间隔。`ServerCaptureService` 在出队时按帧预占全服额度，串行交替执行主线程场景快照与后台渲染，跨帧只保留小幅画面。连拍每张重新检查相机修订和胶卷；合成模式首次曝光扣片，后续检查更新后的修订。场景光源是位置、方向、光束范围和强度的值快照，不在渲染线程读取家具。先布光、处理景深与合成，再冲洗、加边框和量化。
-- `craftengine/configuration/items.yml` 和 `resource-pack/assets/minemories` 是新器材定义与美术源；沿用 CE/Geyser 转换，不生成第二套 Bedrock 包。CI 覆盖档位、令牌、裁切、深度虚化和 CE 资源一致性。菜单操作、跨端显示与实机效果不在云端测试范围。
+- `craftengine/configuration/items.yml` 和 `resource-pack/assets/minemories` 是新器材定义与美术源；沿用 CE/Geyser 转换，不生成第二套 Bedrock 包。CI 覆盖档位、令牌、视场投影、拨盘、深度虚化和 CE 资源一致性。菜单操作、跨端显示与实机效果不在云端测试范围。

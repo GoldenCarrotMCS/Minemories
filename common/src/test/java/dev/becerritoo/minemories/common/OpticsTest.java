@@ -7,10 +7,11 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class OpticsTest {
     @Test void studioLensesKeepFocalLengthsWithoutCroppingOutsideTheFrame() {
-        for (int mm : new int[]{24, 28, 40, 55, 70, 100}) {
+        for (int mm : new int[]{24, 28, 35, 40, 55, 70, 100, 200}) {
             var lens = Optics.dial(mm, Optics.Mode.AUTO, 2, 2, 0);
             assertEquals(mm, Protocol.viewfinderMm(Protocol.viewfinder(mm)));
-            assertEquals(Math.min(700, (int) Math.round(700 * 35.0 / mm)), lens.crop(700));
+            assertEquals(Math.tan(Math.toRadians(35)) / lens.zoom(),
+                    Math.tan(Math.toRadians(Optics.fieldOfView(70, mm) / 2)), 1e-6);
             var profile = new PhotoProfile(PhotoProfile.Lens.CLEAR, 0, 0, 0, false, lens);
             assertEquals(profile, PhotoProfile.fromToken(profile.captureToken("test")));
         }
@@ -24,7 +25,7 @@ class OpticsTest {
         assertEquals(1, Optics.dial(35, Optics.Mode.M, 2, 2, 1).stops());
     }
 
-    @Test void cropAndExposureSurviveTheExistingTrigger() throws Exception {
+    @Test void projectionAndExposureSurviveTheExistingTrigger() throws Exception {
         var optical = new Optics(135, Optics.Mode.M, 1, 3, 4);
         var look = new PhotoProfile(PhotoProfile.Lens.FADE, 1, -1, 0, true, optical);
         String token = look.captureToken("random");
@@ -32,7 +33,7 @@ class OpticsTest {
         assertEquals(look, PhotoProfile.fromToken(Protocol.decodeCameraTrigger(packet).captureToken()));
         assertEquals(135, Protocol.viewfinderMm(Protocol.viewfinder(135)));
         assertEquals(35, Protocol.viewfinderMm(Protocol.viewfinder(90)));
-        assertEquals(350, optical.crop(1350));
+        assertTrue(Optics.fieldOfView(70, optical.mm()) < 25);
         assertEquals(PhotoProfile.CLEAR, PhotoProfile.fromToken(token.replace(".135.", ".0.")));
     }
 

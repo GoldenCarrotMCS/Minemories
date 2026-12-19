@@ -73,6 +73,62 @@ public final class Protocol {
         }
     }
 
+    public static final int CAMERA_DIAL = 12;
+    public static final int DIAL_STATE = 13;
+    public static final int CAMERA_PANEL = 14;
+    public static final int DIAL_EDIT = 15;
+
+    public static byte[] encodeEdit(boolean editing) {
+        return new byte[]{VERSION, DIAL_EDIT, (byte) (editing ? 1 : 0)};
+    }
+
+    public static boolean decodeEdit(byte[] data) throws ProtocolException {
+        if (opcode(data) != DIAL_EDIT || data.length != 3 || (data[2] != 0 && data[2] != 1))
+            throw new ProtocolException("无效的拨盘开关", null);
+        return data[2] == 1;
+    }
+
+    // 只允许单步拨盘操作，不传客户端自行构造的 PhotoProfile 或菜单动作。
+    public enum Dial {
+        EV(20, "曝光补偿"), SCENE(19, "场景"), LENS(10, "焦段"), MODE(12, "拍摄模式"),
+        APERTURE(13, "光圈"), SHUTTER(14, "快门"), ISO(15, "感光度"),
+        FOCUS(28, "对焦"), RANGE(29, "手动距离"), METER(33, "测光"), WB(34, "白平衡"),
+        FILTER(11, "滤镜"), WARMTH(21, "冷暖"), GRAIN(22, "颗粒"), VIGNETTE(23, "暗角"), TIMER(16, "定时");
+        public final int id;
+        public final String label;
+        Dial(int id, String label) { this.id = id; this.label = label; }
+    }
+    public enum Scene {
+        CUSTOM("自定义"), AUTO("自动"), LANDSCAPE("风景"), PORTRAIT("人像"), ACTION("运动"), NIGHT("夜景");
+        public final String label;
+        Scene(String label) { this.label = label; }
+    }
+    public record DialStep(Dial dial, int step) { }
+    public record DialState(Scene scene, int delay) { }
+
+    public static byte[] encodeDial(Dial dial, int step) {
+        if (step != 1 && step != -1) throw new IllegalArgumentException("无效步进");
+        return new byte[]{VERSION, CAMERA_DIAL, (byte) dial.id, (byte) step};
+    }
+
+    public static DialStep decodeDial(byte[] data) throws ProtocolException {
+        if (opcode(data) == CAMERA_DIAL && data.length == 4 && (data[3] == 1 || data[3] == -1)) {
+            for (Dial dial : Dial.values()) if (dial.id == data[2]) return new DialStep(dial, data[3]);
+        }
+        throw new ProtocolException("无效的拨盘请求", null);
+    }
+
+    public static byte[] encodeDialState(Scene scene, int delay) {
+        return new byte[]{VERSION, DIAL_STATE, (byte) scene.ordinal(), (byte) delay};
+    }
+
+    public static DialState decodeDialState(byte[] data) throws ProtocolException {
+        if (opcode(data) != DIAL_STATE || data.length != 4 || data[2] < 0 || data[2] >= Scene.values().length
+                || (data[3] != 0 && data[3] != 3 && data[3] != 10))
+            throw new ProtocolException("无效的场景状态", null);
+        return new DialState(Scene.values()[data[2]], data[3]);
+    }
+
     public static final int MAX_PACKET_BYTES = 32_768;
     /** 单个分片的数据上限，不含协议头。 */
     public static final int CHUNK_BYTES = 24 * 1024;

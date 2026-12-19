@@ -195,9 +195,14 @@ final class ServerCaptureService implements AutoCloseable {
                 DiscordDelivery.Result delivery = new DiscordDelivery.Result(true, "");
                 byte[] pixels = rendered.mapPixels();
                 int imageBytes = pixels.length;
+                if (settings.serverRendererGiveMap()) {
+                    byte[] mural = ServerSceneRenderer.mural(photo);
+                    if (closed) return;
+                    cameras.saveMural(shot.photoId(), mural);
+                }
                 // 工作室和合影直接交付地图，不受 Discord 图片尺寸或上传限制影响。
                 if (publish) {
-                    byte[] png = encodePng(ServerSceneRenderer.upscale(rendered.image(), settings.serverRendererUpscale()));
+                    byte[] png = encodePng(ServerSceneRenderer.share(photo, settings.serverRendererUpscale()));
                     var image = ImageSanitizer.sanitize(png, "image/png", settings);
                     imageBytes = image.bytes().length;
                     if (closed) return;

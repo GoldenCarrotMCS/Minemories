@@ -102,6 +102,7 @@ final class CameraService implements Listener, AutoCloseable {
     /** 按拍摄令牌查找会话；反向索引用于替换同一玩家的旧会话。 */
     private final Map<String, CaptureSession> captures = new ConcurrentHashMap<>();
     private final Map<UUID, String> captureByPlayer = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> lastControl = new java.util.HashMap<>();
     private final Map<UUID, AimSession> aiming = new ConcurrentHashMap<>();
 
     CameraService(MinemoriesPlugin plugin, CameraItems items) {
@@ -329,7 +330,7 @@ final class CameraService implements Listener, AutoCloseable {
         if (CameraStore.WORN.equals(record.state())) {
             lore.add("§c相机已损坏，请在铁砧上使用金锭修复");
         } else {
-            lore.add("§8按住使用键取景 · /minemories camera 打开面板");
+            lore.add("§8按住使用键取景 · 模组 R 键调参");
             lore.add("§8左键或松开拍摄");
             lore.add("§8潜行使用：设置 / 副手装卷");
             lore.add("§8潜行左键：退卷");
@@ -675,15 +676,14 @@ final class CameraService implements Listener, AutoCloseable {
             int life = camera.maxDamage() - camera.damage();
             if (player.getListeningPluginChannels().contains(Protocol.CHANNEL)) {
                 player.sendPluginMessage(plugin, Protocol.CHANNEL, Protocol.viewfinder(look.optics().mm()));
-                player.sendPluginMessage(plugin, Protocol.CHANNEL, Protocol.encodeStatus(
-                        new Protocol.CameraStatus(look, frames, life, camera.maxDamage())));
+                sendStatus(player, camera, look, frames);
             } else {
                 player.sendActionBar(net.kyori.adventure.text.Component.text(look.optics().summary() + " / "
                         + look.settings().focusLabel() + " " + look.settings().kelvin() + "K " + look.exposure()
                         + " / " + look.stock().title + " · " + look.lens().title + "  " + frames + " 张 · 耐久 " + life));
             }
             aiming.put(player.getUniqueId(), new AimSession(camera.id(), camera.revision(),
-                    System.currentTimeMillis(), look.settings().distance()));
+                    System.currentTimeMillis(), look.settings().distance(), false));
         } else {
             // 未瞄准时，不让相机被当作工具或武器使用。
             cancelInteraction(event);
@@ -731,6 +731,48 @@ final class CameraService implements Listener, AutoCloseable {
             return;
         }
         player.sendMessage("§e题赠需要背包中有一个普通墨囊。");
+    }
+
+    private void sendStatus(Player player, CameraStore.CameraRecord camera, PhotoProfile look, int frames) {
+        var status = new Protocol.CameraStatus(look, frames, camera.maxDamage() - camera.damage(), camera.maxDamage());
+        player.sendPluginMessage(plugin, Protocol.CHANNEL, Protocol.encodeStatus(status));
+        player.sendPluginMessage(plugin, Protocol.CHANNEL, panel.dialState(player));
+    }
+
+    private boolean controlReady(Player player, long interval) {
+        long now = System.currentTimeMillis();
+        UUID id = player.getUniqueId();
+        if (now - lastControl.getOrDefault(id, 0L) < interval) return false;
+        lastControl.put(id, now);
+        return true;
+    }
+
+    void requestPanel(Player player) {
+        if (!controlReady(player, 250) || !KIND_CAMERA.equals(kind(player.getInventory().getItemInMainHand()))) return;
+        openPanel(player);
+    }
+
+    // 开关只改变本次举机的松手行为，不能因为调参限频而漏掉取消快门。
+    void editDials(Player player, boolean editing) {
+        aiming.computeIfPresent(player.getUniqueId(), (id, aim) -> aim.edit(editing));
+    }
+
+    void adjust(Player player, Protocol.DialStep request) {
+        UUID id = player.getUniqueId();
+        AimSession aim = aiming.get(id);
+        if (aim == null || !aim.editing() || !player.hasActiveItem() || player.getActiveItemHand() != EquipmentSlot.HAND
+                || !controlReady(player, 50) || !canUse(player) || timers.containsKey(id)) return;
+        var check = validateCamera(player.getInventory().getItemInMainHand());
+        if (!matches(aim, check)) return;
+        var camera = check.record();
+        var stock = store.nextStock(camera.id());
+        var before = panel.profile(player, items, stock);
+        if (!panel.turn(player, items, stock, request.dial().id, request.step())) return;
+        // 切入 AF-S 时测距；改变其它参数不破坏已经锁定的焦点。
+        int locked = before.settings().focus() == CaptureSettings.Focus.AFS ? aim.distance() : -1;
+        var look = focus(player, panel.profile(player, items, stock), player.getEyeLocation(), locked);
+        aiming.put(id, new AimSession(camera.id(), camera.revision(), aim.startedAt(), look.settings().distance(), true));
+        sendStatus(player, camera, look, store.remainingExposures(camera.id()));
     }
 
     void openPanel(Player player) {
@@ -864,7 +906,7 @@ final class CameraService implements Listener, AutoCloseable {
             return false;
         }
         if (store.remainingExposures(camera.id()) < 1) {
-            player.sendMessage("§e请先装卷 · /minemories camera 打开相机面板。");
+            player.sendMessage("§e请先装卷 · 潜行使用相机打开机背，或用模组 R 键。");
             return false;
         }
         return true;
@@ -939,7 +981,7 @@ final class CameraService implements Listener, AutoCloseable {
     public void onStopUsing(PlayerStopUsingItemEvent event) {
         Player player = event.getPlayer();
         AimSession aim = aiming.remove(player.getUniqueId());
-        if (aim == null || player.isSneaking()) {
+        if (aim == null || !aim.shootOnRelease(player.isSneaking())) {
             return;
         }
         ItemStack held = player.getInventory().getItemInMainHand();
@@ -1439,6 +1481,7 @@ final class CameraService implements Listener, AutoCloseable {
         UUID playerId = event.getPlayer().getUniqueId();
         cancelTimer(playerId);
         aiming.remove(playerId);
+        lastControl.remove(playerId);
         invalidateCapture(playerId);
     }
 
@@ -1712,6 +1755,7 @@ final class CameraService implements Listener, AutoCloseable {
         captures.clear();
         captureByPlayer.clear();
         aiming.clear();
+        lastControl.clear();
         timers.values().forEach(org.bukkit.scheduler.BukkitTask::cancel);
         timers.clear();
         panel.close();
@@ -1734,7 +1778,12 @@ final class CameraService implements Listener, AutoCloseable {
     record CaptureSession(UUID playerId, UUID cameraId, long cameraRevision, long expiresAt, CameraStore.ShotInfo info) {
     }
 
-    private record AimSession(UUID cameraId, long cameraRevision, long startedAt, int distance) {
+    record AimSession(UUID cameraId, long cameraRevision, long startedAt, int distance, boolean editing) {
+        AimSession edit(boolean value) {
+            return new AimSession(cameraId, cameraRevision, startedAt, distance, value);
+        }
+
+        boolean shootOnRelease(boolean sneaking) { return !sneaking && !editing; }
     }
 
     private record CameraValidation(boolean valid, boolean duplicate, boolean unavailable, String message,

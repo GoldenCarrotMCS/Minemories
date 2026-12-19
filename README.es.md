@@ -64,10 +64,6 @@ Comienza con el [índice de documentación](docs/README.es.md) o abre la [guía 
 
 ## Compilar
 
-```bash
-./gradlew clean test release
-```
-
-Los artefactos se generan en `build/release/`.
+En este fork, la compilación, las pruebas automatizadas y el empaquetado solo se realizan en [GitHub Actions CI](https://github.com/GoldenCarrotMCS/Minemories/actions/workflows/ci.yml). Descarga `minemories-<SHA del commit>` en **Artifacts**. No compiles en local.
 
 Minemories tiene licencia MIT y es desarrollado por Becerritoo.

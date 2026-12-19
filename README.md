@@ -8,9 +8,9 @@
 
 在 Minecraft 里合成相机，装上胶卷，把冒险中的瞬间印成一张能挂在墙上、能送给朋友的地图照片。也可以把照片拼成壁画，或分享到 Discord。
 
-本 Fork 当前源码：**2.2.0-review.1 · Minecraft Java 26.3 · Java 25 · 协议 6**。这是构建目标，不是跨版本兼容保证。中文化面向文档、源码注释和配置说明，新增摄影面板使用中文，部分原界面仍沿用原文。
+本 Fork 当前源码：**2.2.0-review.1.dev.1 · Minecraft Java 26.3 · Java 25 · 协议 6**。这是构建目标，不是跨版本兼容保证。中文化面向文档、源码注释和配置说明，新增摄影面板使用中文，部分原界面仍沿用原文。
 
-[摄影工坊](docs/GUIDE.md#摄影工坊)：合成四种 CE 滤镜，副手换镜，潜行右键调曝光或设置定时快门。Java 客户端提供[全屏电子取景器](docs/GUIDE.md#电子取景器)、高光预警及数码暗房。机背支持对焦、测光、白平衡与 24–200 mm 镜头选择；主手持照片输入 `/minemories info` 查看档案。
+[摄影工坊](docs/GUIDE.md#摄影工坊)：合成四种 CE 滤镜，副手换镜，潜行右键调曝光或设置定时快门。Java 客户端提供[全屏电子取景器](docs/GUIDE.md#电子取景器)、高光预警及数码暗房。手持相机按 `R` 打开机背，举机按 `R` 用方向键调整参数。机背支持对焦、测光、白平衡与 24–200 mm 镜头选择；主手持照片输入 `/minemories info` 查看档案。
 
 **[摄影工作室](docs/GUIDE.md#摄影工作室)**：`/minemories studio` 打开棚拍、连拍、长曝光、双重曝光和 HDR 快门。放置灯具布光，用展览台浏览作品墙。三脚架合影前先邀请好友，对方通过 `/minemories consent` 同意后才会入镜。工作室与三脚架只在游戏内交付。
 
@@ -35,6 +35,17 @@
 3. 按住右键瞄准。安装模组后左键拍照；无模组时松开右键代拍。潜行再松开可取消。
 4. 1×1 Instax 照片可改名、交易、复制或装框。有放大源图的照片可在制图台拼成 2×2、3×3 或 4×4 壁画。
 
+## 项目结构与维护
+
+**第一次接手？** 先读 [工作规范](AGENTS.md) 和 [开发交接报告](docs/开发交接报告.md)。上面的 R 键拨盘和全帧长焦属于第五阶段开发分支；公开的 Review 1 请使用[对应版本说明](https://github.com/GoldenCarrotMCS/Minemories/blob/v2.2.0-review.1/docs/GUIDE.md)。
+
+|要了解的部分|入口|
+|---|---|
+|成像算法、胶片、地图色板和协议|[common](common/)，客户端与 Paper 共用|
+|Java 取景、暗房和上传|[client-common](client-common/) 共用源码；[Fabric](fabric/)、[Forge](forge/)、[NeoForge](neoforge/) 负责加载器适配|
+|合成、物品身份、工作室、代拍和照片存储|[Paper 插件](paper/) · [拍摄时序](docs/ARCHITECTURE.md#从快门到地图)|
+|物品外观、家具和打包|[CraftEngine 模板](craftengine/) · [资源包](resource-pack/) · [云端工作流](.github/workflows/)|
+
 ## 文档与构建
 
 - [文档索引](docs/README.md) · [安装与配置](docs/GUIDE.md#安装与配置) · [配方与拍摄](docs/GUIDE.md#相机与胶卷) · [命令和权限](docs/GUIDE.md#命令和权限)
@@ -42,12 +53,6 @@
 - [开发与贡献](CONTRIBUTING.md) · [版本策略](VERSIONING.md) · [中文更新日志](CHANGELOG.zh-CN.md)
 - [P0–P3 审查报告](docs/AUDIT.md) · [本地化清单与验证记录](docs/LOCALIZATION.md)
 
-推荐使用 [GitHub Actions → CI](https://github.com/GoldenCarrotMCS/Minemories/actions/workflows/ci.yml) 云端构建，无需本地安装 JDK。推送到 `main` 或提交 PR 时自动运行，也可在该页面选择 **Run workflow** 手动构建。成功后在运行详情的 **Artifacts** 下载 `minemories-<提交 SHA>`，内含四个 JAR、CraftEngine 内容包和独立资源包 ZIP。详见[云端构建说明](CONTRIBUTING.md#云端构建)。
+本 Fork 仅通过 [GitHub Actions → CI](https://github.com/GoldenCarrotMCS/Minemories/actions/workflows/ci.yml) 云端构建，无需本地安装 JDK。推送到 `main` 或提交 PR 时自动运行，也可在该页面选择 **Run workflow** 手动构建。成功后在运行详情的 **Artifacts** 下载 `minemories-<提交 SHA>`，内含四个 JAR、CraftEngine 内容包和独立资源包 ZIP。详见[云端构建说明](CONTRIBUTING.md#云端构建)。
 
-如需在本地复现，可使用 JDK 25 和仓库自带的 Gradle Wrapper：
-
-```bash
-./gradlew clean test release
-```
-
-输出位于 `build/release/`。Minemories 由 **Becerritoo** 开发，采用 [MIT License](LICENSE)。
+Minemories 由 **Becerritoo** 开发，采用 [MIT License](LICENSE)。

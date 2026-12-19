@@ -90,11 +90,7 @@ Personal webhooks are a separate feature. Their URLs are stored in plain text in
 
 ## Building
 
-```bash
-./gradlew clean check release
-```
-
-All client JARs, the Paper JAR, and the resource pack are written to `build/release/`.
+This fork uses [GitHub Actions CI](https://github.com/GoldenCarrotMCS/Minemories/actions/workflows/ci.yml) exclusively for builds, automated tests and packaging. Download `minemories-<commit SHA>` under **Artifacts**. Do not build locally.
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md) to prepare a fork or submit a change.
 
