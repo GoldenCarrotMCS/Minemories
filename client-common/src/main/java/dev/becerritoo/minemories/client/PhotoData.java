@@ -2,7 +2,7 @@ package dev.becerritoo.minemories.client;
 
 /** 截图快照。构造与读取时均复制 PNG；非空拍摄令牌表示这张照片来自实体相机。 */
 public record PhotoData(byte[] pngBytes, int width, int height, long capturedAtEpochMillis,
-                        String cameraCaptureToken, FocusPlane plane) {
+                        String cameraCaptureToken, DepthPlane plane) {
     public PhotoData(byte[] bytes, int width, int height, long captured, String token) {
         this(bytes, width, height, captured, token, null);
     }

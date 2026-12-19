@@ -10,7 +10,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 /** 快门瞬间在客户端线程采集稀疏深度；异步冲洗不再访问世界。 */
-final class FocusPlane {
+final class FocusPlane implements DepthPlane {
     private static final int W = 41, H = 25;
     private final double[] depth = new double[W * H];
 

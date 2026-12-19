@@ -2,7 +2,7 @@
 
 [开发交接报告](开发交接报告.md) · [文档索引](README.md) · [协议 6](PROTOCOL.md) · [配置与操作](GUIDE.md) · [审查记录](AUDIT.md)
 
-本文对应 `2.2.0-review.1.dev.3`。**Paper 是实体物品和地图的权威端，三个客户端模组互为替代品。Paper 端依赖 CraftEngine 26.11：`craftengine/` 定义外观模板，`craftEnginePack` 将其与 `resource-pack/assets` 合并成 CE 内容包，由 CE 托管分发。** 无模组也能由 Paper 代拍；没有 Paper 时，模组仍可本地截图或向个人目的地发送。服务器不会运行三个加载器，模组也不需要直接访问 SQLite。
+本文对应 `2.2.0-review.1.dev.4`。**Paper 是实体物品和地图的权威端，三个客户端模组互为替代品。Paper 端依赖 CraftEngine 26.11：`craftengine/` 定义外观模板，`craftEnginePack` 将其与 `resource-pack/assets` 合并成 CE 内容包，由 CE 托管分发。** 无模组也能由 Paper 代拍；没有 Paper 时，模组仍可本地截图或向个人目的地发送。服务器不会运行三个加载器，模组也不需要直接访问 SQLite。
 
 ## 仓库与构建边界
 
@@ -161,7 +161,7 @@ sequenceDiagram
 - **机背与成像**：`CameraPanel` 管理玩家会话拨盘；`CameraService` 在定时结束时复核相机，再从副手 CE ID 和拨盘取得 `PhotoProfile`。客户端与 `ServerSceneRenderer` 共用它执行线性曝光、冷暖调整、镜片色调、暗角和颗粒。代拍在相纸合成前处理，客户端在 Instax 裁切和 JPEG 压缩前处理。
 - **编码与发送**：`NetworkBridge` 只处理一张活动照片，按数量及原 PNG 总量 64 MiB 管理队列。授权后组合服务器与个人限制，以 `CompletableFuture` 异步准备。`ImageEncoder` 尝试调低 JPEG 质量及缩小尺寸；独立的 `InstaxEncoder` 生成带边框地图及无边框母图，可复用预览像素。每次发送循环至多四片，另有 100 ms 后备调度；等待授权 12 秒、传输结果 45 秒。个人目的地直接走 HTTPS，实体相机即使只向个人发布也可能需 Paper 打印。普通 F2 不携带相机令牌。
 - **Paper 收图**：`issueTicket` 检查状态、权限、封禁、登录及适用的发布条件。`MinecraftUploadService.begin` 消费票据并检查传输声明、标题、并发名额和共享限流器。主线程按序组装；后台 `ImageSanitizer` 先读尺寸再完整解码，转 RGB 后重编码。`DiscordDelivery` 负责投递，游戏内物品和玩家反馈在主线程处理。不能把传输成功等同于一定拿到地图。
-- **无模组代拍**：`ServerCaptureService` 同时只运行一个请求。主线程按机位、镜头和采样距离，用 `ViewCone` 排除完全在视野外的区块，再取已加载区块快照与实体数据；后台 `ServerSceneRenderer` 以 496×448 画面、射线和深度近似场景。Phase 6A 统一客户端 `FocusPlane` 与 Paper 的深度为相机轴向正距离，地形和实体遮挡比较也使用该距离；布光时再按当前像素射线方向还原实际空间点。天空和无效深度保持无穷远回退。冲洗后两次减半生成单张相纸；交付地图时从中央 448×448 区域生成 512×512 母图并复用三档存储，旧片无母图时仍从 112×112 区域放大。每张代拍新增约 464 KiB 色板数据，渲染和存储成本高于 Review 1。仅发布时生成 Discord 分享图。CE 家具事件打开 `Studio` 原版容器菜单，资源转换交给 CE 的 Geyser 扩展。
+- **无模组代拍**：`ServerCaptureService` 同时只运行一个请求。主线程按机位、镜头和采样距离，用 `ViewCone` 排除完全在视野外的区块，再取已加载区块快照与实体数据；后台 `ServerSceneRenderer` 以 496×448 画面、射线和深度近似场景。Phase 6A 统一客户端 `FocusPlane` 与 Paper 的深度为相机轴向正距离，地形和实体遮挡比较也使用该距离；布光时再按当前像素射线方向还原实际空间点。天空和无效深度保持无穷远回退。Phase 6B 在客户端从同一次 `render` 返回点的主 `RenderTarget` 取得深度，缩减为 41×25 后异步复制到 GPU buffer，使用同帧投影矩阵逆变换为视空间距离；设备、格式或回读失败时回退 `FocusPlane`。冲洗后两次减半生成单张相纸；交付地图时从中央 448×448 区域生成 512×512 母图并复用三档存储，旧片无母图时仍从 112×112 区域放大。每张代拍新增约 464 KiB 色板数据，渲染和存储成本高于 Review 1。仅发布时生成 Discord 分享图。CE 家具事件打开 `Studio` 原版容器菜单，资源转换交给 CE 的 Geyser 扩展。
 
 ## 存储与恢复
 
@@ -189,7 +189,7 @@ SQL 事务仅覆盖相应数据库操作，不包括玩家背包、世界存档�
 
 ### Golden Carrot · 光学、取景与工作室
 
-- `Optics` 统一管理焦距、曝光档位和景深；`CaptureSettings` 负责测光、白平衡与焦点设置。Phase 6A 用 `Optics.viewDistance` 统一客户端稀疏射线和 Paper 射线深度，避免把沿射线距离与相机轴向距离混用；`Optics.focus` 对天空、无效深度和没有可用邻域保持回退。`CameraMixin` 直接调整 24–200 mm 投影视场，`PhotoLab` 和测光不再按焦距二次裁切。消息 10、11 下发焦距和取景状态，12–15 支持机背快捷键与电子拨盘。`ViewfinderMeter` 在 GUI 合成前读回 160×96 缩略图，`FocusPlane` 在快门时采集 41×25 深度，冲洗线程不读取世界。
+- `Optics` 统一管理焦距、曝光档位和景深；`CaptureSettings` 负责测光、白平衡与焦点设置。Phase 6A 用 `Optics.viewDistance` 统一客户端稀疏射线和 Paper 射线深度，避免把沿射线距离与相机轴向距离混用；`Optics.focus` 对天空、无效深度和没有可用邻域保持回退。Phase 6B 的 `GpuDepthPlane` 只提交低分辨率深度复制，不在渲染线程等待整幅 CPU 图像处理；颜色截图与深度回读由同一个 `PendingCapture` 配对。`CameraMixin` 直接调整 24–200 mm 投影视场，`PhotoLab` 和测光不再按焦距二次裁切。消息 10、11 下发焦距和取景状态，12–15 支持机背快捷键与电子拨盘。`ViewfinderMeter` 在 GUI 合成前读回 160×96 缩略图，`FocusPlane` 在快门时采集 41×25 深度，冲洗线程不读取世界。
 - `CameraPanel` 不保管装备，参数点击直接调整会话设置；装卸、拍摄等菜单动作延后到下一 tick，并在 `panelAction` 复核相机身份与修订。`CameraService` 沿用胶卷签名和装卸事务，新增背包槽位、题赠和机位生命周期。`ServerCaptureService` 在出队扣片前再次验证合影机位，`ServerSceneRenderer` 按固定机位取景并允许摄影师入镜。`GroupInvitations` 仅保留在线的一次性邀请，主线程在固定机位采样时消费名单，并在复制玩家外观前过滤其他玩家。合影和工作室不调用 Discord 发送。
 - `StudioMode` 定义每次快门的帧数和间隔。`ServerCaptureService` 在出队时按帧预占全服额度，串行交替执行主线程场景快照与后台渲染，跨帧只保留小幅画面。连拍每张重新检查相机修订和胶卷；合成模式首次曝光扣片，后续检查更新后的修订。场景光源是位置、方向、光束范围和强度的值快照，不在渲染线程读取家具。先布光、处理景深与合成，再冲洗、加边框和量化。
 - `craftengine/configuration/items.yml` 和 `resource-pack/assets/minemories` 是新器材定义与美术源；沿用 CE/Geyser 转换，不生成第二套 Bedrock 包。CI 覆盖档位、令牌、视场投影、拨盘、深度虚化和 CE 资源一致性。菜单操作、跨端显示与实机效果不在云端测试范围。

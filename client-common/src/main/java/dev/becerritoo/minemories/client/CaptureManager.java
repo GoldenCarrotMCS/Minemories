@@ -63,9 +63,16 @@ public final class CaptureManager {
     }
 
     private static void captureFramebuffer(Minecraft client) {
+        String token = captureToken;
+        PhotoProfile profile = token.isEmpty() ? PhotoProfile.CLEAR : PhotoProfile.fromToken(token);
+        PendingCapture pending = new PendingCapture(client, token, profile);
         try {
-            var plane = captureToken.isEmpty() ? null : FocusPlane.capture(client, PhotoProfile.fromToken(captureToken));
-            Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget(), image -> onImage(client, image, plane));
+            boolean depthScheduled = !token.isEmpty() && GpuDepthPlane.capture(client.gameRenderer.mainRenderTarget(),
+                    client.gameRenderer.mainCamera(), pending::depthReady);
+            if (!depthScheduled) {
+                pending.depthReady(token.isEmpty() ? null : FocusPlane.capture(client, profile));
+            }
+            Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget(), pending::imageReady);
         } catch (RuntimeException exception) {
             CAPTURING.set(false);
             captureToken = "";
@@ -73,8 +80,51 @@ public final class CaptureManager {
         }
     }
 
+    private static final class PendingCapture {
+        private final Minecraft client;
+        private final String token;
+        private final PhotoProfile profile;
+        private NativeImage image;
+        private DepthPlane plane;
+        private boolean imageReady;
+        private boolean depthReady;
+        private boolean finished;
+
+        private PendingCapture(Minecraft client, String token, PhotoProfile profile) {
+            this.client = client;
+            this.token = token;
+            this.profile = profile;
+        }
+
+        private synchronized void imageReady(NativeImage image) {
+            if (finished) {
+                image.close();
+                return;
+            }
+            this.image = image;
+            imageReady = true;
+            finishIfReady();
+        }
+
+        private synchronized void depthReady(DepthPlane plane) {
+            if (finished) return;
+            this.plane = plane == null && !token.isEmpty() ? FocusPlane.capture(client, profile) : plane;
+            depthReady = true;
+            finishIfReady();
+        }
+
+        private void finishIfReady() {
+            if (!imageReady || !depthReady || finished) return;
+            finished = true;
+            NativeImage result = image;
+            DepthPlane resultPlane = plane;
+            image = null;
+            onImage(client, result, resultPlane);
+        }
+    }
+
     /** 通过临时文件取得 PNG 字节；成功打开预览后由界面负责释放原图。 */
-    private static void onImage(Minecraft client, NativeImage image, FocusPlane plane) {
+    private static void onImage(Minecraft client, NativeImage image, DepthPlane plane) {
         Path temporary = null;
         try {
             temporary = Files.createTempFile("minemories-preview-", ".png");
