@@ -1,6 +1,7 @@
 package dev.becerritoo.minemories.paper;
 
 import dev.becerritoo.minemories.common.PhotoProfile;
+import dev.becerritoo.minemories.common.Optics;
 import dev.becerritoo.minemories.common.MapPaletteCodec;
 import org.bukkit.ChunkSnapshot;
 import org.bukkit.Material;
