@@ -49,4 +49,24 @@ class OpticsTest {
         int far = frame.getRGB(1, 1) & 0xffffff;
         assertTrue(far > 0 && far < 0xffffff);
     }
+
+    @Test void viewDistanceIsSharedByRayAndPaperDepthPaths() {
+        assertEquals(12, Optics.viewDistance(12, 1));
+        assertEquals(9, Optics.viewDistance(12, 0.75));
+        assertEquals(12, Optics.viewDistance(12 / 0.75, 0.75), 1e-9);
+        assertTrue(Double.isInfinite(Optics.viewDistance(Double.POSITIVE_INFINITY, 1)));
+        assertTrue(Double.isInfinite(Optics.viewDistance(12, 0)));
+        assertTrue(Double.isInfinite(Optics.viewDistance(Double.NaN, 1)));
+    }
+
+    @Test void infiniteDepthKeepsSkyAsAStableFallback() {
+        var frame = new BufferedImage(5, 5, BufferedImage.TYPE_INT_RGB);
+        frame.setRGB(0, 0, 0xffffff);
+        double[] depth = new double[25];
+        java.util.Arrays.fill(depth, Double.POSITIVE_INFINITY);
+        depth[12] = 4;
+        assertDoesNotThrow(() -> new Optics(85, Optics.Mode.A, 0, 4, 0)
+                .focus(frame, depth, CaptureSettings.STANDARD));
+        assertEquals(0xffffff, frame.getRGB(0, 0) & 0xffffff);
+    }
 }

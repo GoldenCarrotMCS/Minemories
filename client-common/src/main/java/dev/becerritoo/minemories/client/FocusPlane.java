@@ -40,7 +40,7 @@ final class FocusPlane {
                 Vec3 point = box.clip(eye, end).orElse(null);
                 if (point != null) range = Math.min(range, eye.distanceTo(point));
             }
-            plane.depth[y * W + x] = range / ray.length();
+            plane.depth[y * W + x] = Optics.viewDistance(range, 1 / ray.length());
         }
         return plane;
     }

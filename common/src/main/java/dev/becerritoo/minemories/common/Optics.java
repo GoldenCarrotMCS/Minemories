@@ -31,6 +31,15 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
         return mode + "   " + mm + "mm   " + fNumber() + "   " + speed() + "   " + sensitivity();
     }
 
+    /** 将沿射线的距离换算为相机视空间的正距离，供客户端和 Paper 共用。 */
+    public static double viewDistance(double rayDistance, double forwardComponent) {
+        if (!Double.isFinite(rayDistance) || rayDistance <= 0
+                || !Double.isFinite(forwardComponent) || forwardComponent <= 0) {
+            return Double.POSITIVE_INFINITY;
+        }
+        return rayDistance * forwardComponent;
+    }
+
     // MC 已有场景曝光，以 F4、1/125、ISO 100 为中性点。AUTO 不改变原版亮度。
     public static Optics dial(int mm, Mode mode, int aperture, int shutter, int iso) {
         return switch (mode) {
@@ -56,7 +65,10 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
         if (aperture >= 5 || (mm == 35 && mode == Mode.AUTO && settings.focus() == CaptureSettings.Focus.AFC)) return;
         int w = image.getWidth(), h = image.getHeight();
         double[] center = new double[25];
-        for (int n = 0; n < 25; n++) center[n] = depth[(h / 2 - 2 + n / 5) * w + w / 2 - 2 + n % 5];
+        for (int n = 0; n < 25; n++) {
+            double sample = depth[(h / 2 - 2 + n / 5) * w + w / 2 - 2 + n % 5];
+            center[n] = Double.isNaN(sample) || sample <= 0 ? Double.POSITIVE_INFINITY : sample;
+        }
         java.util.Arrays.sort(center);
         double target = settings.focus() == CaptureSettings.Focus.AFC ? center[12] : settings.meters();
         double nearest = mm == 100 ? 0.2 : 0.5;
@@ -66,19 +78,21 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
             int index = y * w + x;
             double distance = depth[index];
+            if (!Double.isFinite(distance) || distance <= 0) continue;
             int radius = Math.min(4, (int) Math.round(strength * Math.abs(1 / Math.max(nearest, distance) - focus)));
             if (radius == 0) continue;
             int r = 0, g = 0, b = 0, count = 0;
             for (int j = -radius; j <= radius; j++) for (int i = -radius; i <= radius; i++) {
                 if (i * i + j * j > radius * radius || x + i < 0 || x + i >= w || y + j < 0 || y + j >= h) continue;
                 int other = index + j * w + i;
-                if (depth[other] < distance * 0.8) continue;
+                if (!Double.isFinite(depth[other]) || depth[other] < distance * 0.8) continue;
                 int pixel = src[other];
                 r += (pixel >> 16) & 255;
                 g += (pixel >> 8) & 255;
                 b += pixel & 255;
                 count++;
             }
+            if (count == 0) continue;
             image.setRGB(x, y, (src[index] & 0xff000000) | (r / count << 16) | (g / count << 8) | b / count);
         }
     }

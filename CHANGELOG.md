@@ -2,6 +2,10 @@
 
 Este proyecto sigue [Semantic Versioning](https://semver.org/).
 
+## [2.2.0-review.1.dev.3]
+
+Versión de desarrollo, no publicada. Unifica la profundidad dispersa del cliente y la profundidad del renderizador Paper como distancia positiva sobre el eje de la cámara. Mantiene la comparación de oclusión de terreno y entidades en la misma semántica, reconstruye la distancia real de los rayos para la iluminación y conserva cielo y profundidades no válidas como infinito. Añade aserciones mínimas de óptica. La ruta de profundidad GPU de Phase 6B aún no está incluida.
+
 ## [2.2.0-review.1.dev.2]
 
 Versión de desarrollo, no publicada. Fotografías murales sin marco con ancho y alto ajustables, visor de la imagen maestra en Java y ampliación por zonas sin mod. Paper descarta chunks fuera del campo visual antes de copiarlos. Actualiza el paquete de CraftEngine para incluir la fuente del mural.

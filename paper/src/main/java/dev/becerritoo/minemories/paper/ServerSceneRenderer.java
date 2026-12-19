@@ -200,7 +200,8 @@ final class ServerSceneRenderer {
                 } else {
                     rgb = shade(blockColor(hit.material()), hit.brightness() * hit.variation(),
                             hit.distance(), scene.distance()).getRGB();
-                    depth[y * IMAGE_WIDTH + x] = hit.distance();
+                    depth[y * IMAGE_WIDTH + x] = Optics.viewDistance(hit.distance(),
+                            direction.dot(scene.forward()));
                 }
                 photograph.setRGB(x, y, rgb);
             }
@@ -215,7 +216,9 @@ final class ServerSceneRenderer {
                 double dx = (2 * (x + 0.5) / IMAGE_WIDTH - 1) * tanHorizontal;
                 double dy = (1 - 2 * (y + 0.5) / IMAGE_HEIGHT) * tanVertical;
                 Vec ray = scene.forward().add(scene.right().multiply(dx)).add(scene.up().multiply(dy)).normalize();
-                Vec point = eye.add(ray.multiply(range));
+                double forward = ray.dot(scene.forward());
+                if (forward <= 0) continue;
+                Vec point = eye.add(ray.multiply(range / forward));
                 double power = 0;
                 for (Light light : lights) power += light.contribution(point);
                 photograph.setRGB(x, y, illuminate(photograph.getRGB(x, y), power));
