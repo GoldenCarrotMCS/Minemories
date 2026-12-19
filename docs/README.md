@@ -9,6 +9,7 @@
 1. [工作规范](../AGENTS.md) → [开发交接报告](开发交接报告.md)：先分清版本和分支，再按需求定位类、资源与测试。
 2. [系统架构](ARCHITECTURE.md) → [拍摄时序](ARCHITECTURE.md#从快门到地图) / [数据表](ARCHITECTURE.md#存储与恢复) / [消息格式](PROTOCOL.md)。
 3. [云端验证](../CONTRIBUTING.md#云端构建) → [版本与发布](../VERSIONING.md)。[本 Fork 发行页](https://github.com/GoldenCarrotMCS/Minemories/releases) 与上游下载不是同一套产物。
+4. [专业摄影开发手册：Dream Studio 150%](DREAM-STUDIO-150.md) · [电脑端 Codex 从零交接](DREAM-STUDIO-150.md#start)。长期目标、性能对照与分阶段实施方案，不是已上线功能清单。
 
 ## 玩家
 
