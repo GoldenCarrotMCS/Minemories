@@ -129,25 +129,55 @@ final class ServerSceneRenderer {
      * 保留相交和贴边区块；俯拍、仰拍时视野可能覆盖所有水平方向。 */
     record ViewCone(double x, double z, Vec forward, Vec right, Vec up, int distance, double vertical) {
         boolean intersects(int chunkX, int chunkZ) {
-            double dx = chunkX * 16.0 + 8 - x, dz = chunkZ * 16.0 + 8 - z;
-            double nearX = Math.max(0, Math.abs(dx) - 8), nearZ = Math.max(0, Math.abs(dz) - 8);
+            double minX = chunkX * 16.0, maxX = minX + 16.0;
+            double minZ = chunkZ * 16.0, maxZ = minZ + 16.0;
+            double nearX = Math.max(0, Math.max(minX - x, x - maxX));
+            double nearZ = Math.max(0, Math.max(minZ - z, z - maxZ));
             if (nearX * nearX + nearZ * nearZ > distance * distance) return false;
-            double horizontal = vertical * IMAGE_WIDTH / IMAGE_HEIGHT;
-            for (int i = 0; i < 4; i++) {
-                double h = (i & 1) == 0 ? horizontal : -horizontal;
-                double v = (i & 2) == 0 ? vertical : -vertical;
-                double nx = forward.z + h * right.z + v * up.z;
-                double nz = -(forward.x + h * right.x + v * up.x);
-                double center = nx * dx + nz * dz;
-                double extent = 8 * (Math.abs(nx) + Math.abs(nz)) + 1e-7;
-                double axis = nx * forward.x + nz * forward.z;
-                double spread = horizontal * Math.abs(nx * right.x + nz * right.z)
-                        + vertical * Math.abs(nx * up.x + nz * up.z);
-                // 归一化之前的射线长度至少为 1，参数范围必在 [0, distance] 内。
-                if (center - extent > distance * Math.max(0, axis + spread)
-                        || center + extent < distance * Math.min(0, axis - spread)) return false;
+            double length = Math.hypot(forward.x, forward.z);
+            if (length < 1e-9) return true;
+            double fx = forward.x / length, fz = forward.z / length;
+            double slope = vertical * IMAGE_WIDTH / IMAGE_HEIGHT;
+            double[][] corners = {{minX, minZ}, {minX, maxZ}, {maxX, minZ}, {maxX, maxZ}};
+            for (double[] corner : corners) {
+                if (inside(corner[0], corner[1], fx, fz, slope)) return true;
             }
-            return true;
+            return edgeIntersects(minX, minZ, maxX, minZ, fx, fz, 0)
+                    || edgeIntersects(maxX, minZ, maxX, maxZ, fx, fz, 0)
+                    || edgeIntersects(maxX, maxZ, minX, maxZ, fx, fz, 0)
+                    || edgeIntersects(minX, maxZ, minX, minZ, fx, fz, 0)
+                    || edgeIntersects(minX, minZ, maxX, minZ, fx, fz, slope)
+                    || edgeIntersects(maxX, minZ, maxX, maxZ, fx, fz, slope)
+                    || edgeIntersects(maxX, maxZ, minX, maxZ, fx, fz, slope)
+                    || edgeIntersects(minX, maxZ, minX, minZ, fx, fz, slope)
+                    || edgeIntersects(minX, minZ, maxX, minZ, fx, fz, -slope)
+                    || edgeIntersects(maxX, minZ, maxX, maxZ, fx, fz, -slope)
+                    || edgeIntersects(maxX, maxZ, minX, maxZ, fx, fz, -slope)
+                    || edgeIntersects(minX, maxZ, minX, minZ, fx, fz, -slope);
+        }
+
+        private boolean inside(double px, double pz, double fx, double fz, double slope) {
+            double dx = px - x, dz = pz - z;
+            double depth = dx * fx + dz * fz;
+            double lateral = dx * fz - dz * fx;
+            return depth >= 0 && depth <= distance && Math.abs(lateral) <= slope * depth + 1e-7;
+        }
+
+        private boolean edgeIntersects(double ax, double az, double bx, double bz,
+                                       double fx, double fz, double boundary) {
+            double adx = ax - x, adz = az - z, bdx = bx - x, bdz = bz - z;
+            double aDepth = adx * fx + adz * fz, bDepth = bdx * fx + bdz * fz;
+            double aLateral = adx * fz - adz * fx, bLateral = bdx * fz - bdz * fx;
+            double a = boundary == 0 ? aLateral : (boundary > 0 ? aLateral : -aLateral)
+                    - Math.abs(boundary) * aDepth;
+            double b = boundary == 0 ? bLateral : (boundary > 0 ? bLateral : -bLateral)
+                    - Math.abs(boundary) * bDepth;
+            if (a == 0) return aDepth >= 0 && aDepth <= distance;
+            if (b == 0) return bDepth >= 0 && bDepth <= distance;
+            if ((a < 0) == (b < 0)) return false;
+            double t = a / (a - b);
+            double depth = aDepth + (bDepth - aDepth) * t;
+            return depth >= 0 && depth <= distance;
         }
     }
 
