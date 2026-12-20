@@ -95,4 +95,13 @@ class PhotoLabTest {
         assertTrue(sample.bins()[31] > 0);
         assertTrue(sample.clipped() > 0);
     }
+
+    @Test void staleMeterCallbacksCannotRestoreExitedPreviewState() {
+        var status = new Protocol.CameraStatus(PhotoProfile.CLEAR, 1, 1, 1);
+        assertTrue(ViewfinderMeter.acceptsSample(4, 4, true, status, status));
+        assertFalse(ViewfinderMeter.acceptsSample(3, 4, true, status, status));
+        assertFalse(ViewfinderMeter.acceptsSample(4, 4, false, status, status));
+        assertFalse(ViewfinderMeter.acceptsSample(4, 4, true, status,
+                new Protocol.CameraStatus(PhotoProfile.CLEAR, 1, 1, 1)));
+    }
 }
