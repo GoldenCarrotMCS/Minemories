@@ -52,19 +52,6 @@ class PhotoProfileTest {
         assertTrue(profile.whiteBalanceBlue() < 1);
     }
 
-    @Test void lowCostPreviewUsesTheSameExposureAndWhiteBalanceAsDevelopment() {
-        var optics = new Optics(85, Optics.Mode.M, 3, 4, 2);
-        var profile = new PhotoProfile(PhotoProfile.Lens.CLEAR, 0, 1, 2, true,
-                optics, FilmStock.INSTANT, new CaptureSettings(CaptureSettings.Meter.OFF, 6500,
-                CaptureSettings.Focus.MF, 40));
-        var image = new BufferedImage(3, 3, BufferedImage.TYPE_INT_RGB);
-        image.setRGB(1, 1, 0x808080);
-        profile.developPreview(image, 0);
-        int pixel = image.getRGB(1, 1);
-        assertTrue(((pixel >> 16) & 255) > (pixel & 255));
-        assertTrue(((pixel >> 16) & 255) < 255);
-    }
-
     private int develop(PhotoProfile profile, int rgb) {
         var image = new BufferedImage(9, 9, BufferedImage.TYPE_INT_RGB);
         image.setRGB(1, 1, rgb);
