@@ -38,6 +38,20 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
         return (ev > 0 ? "+" : "") + ev / 2.0 + " EV";
     }
 
+    /** 与正式冲洗共用的曝光档位，取景器只传入低频测光结果。 */
+    public double exposureStops(double meteringCorrection) {
+        double correction = optics.mode() == Optics.Mode.M ? 0 : meteringCorrection;
+        return ev / 2.0 + optics.stops() + correction;
+    }
+
+    public double whiteBalanceRed() {
+        return 1 + (settings.kelvin() - 5500) / 10000.0 + warmth * 0.06;
+    }
+
+    public double whiteBalanceBlue() {
+        return 1 - (settings.kelvin() - 5500) / 10000.0 - warmth * 0.08;
+    }
+
     // 协议 6 的旧客户端会原样回传令牌。随机部分不变，服务端始终按完整令牌查表。
     public String captureToken(String nonce) {
         if (equals(CLEAR)) return nonce;
@@ -89,9 +103,8 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
         if (equals(CLEAR)) return;
         int width = image.getWidth(), height = image.getHeight();
         // sRGB -> 线性曝光 -> sRGB，查表避免逐像素 pow。
-        double compensation = optics.mode() == Optics.Mode.M ? 0 : settings.correction(image);
-        double balance = (settings.kelvin() - 5500) / 10000.0;
-        double gain = Math.pow(2, Math.clamp(ev / 2.0 + optics.stops() + compensation, -6.0, 6.0));
+        double compensation = settings.correction(image);
+        double gain = Math.pow(2, Math.clamp(exposureStops(compensation), -6.0, 6.0));
         double[] tone = new double[256];
         for (int i = 0; i < tone.length; i++) {
             double s = i / 255.0;
@@ -104,9 +117,9 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
             double dy = (y + 0.5) * 2 / height - 1;
             for (int x = 0; x < width; x++) {
                 int pixel = row[x];
-                double r = tone[(pixel >> 16) & 255] * (1 + warmth * 0.06 + balance);
+                double r = tone[(pixel >> 16) & 255] * whiteBalanceRed();
                 double g = tone[(pixel >> 8) & 255];
-                double b = tone[pixel & 255] * (1 - warmth * 0.08 - balance);
+                double b = tone[pixel & 255] * whiteBalanceBlue();
                 double luma = 0.213 * r + 0.715 * g + 0.072 * b;
                 switch (lens) {
                     case CLEAR -> { }

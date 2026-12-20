@@ -42,6 +42,16 @@ class PhotoProfileTest {
         assertEquals(4, colors.size());
     }
 
+    @Test void exposureAndWhiteBalanceHelpersMatchLockedProfile() {
+        var optics = new Optics(85, Optics.Mode.M, 3, 4, 2);
+        var profile = new PhotoProfile(PhotoProfile.Lens.CLEAR, 1, 1, 0, false,
+                optics, FilmStock.INSTANT, new CaptureSettings(CaptureSettings.Meter.MATRIX, 6500,
+                CaptureSettings.Focus.MF, 40));
+        assertEquals(1.0 / 2 + optics.stops(), profile.exposureStops(2.0));
+        assertTrue(profile.whiteBalanceRed() > 1);
+        assertTrue(profile.whiteBalanceBlue() < 1);
+    }
+
     private int develop(PhotoProfile profile, int rgb) {
         var image = new BufferedImage(9, 9, BufferedImage.TYPE_INT_RGB);
         image.setRGB(1, 1, rgb);

@@ -186,9 +186,7 @@ public final class Viewfinder {
     /** 取景专用的低成本提示层。正式快门会隐藏 HUD，因此不会写入成片。 */
     private void previewTint(PhotoProfile profile, ViewfinderMeter.Sample sample, int x, int y, int width, int height) {
         double correction = sample == null ? 0 : sample.correction();
-        double stops = profile.optics().mode() == Optics.Mode.M
-                ? profile.ev() / 2.0 + profile.optics().stops()
-                : profile.ev() / 2.0 + correction;
+        double stops = profile.exposureStops(correction);
         int exposureAlpha = Math.clamp((int) Math.round(Math.abs(stops) * 18), 0, 72);
         if (exposureAlpha > 0) {
             int tint = stops > 0 ? (exposureAlpha << 24) | 0xff6a28 : (exposureAlpha << 24) | 0x284bff;
