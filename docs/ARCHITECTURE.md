@@ -207,3 +207,6 @@ SQL 事务仅覆盖相应数据库操作，不包括玩家背包、世界存档�
 
 - **Paper 高清底库（Phase 8 增量）**：模组相机上传经 ImageSanitizer 清洗后，由 PhotoAssetStore 在插件数据目录建立稳定照片 ID 目录。原图和 128、512、1024 缩略图通过临时文件原子替换，manifest 保存 SHA-256 修订。小源图保持原尺寸，普通 F2 截图没有照片 ID，因此不会进入摄影底库。
 
+
+- **共享成像参数**：PhotoProfile.exposureStops、whiteBalanceRed 和 whiteBalanceBlue 同时供取景提示与正式冲洗使用。取景器仍是低成本 HUD 辅助层，不会把叠加层写入快门成片。
+
