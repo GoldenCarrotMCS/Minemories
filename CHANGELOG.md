@@ -153,3 +153,4 @@ Primera versión preliminar de Golden Carrot para Minecraft Java 26.3, Java 25 y
 [2.0.0]: https://github.com/Becerritoo/Minemories/releases/tag/v2.0.0
 [1.0.0]: https://github.com/Becerritoo/Minemories/releases/tag/v1.0.0
 
+
