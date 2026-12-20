@@ -13,6 +13,10 @@ import javax.imageio.ImageIO;
 
 /** 预览只使用缩略图，确认时从未修改的底片重新生成全分辨率照片。 */
 final class PhotoLab {
+    private static double proofScale(int width, int height) {
+        return Math.min(1, 1280.0 / Math.max(width, height));
+    }
+
     private PhotoLab() { }
 
     private static BufferedImage decode(PhotoData source) {
@@ -40,7 +44,7 @@ final class PhotoLab {
         var profile = source.profile();
         var raw = linear(source);
         if (raw != null) {
-            double scale = Math.min(1, Math.min(480.0 / raw.width(), 320.0 / raw.height()));
+            double scale = proofScale(raw.width(), raw.height());
             int w = Math.max(1, (int) (raw.width() * scale)), h = Math.max(1, (int) (raw.height() * scale));
             double correction = profile.settings().correction(raw, source.shot().u(), source.shot().v());
             var small = raw.reduce(w, h);
@@ -78,17 +82,53 @@ final class PhotoLab {
     }
 
     private static BufferedImage thumbnail(BufferedImage image) {
-        double scale = Math.min(1, Math.min(480.0 / image.getWidth(), 320.0 / image.getHeight()));
+        double scale = proofScale(image.getWidth(), image.getHeight());
         BufferedImage proof = new BufferedImage(Math.max(1, (int) (image.getWidth() * scale)),
                 Math.max(1, (int) (image.getHeight() * scale)), BufferedImage.TYPE_INT_RGB);
         Graphics2D g = proof.createGraphics();
         try {
-            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
             g.drawImage(image, 0, 0, proof.getWidth(), proof.getHeight(), null);
         } finally {
             g.dispose();
         }
         return proof;
+    }
+
+    /** 暗房手动转正时，原始 PNG、线性 RGB、深度和选焦点一起旋转，取消仍能返回旧片。 */
+    static PhotoData rotate180(PhotoData source) {
+        var image = decode(source);
+        int w = image.getWidth(), h = image.getHeight();
+        int[] top = new int[w], bottom = new int[w];
+        for (int y = 0; y < (h + 1) / 2; y++) {
+            image.getRGB(0, y, w, 1, top, 0, w);
+            image.getRGB(0, h - 1 - y, w, 1, bottom, 0, w);
+            for (int x = 0; x < w; x++) {
+                int pixel = top[x];
+                top[x] = bottom[w - 1 - x];
+                bottom[w - 1 - x] = pixel;
+            }
+            image.setRGB(0, y, w, 1, top, 0, w);
+            image.setRGB(0, h - 1 - y, w, 1, bottom, 0, w);
+        }
+        var data = source.exposure();
+        if (data != null) {
+            var s = data.shot();
+            var shot = new Shot(s.format(), s.scale(), s.drive(), 1 - s.u(), 1 - s.v(), s.lock());
+            short[] raw = data.linear(), rotated = null;
+            if (raw != null) {
+                rotated = new short[raw.length];
+                for (int i = 0; i < raw.length; i += 3) System.arraycopy(raw, i, rotated, raw.length - 3 - i, 3);
+            }
+            data = new Exposure.Result(shot, data.frames(), data.millis(), rotated, data.white());
+        }
+        var plane = source.plane();
+        DepthPlane rotatedPlane = plane == null ? null : (width, height) -> {
+            var field = plane.field(width, height);
+            CaptureOrientation.ROTATE_180.correct(field, width, height);
+            return field;
+        };
+        return encode(image, source, rotatedPlane, data);
     }
 
     static PhotoData develop(PhotoData source, PhotoProfile profile) {
@@ -103,10 +143,14 @@ final class PhotoLab {
             double correction = profile.settings().correction(raw, source.shot().u(), source.shot().v());
             image = profile.developLinear(optics(source, raw, profile), correction);
         }
+        return encode(image, source, null, source.exposure());
+    }
+
+    private static PhotoData encode(BufferedImage image, PhotoData source, DepthPlane plane, Exposure.Result data) {
         try (var bytes = new ByteArrayOutputStream()) {
             if (!ImageIO.write(image, "png", bytes)) throw new IOException("PNG no disponible");
             return new PhotoData(bytes.toByteArray(), image.getWidth(), image.getHeight(),
-                    source.capturedAtEpochMillis(), source.cameraCaptureToken(), null, source.exposure());
+                    source.capturedAtEpochMillis(), source.cameraCaptureToken(), plane, data);
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }

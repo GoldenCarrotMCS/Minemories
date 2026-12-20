@@ -11,10 +11,18 @@ class WallPhotoTest {
         for (int[] row : new int[][]{{1,1,128},{4,4,512},{10,6,1280},{16,9,1920},{9,16,1920},{16,12,1440},{16,16,1080}}) {
             var tag = new WallPhoto.Tag(wall, photo, row[0], row[1]);
             assertEquals(tag, WallPhoto.Tag.parse(tag.marker()));
-            assertEquals(row[2], tag.limit());
+            assertEquals(row[2], tag.legacyLimit());
+            assertTrue(tag.accepts(row[2]));
             assertEquals(128, tag.tier(90));
-            assertEquals(row[2], tag.tier(3000));
+            assertEquals(tag.limit(), tag.tier(3000));
+            assertTrue(tag.accepts(tag.limit()));
+            assertFalse(tag.accepts(tag.limit() + 1));
         }
+        var square = new WallPhoto.Tag(wall, photo, 4, 4);
+        assertEquals(1024, square.tier(800));
+        assertEquals(1080, square.tier(1200));
+        assertFalse(square.accepts(800));
+        assertEquals(1920, new WallPhoto.Tag(wall, photo, 8, 4).tier(1500));
         assertNull(WallPhoto.Tag.parse("minemories:wall/1/bad"));
         var request = new WallPhoto.Request(17, wall, 512, -4L);
         assertEquals(request, WallPhoto.Request.decode(request.encode()));

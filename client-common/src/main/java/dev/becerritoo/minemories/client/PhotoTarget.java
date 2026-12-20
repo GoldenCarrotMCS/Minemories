@@ -46,7 +46,7 @@ public final class PhotoTarget {
     }
 
     static String sizeProblem(Shot shot, GameRenderer renderer) {
-        if (!shot.large()) return null;
+        if (shot.scale() == 1) return null;
         var device = RenderSystem.tryGetDevice();
         if (device == null) return "渲染设备尚未就绪";
         var runtime = Runtime.getRuntime();
@@ -64,7 +64,8 @@ public final class PhotoTarget {
         if (transparency && edge > limits.maxTextureSizeForFormat(GpuFormat.RGBA32_FLOAT))
             return "透明附件过大，请降低尺寸";
         // 全尺寸景深 double[]、解码图、两张光学工作图及 PNG 编码/副本的堆余量估计。
-        if (heap < 32L * shot.width() * shot.height() + (128L << 20)) return "堆内存余量不足，请降低尺寸";
+        long perPixel = shot.drive() == Shot.Drive.SINGLE ? 32L : 56L;
+        if (heap < perPixel * shot.width() * shot.height() + (128L << 20)) return "堆内存余量不足，请降低尺寸";
         return null;
     }
 
@@ -86,7 +87,7 @@ public final class PhotoTarget {
         }
         var window = renderer.mainRenderTarget();
         var shot = run.shot;
-        String problem = sizeProblem(shot, renderer);
+        String problem = run.count == 0 ? sizeProblem(shot, renderer) : null;
         if (problem != null) {
             CaptureManager.fail(new IllegalStateException(problem));
             renderer.renderLevel();

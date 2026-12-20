@@ -21,6 +21,8 @@ public final class ClientConfig {
     public boolean cleanHud = true;
     public boolean includeCoordinates = false;
     public boolean saveLocalCopy = true;
+    CaptureOrientation cameraOrientation = CaptureOrientation.AUTO;
+    int rearScale = 0; // 0 自动，1 HD，2 UHD，4 单张 4320p
     public int maxUploadWidth = 1920;
     public int maxUploadHeight = 1080;
     public float jpegQuality = 0.95f;
@@ -104,6 +106,8 @@ public final class ClientConfig {
 
     private void normalize() {
         configVersion = 4;
+        if (cameraOrientation == null) cameraOrientation = CaptureOrientation.AUTO;
+        if (rearScale != 1 && rearScale != 2 && rearScale != 4) rearScale = 0;
         maxUploadWidth = Math.max(640, Math.min(7680, maxUploadWidth));
         maxUploadHeight = Math.max(360, Math.min(4320, maxUploadHeight));
         jpegQuality = Math.max(0.5f, Math.min(0.98f, jpegQuality));

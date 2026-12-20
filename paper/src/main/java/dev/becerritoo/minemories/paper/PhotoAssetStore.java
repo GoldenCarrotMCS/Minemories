@@ -17,14 +17,31 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.UUID;
 import java.util.logging.Logger;
+import java.util.regex.Pattern;
 
 /** 由服务端管理的摄影底库。资源以稳定照片 ID 命名，写入采用临时文件和幂等清单。 */
 final class PhotoAssetStore implements AutoCloseable {
     private static final int[] SIZES = {128, 512, 1024};
+    private static final Pattern MANIFEST = Pattern.compile(
+            "[{]\"photoId\":\"([0-9a-f-]{36})\",\"sha256\":\"([0-9a-f]{64})\","
+            + "\"width\":([1-9][0-9]{0,3}),\"height\":([1-9][0-9]{0,3}),\"revision\":\"([0-9a-f]{16})\"[}]");
     private final Path root;
 
     PhotoAssetStore(Path dataFolder) {
         root = dataFolder.resolve("photos");
+    }
+
+    /** 菜单和张贴只取小清单，不在服务器主线程解码原片或等待缩略图写入。 */
+    WallSize.Source wallSource(UUID id) {
+        Path directory = root.resolve(id.toString());
+        Path manifest = directory.resolve("manifest.json");
+        if (!Files.isRegularFile(manifest) || !Files.isRegularFile(directory.resolve("original.jpg"))) return null;
+        try (var input = Files.newInputStream(manifest)) {
+            var match = MANIFEST.matcher(new String(input.readNBytes(1025), StandardCharsets.UTF_8));
+            if (!match.matches() || !match.group(1).equals(id.toString()) || !match.group(2).startsWith(match.group(5)))
+                return null;
+            return new WallSize.Source(Integer.parseInt(match.group(3)), Integer.parseInt(match.group(4)));
+        } catch (IOException | IllegalArgumentException invalid) { return null; }
     }
 
     /** 相机已结算。只有高清副本可降级，格式校验与相纸交付仍由上传流程处理。 */

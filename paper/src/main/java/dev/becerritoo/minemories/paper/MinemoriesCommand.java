@@ -33,7 +33,7 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
         if (!PLAYER.contains(subcommand) && !ADMIN.contains(subcommand)) {
             sender.sendMessage("§6Minemories §7· 摄影服务");
             if (sender.hasPermission("minemories.use")) {
-                sender.sendMessage("§f/minemories view §7查看照片  §f/minemories size [宽 高] §7墙贴尺寸");
+                sender.sendMessage("§f/minemories view §7查看照片  §f/minemories size [auto | 宽 高] §7墙贴尺寸");
                 sender.sendMessage("§f/minemories menu §7摄影中心  §f/minemories camera §7相机面板");
                 sender.sendMessage("§f/minemories album §7摄影相册  §f/minemories note <留言> §7照片题赠");
                 sender.sendMessage("§f/minemories studio §7摄影工作室  §f/minemories consent §7合影确认或撤回");
@@ -191,6 +191,8 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
             return choices.stream()
                     .filter(value -> value.startsWith(prefix)).toList();
         }
+        if (args.length == 2 && sender.hasPermission("minemories.use") && args[0].equalsIgnoreCase("size")
+                && "auto".startsWith(args[1].toLowerCase(Locale.ROOT))) return List.of("auto");
         if (!sender.hasPermission("minemories.admin")) return List.of();
         if (args.length == 2 && (args[0].equalsIgnoreCase("ban") || args[0].equalsIgnoreCase("unban"))) {
             String prefix = args[1].toLowerCase(Locale.ROOT);

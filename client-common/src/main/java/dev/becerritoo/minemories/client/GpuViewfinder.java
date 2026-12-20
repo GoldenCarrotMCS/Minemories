@@ -27,10 +27,39 @@ public final class GpuViewfinder {
     private static TextureTarget output;
     private static GpuBuffer uniforms;
     private static boolean unavailable;
+    private static boolean probed;
+    private static volatile CaptureOrientation detected = CaptureOrientation.NORMAL;
 
     private GpuViewfinder() { }
 
     static boolean unavailable() { return unavailable; }
+
+    static CaptureOrientation orientation() {
+        var setting = MinemoriesClient.config().cameraOrientation;
+        return setting == CaptureOrientation.AUTO ? detected : setting;
+    }
+
+    /** 用与快门相同的颜色格式和截图路径标定屏幕四角，不依赖场景内容或后端名称。 */
+    private static void calibrate(RenderTarget source, com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline compiled) {
+        if (probed) return;
+        probed = true;
+        TextureTarget probe = null;
+        try {
+            probe = new TextureTarget("Minemories orientation", 4, 4, GpuFormat.RGBA8_UNORM, null);
+            DATA.clear().putFloat(-2).position(DATA.capacity());
+            pass(source, probe, compiled);
+            var target = probe;
+            net.minecraft.client.Screenshot.takeScreenshot(target, image -> {
+                try (image) {
+                    detected = CaptureOrientation.detect(image.getPixel(0, 0), image.getPixel(3, 0),
+                            image.getPixel(0, 3), image.getPixel(3, 3));
+                } finally { Minecraft.getInstance().execute(target::destroyBuffers); }
+            });
+        } catch (RuntimeException failure) {
+            if (probe != null) probe.destroyBuffers();
+            System.getLogger("Minemories").log(System.Logger.Level.WARNING, "方向标定失败，沿用原版行序", failure);
+        }
+    }
 
     private static RenderPipeline pipeline() {
         if (pipeline == null) {
@@ -84,6 +113,7 @@ public final class GpuViewfinder {
             if (uniforms == null) uniforms = device.createBuffer(() -> "Minemories EVF parameters",
                     GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, DATA.capacity());
         }
+        calibrate(source, compiled);
         parameters(DATA.clear(), profile, correction, focus, peak, source.width, projection,
                 device.getDeviceInfo().isZZeroToOne());
         if (rear == null) DATA.putFloat(0).putFloat(0).putFloat(1).putFloat(1);

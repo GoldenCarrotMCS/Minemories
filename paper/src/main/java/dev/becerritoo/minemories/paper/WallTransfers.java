@@ -38,7 +38,7 @@ final class WallTransfers {
         var request = WallPhoto.Request.decode(payload);
         if (request == null) return;
         var tag = allowed(player) ? wall.visible(player, request.wall()) : null;
-        if (tag == null || tag.tier(request.limit()) != request.limit()) {
+        if (tag == null || !tag.accepts(request.limit())) {
             player.sendPluginMessage(plugin, Protocol.CHANNEL, WallPhoto.part(request.id(), 0, new byte[0], 0));
             return;
         }

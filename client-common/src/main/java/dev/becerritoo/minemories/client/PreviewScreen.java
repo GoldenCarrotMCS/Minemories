@@ -18,8 +18,8 @@ import net.minecraft.resources.Identifier;
 public final class PreviewScreen extends Screen {
     private static final Identifier PREVIEW_ID = Identifier.fromNamespaceAndPath("minemories", "preview");
     private static final Identifier INSTAX_PREVIEW_ID = Identifier.fromNamespaceAndPath("minemories", "preview_instax");
-    private static final int MAX_PANEL_WIDTH = 420;
-    private static final int MAX_PANEL_HEIGHT = 300;
+    private static final int MAX_PANEL_WIDTH = 1280;
+    private static final int MAX_PANEL_HEIGHT = 900;
     private static final int PANEL_MARGIN = 8;
     private static final int PANEL_PADDING = 12;
     private static final int CONTROLS_HEIGHT = 118;

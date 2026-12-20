@@ -87,6 +87,10 @@ class ExposureTest {
         assertNull(PhotoTarget.sizeProblem(large, limited, false, 2L << 30));
         assertNotNull(PhotoTarget.sizeProblem(large, limited, true, 2L << 30));
         assertNotNull(PhotoTarget.sizeProblem(large, limited, false, 512L << 20));
+        var uhd = Shot.DEFAULT.nextSize();
+        assertNull(PhotoTarget.sizeProblem(uhd, small, false, 512L << 20));
+        assertNotNull(PhotoTarget.sizeProblem(uhd, small, false, 256L << 20));
+        assertNotNull(PhotoTarget.sizeProblem(uhd.driveStep(1), small, false, 512L << 20));
     }
 
     @Test void stripsFlipOnceAndKeepRgbAcrossTheShortLastStrip() {

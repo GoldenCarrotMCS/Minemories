@@ -15,6 +15,17 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PhotoLabTest {
+    @Test void proofsUseTheSamePixelBudgetInBothOrientations() throws Exception {
+        for (int width : new int[]{720, 1440}) {
+            int height = 2160 - width;
+            var bytes = new ByteArrayOutputStream();
+            ImageIO.write(new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), "png", bytes);
+            var proof = PhotoLab.proof(new PhotoData(bytes.toByteArray(), width, height, 1, "camera"));
+            assertEquals(width == 720 ? 640 : 1280, proof.original().getWidth());
+            assertEquals(height == 720 ? 640 : 1280, proof.original().getHeight());
+        }
+    }
+
     @Test void dialUsesConfirmedSceneTimerAndFilmSensitivity() {
         var state = new Protocol.DialState(Protocol.Scene.PORTRAIT, 10);
         var film = FilmStock.PORTRAIT;
@@ -59,7 +70,7 @@ class PhotoLabTest {
         var bytes = new ByteArrayOutputStream();
         ImageIO.write(image, "png", bytes);
         var original = new PhotoData(bytes.toByteArray(), 640, 320, 123L, "session");
-        assertEquals(480, PhotoLab.proof(original).original().getWidth());
+        assertEquals(640, PhotoLab.proof(original).original().getWidth());
         var result = PhotoLab.develop(original, new PhotoProfile(PhotoProfile.Lens.SILVER, 0, 0, 0, false));
         assertEquals("session", result.cameraCaptureToken());
         assertEquals(123L, result.capturedAtEpochMillis());

@@ -18,6 +18,20 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PhotoAssetStoreTest {
+    @Test void wallReadsOnlyBoundedMatchingManifestAndFallsBackOnOldPrints(@TempDir Path root) throws Exception {
+        var id = UUID.randomUUID();
+        var store = new PhotoAssetStore(root);
+        assertNull(store.wallSource(id));
+        store.persist(id, smallPhoto());
+        assertEquals(new WallSize.Source(64, 32), store.wallSource(id));
+        var path = root.resolve("photos").resolve(id.toString()).resolve("manifest.json");
+        var json = Files.readString(path);
+        Files.writeString(path, json.replace(id.toString(), UUID.randomUUID().toString()));
+        assertNull(store.wallSource(id));
+        Files.writeString(path, json + " ".repeat(1024));
+        assertNull(store.wallSource(id));
+    }
+
     @Test void unavailableArchiveDoesNotAbortDeliveryAndCanRecover(@TempDir Path root) throws Exception {
         Path blocked = Files.createFile(root.resolve("photos"));
         var store = new PhotoAssetStore(root);
@@ -49,7 +63,8 @@ class PhotoAssetStoreTest {
         var cached = store.wallImage(tag, 512, first.revision());
         assertEquals(first.revision(), cached.revision());
         assertEquals(0, cached.jpeg().length);
-        assertEquals(0, store.wallImage(tag, 1024, 0).revision());
+        assertEquals(32, WallPhoto.decode(store.wallImage(tag, 1024, 0).jpeg(), 1024).getWidth());
+        assertEquals(0, store.wallImage(tag, 1081, 0).revision());
         byte[] changed = source.bytes().clone();
         changed[changed.length - 1] = 0;
         Files.write(root.resolve("photos").resolve(id.toString()).resolve("original.jpg"), changed);

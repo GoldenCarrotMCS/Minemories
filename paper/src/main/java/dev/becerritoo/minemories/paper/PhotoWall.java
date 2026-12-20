@@ -38,6 +38,7 @@ import static dev.becerritoo.minemories.paper.CameraPanel.icon;
 final class PhotoWall implements Listener {
     private final CameraService cameras;
     private final CameraStore store;
+    private final PhotoAssetStore assets;
     private final NamespacedKey dimensions, original, owner, mount, resourceId;
     private final LinkedHashMap<UUID, TextDisplay> loaded = new LinkedHashMap<>();
     private final BukkitTask check;
@@ -46,6 +47,7 @@ final class PhotoWall implements Listener {
     PhotoWall(MinemoriesPlugin plugin, CameraService cameras, CameraStore store) {
         this.cameras = cameras;
         this.store = store;
+        this.assets = plugin.assets();
         dimensions = new NamespacedKey(plugin, "wall_size");
         original = new NamespacedKey(plugin, "wall_original");
         owner = new NamespacedKey(plugin, "wall_owner");
@@ -56,44 +58,66 @@ final class PhotoWall implements Listener {
         check = Bukkit.getScheduler().runTaskTimer(plugin, this::checkSupports, 1L, 1L);
     }
 
-    private WallSize size(ItemStack item) {
+    private WallSize manualSize(ItemStack item) {
         var data = item.getItemMeta().getPersistentDataContainer().get(dimensions, PersistentDataType.INTEGER_ARRAY);
         if (data != null && data.length == 2 && data[0] >= 1 && data[0] <= 16 && data[1] >= 1 && data[1] <= 16)
             return new WallSize(data[0], data[1]);
-        return WallSize.DEFAULT;
+        return null;
     }
 
     void configure(Player player, String[] args) {
         if (!cameras.allowPanel(player)) return;
         var item = player.getInventory().getItemInMainHand().clone();
-        if (item.getAmount() != 1 || cameras.print(item).filter(p -> p.gridSize() == 1).isEmpty()) {
+        var print = cameras.print(item).filter(p -> p.gridSize() == 1).orElse(null);
+        if (item.getAmount() != 1 || print == null) {
             player.sendMessage("§e请主手持一张已登记的单格照片。");
             return;
         }
         if (args.length == 1) {
-            menu(player, item, size(item));
+            menu(player, item, assets.wallSource(print.photoId()), manualSize(item));
+            return;
+        }
+        if (args.length == 2 && args[1].equalsIgnoreCase("auto")) {
+            apply(player, item, null);
             return;
         }
         try {
             if (args.length != 3) throw new IllegalArgumentException();
             apply(player, item, WallSize.parse(args[1], args[2]));
         } catch (IllegalArgumentException invalid) {
-            player.sendMessage("§e/minemories size <宽> <高> · 每边 0.25–4 格，步长 0.25 格。");
+            player.sendMessage("§e/minemories size auto 或 /minemories size <宽> <高> · 每边 0.25–4 格，步长 0.25 格。");
         }
     }
 
-    private void menu(Player player, ItemStack item, WallSize value) {
-        var menu = new Studio.Menu(27, "墙贴尺寸 · " + value.label());
+    private void menu(Player player, ItemStack item, WallSize.Source source, WallSize manual) {
+        var recommended = source == null ? WallSize.DEFAULT : source.best(16);
+        var value = manual == null ? recommended : manual;
+        var menu = new Studio.Menu(27, (manual == null ? "自动" : "手动") + " · " + value.label());
+        var ratio = source == null ? new WallSize.Source(1, 1) : source;
+        String range = source == null ? "无真彩归档 · 默认 1 × 1 格" : "推荐 "
+                + source.fit(source.minimum()).label() + " 至 " + source.fit(source.maximum()).label();
+        menu.button(4, icon(Material.COMPASS, "恢复自动 · " + recommended.label(),
+                source == null ? "使用基础预览" : "底库 " + source.width() + " × " + source.height() + " 像素",
+                range, "优先原图比例，墙面不足时缩小", "点击后请在中央保存"), () -> menu(player, item, source, null));
+        for (int step : new int[]{-1, 1}) {
+            int edge = value.longest() + step;
+            if (edge < 1 || edge > 16) continue;
+            var next = ratio.fit(edge);
+            menu.button(22 + step * 2, icon(Material.MAP, (step < 0 ? "缩小" : "放大") + " · " + next.label(),
+                    "按原图比例取最近的 0.25 格"), () -> menu(player, item, source, next));
+        }
         for (int i = 0; i < 4; i++) {
             int step = i % 2 == 0 ? -1 : 1;
             int w = value.width() + (i < 2 ? step : 0), h = value.height() + (i >= 2 ? step : 0);
             if (w < 1 || w > 16 || h < 1 || h > 16) continue;
             String name = (i < 2 ? "宽" : "高") + (step < 0 ? " −" : " +") + "0.25 格";
-            menu.button(i < 2 ? 10 + i : 13 + i, icon(Material.PAPER, name), () -> menu(player, item, new WallSize(w, h)));
+            menu.button(i < 2 ? 10 + i : 13 + i, icon(Material.PAPER, name), () -> menu(player, item, source, new WallSize(w, h)));
         }
-        menu.button(13, icon(Material.PAINTING, "保存 · " + value.label(), "主手持照片，潜行右键墙面左下角", "空手潜行右键可取回"),
-                () -> apply(player, item, value));
-        menu.button(22, icon(Material.ARROW, "恢复 1 × 1"), () -> menu(player, item, WallSize.DEFAULT));
+        menu.button(13, icon(Material.PAINTING, "保存 · " + value.label(), range,
+                "需要 " + value.columns() + " × " + value.rows() + " 格实墙",
+                ratio.retained(value) == 1 ? "保持原比例" : "居中裁切，保留约 " + Math.round(100 * ratio.retained(value)) + "%",
+                "主手持照片，潜行右键墙面左下角", "空手潜行右键可取回"), () -> apply(player, item, manual));
+        menu.button(22, icon(Material.ARROW, "固定 1 × 1"), () -> menu(player, item, source, WallSize.DEFAULT));
         player.openInventory(menu.inventory);
     }
 
@@ -103,10 +127,13 @@ final class PhotoWall implements Listener {
             player.sendMessage("§e手中的照片已更换，请重新设置。");
             return;
         }
-        item.editMeta(meta -> meta.getPersistentDataContainer().set(dimensions, PersistentDataType.INTEGER_ARRAY,
-                new int[] {value.width(), value.height()}));
+        item.editMeta(meta -> {
+            var data = meta.getPersistentDataContainer();
+            if (value == null) data.remove(dimensions);
+            else data.set(dimensions, PersistentDataType.INTEGER_ARRAY, new int[] {value.width(), value.height()});
+        });
         player.getInventory().setItemInMainHand(item);
-        player.sendMessage("§a墙贴尺寸：" + value.label() + "。潜行右键墙面左下角贴上照片。");
+        player.sendMessage("§a墙贴尺寸：" + (value == null ? "自动适配" : value.label()) + "。潜行右键墙面左下角贴上照片。");
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -144,11 +171,12 @@ final class PhotoWall implements Listener {
             player.sendMessage("§e请单独拿出一张照片。");
             return;
         }
-        var size = size(held);
+        var manual = manualSize(held);
+        var size = manual != null ? manual : automaticSize(block, face, assets.wallSource(print.photoId()));
         var area = new Area(block.getX(), block.getY(), block.getZ(), face.getModX(), face.getModZ(), size.columns(), size.rows());
         World world = block.getWorld();
         if (support(area, world, true) != Support.READY) {
-            player.sendMessage("§e请从左下角选取 " + area.w + " × " + area.h + " 格完整实墙，前方需空出一格且不能重叠。");
+            player.sendMessage("§e请从左下角选取 " + area.w + " × " + area.h + " 格完整实墙，前方需空出一格且不能重叠。用 /minemories size 调整。");
             return;
         }
         ItemStack photo = held.clone();
@@ -185,6 +213,19 @@ final class PhotoWall implements Listener {
         player.getInventory().setItemInMainHand(null);
         track(display);
         player.sendMessage("§a已张贴 " + size.label() + " 的照片。空手潜行右键墙面取回。");
+    }
+
+    private WallSize automaticSize(Block block, BlockFace face, WallSize.Source source) {
+        if (source == null) return WallSize.DEFAULT;
+        var size = source.best(16);
+        while (size.longest() > 4) {
+            var area = new Area(block.getX(), block.getY(), block.getZ(), face.getModX(), face.getModZ(), size.columns(), size.rows());
+            if (support(area, block.getWorld(), true) == Support.READY) break;
+            // 只在需要的整数墙面发生变化时重新检查方块和重叠。
+            do { size = source.best(size.longest() - 1); }
+            while (size.columns() == area.w && size.rows() == area.h);
+        }
+        return size;
     }
 
     // 只认可由本插件张贴、仍在玩家追踪范围内的墙贴。旧墙贴没有尺寸授权标识。

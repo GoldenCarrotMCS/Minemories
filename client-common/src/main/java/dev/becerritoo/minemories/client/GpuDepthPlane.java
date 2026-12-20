@@ -24,6 +24,8 @@ final class GpuDepthPlane implements DepthPlane {
         this.depth = depth;
     }
 
+    void orient(CaptureOrientation orientation) { orientation.correct(depth, width, height); }
+
     static boolean capture(RenderTarget source, Matrix4f projection, Consumer<DepthPlane> callback) {
         if (READING.get() || source.getDepthTexture() == null || RenderSystem.tryGetDevice() == null) return false;
         if (!READING.compareAndSet(false, true)) return false;

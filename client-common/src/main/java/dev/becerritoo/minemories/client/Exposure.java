@@ -10,6 +10,8 @@ final class Exposure {
         for (int i = 0; i < LINEAR.length; i++) LINEAR[i] = valueOf(i);
     }
     final Shot shot;
+    private CaptureOrientation orientation;
+    private final ViewfinderMeter.Reference referenceFrame;
     BracketLight light;
     final long created = System.nanoTime();
     volatile boolean reading;
@@ -23,7 +25,18 @@ final class Exposure {
     private byte[] samples;
 
     GpuDepthPlane reference() { return reference; }
-    Exposure(Shot shot) { this.shot = shot; }
+    Exposure(Shot shot) { this(shot, CaptureOrientation.NORMAL, null); }
+    Exposure(Shot shot, CaptureOrientation orientation, ViewfinderMeter.Reference referenceFrame) {
+        this.shot = shot;
+        this.orientation = orientation;
+        this.referenceFrame = referenceFrame;
+    }
+
+    CaptureOrientation orientation(long now, java.util.function.IntBinaryOperator pixel) {
+        if (count == 0 && orientation == CaptureOrientation.NORMAL && referenceFrame != null
+                && referenceFrame.inverted(shot, now, pixel)) orientation = CaptureOrientation.ROTATE_180;
+        return orientation;
+    }
 
     boolean due(long now) {
         if (reading) return false;

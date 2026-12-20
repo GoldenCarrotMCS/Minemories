@@ -47,6 +47,7 @@ public final class WallPhotos {
         long seen, retry, expires;
         double projected;
         int wanted;
+        boolean legacy;
         Key current;
         long revision;
         Panel(WallPhoto.Tag tag) { this.tag = tag; }
@@ -150,6 +151,11 @@ public final class WallPhotos {
             texture = CACHE.get(job.key);
         }
         if (texture == null || texture.revision != revision || revision == 0) {
+            if (revision == 0 && job.key.limit > panel.tag.legacyLimit()) {
+                panel.legacy = true;
+                panel.retry = now + 250;
+                return;
+            }
             panel.current = null;
             panel.retry = now + 30000;
             return;
@@ -238,6 +244,7 @@ public final class WallPhotos {
         double projection = renderer.mainRenderTarget().height / (2 * Math.tan(Math.toRadians(camera.getFov()) / 2));
         panel.projected = projection * longest / (4 * Math.max(0.25, Math.sqrt(state.distanceToCameraSq)));
         panel.wanted = panel.tag.tier(panel.projected);
+        if (panel.legacy) panel.wanted = Math.min(panel.wanted, panel.tag.legacyLimit());
         panel.seen = now;
         if (panel.current == null || now >= panel.expires) return false;
         Texture texture = CACHE.get(panel.current);

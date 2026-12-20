@@ -48,6 +48,33 @@ public final class ViewfinderMeter {
     private static final long FAILURE_RETRY_NANOS = 1_000_000_000L;
     private static TextureTarget target;
     private static volatile Sample sample;
+    private static volatile Reference reference;
+
+    /** 只对照最近一次未调色的取景缩略图。构图变化、对称场景及低反差画面不触发转向。 */
+    record Reference(int[] pixels, double aspect, long time) {
+        boolean inverted(Shot shot, long now, java.util.function.IntBinaryOperator pixel) {
+            if (now < time || now - time > 1_000_000_000L) return false;
+            int direct = 0, rotated = 0;
+            for (int y = 0; y < 12; y++) for (int x = 0; x < 16; x++) {
+                double u = (x + .5) / 16, v = (y + .5) / 12;
+                int sx = (int) ((.5 + (u - .5) * shot.spanX(aspect)) * W);
+                int sy = (int) ((.5 + (v - .5) * shot.spanY(aspect)) * H);
+                int i = sy * W + sx;
+                int rgb = pixel.applyAsInt((int) (u * shot.width()), (int) (v * shot.height()));
+                direct += distance(rgb, pixels[i]);
+                rotated += distance(rgb, pixels[pixels.length - 1 - i]);
+            }
+            int channels = 16 * 12 * 3;
+            return rotated < channels * 20 && direct - rotated > channels * 30 && direct > 3 * rotated;
+        }
+
+        private static int distance(int a, int b) {
+            return Math.abs((a >> 16 & 255) - (b >> 16 & 255)) + Math.abs((a >> 8 & 255) - (b >> 8 & 255))
+                    + Math.abs((a & 255) - (b & 255));
+        }
+    }
+
+    static Reference reference() { return sample() == null ? null : reference; }
     private static volatile Protocol.CameraStatus sampledStatus;
     private static volatile MeterLifecycle lifecycle = MeterLifecycle.idle();
 
@@ -79,11 +106,13 @@ public final class ViewfinderMeter {
                 try (image) {
                     if (acceptsSample(requestGeneration, lifecycle.generation(), CameraAimController.metering(),
                             status, CameraAimController.status())) {
-                        Sample measured = measure(image.getPixels(), status.profile(), shot, aspect);
+                        int[] rgb = image.getPixels();
+                        Sample measured = measure(rgb, status.profile(), shot, aspect);
                         synchronized (ViewfinderMeter.class) {
                             if (acceptsSample(requestGeneration, lifecycle.generation(), CameraAimController.metering(),
                                     status, CameraAimController.status())) {
                                 sample = measured;
+                                reference = shot == null ? null : new Reference(rgb, aspect, now);
                                 sampledStatus = status;
                             }
                         }
@@ -107,6 +136,7 @@ public final class ViewfinderMeter {
     public static void release() {
         synchronized (ViewfinderMeter.class) {
             sample = null;
+            reference = null;
             sampledStatus = null;
             lifecycle = lifecycle.exit();
             if (target != null && !lifecycle.reading()) {

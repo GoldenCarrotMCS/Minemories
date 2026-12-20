@@ -35,11 +35,15 @@ public final class WallPhoto {
             } catch (IllegalArgumentException invalid) { return null; }
         }
 
-        /** 每四分之一格 128 像素，同时限制长短边；服务器还会按实际源图裁切区域限幅。 */
+        /** 近看按投影取图，同时限制长短边；服务器按实际源图裁切，不放大。 */
         public int limit() {
             int longest = Math.max(width, height);
-            return Math.min(longest * 128, Math.min(1920, 1080 * longest / Math.min(width, height)));
+            return Math.min(1920, 1080 * longest / Math.min(width, height));
         }
+
+        public int legacyLimit() { return Math.min(limit(), Math.max(width, height) * 128); }
+
+        public boolean accepts(int edge) { return edge == tier(edge) || edge == legacyLimit(); }
 
         public int tier(double projected) {
             int wanted = projected <= 128 ? 128 : projected <= 512 ? 512 : projected <= 1024 ? 1024 : 1920;

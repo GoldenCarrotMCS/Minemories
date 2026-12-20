@@ -18,7 +18,8 @@ import net.minecraft.resources.Identifier;
 final class DarkroomScreen extends Screen {
     private static final Identifier PROOF = Identifier.fromNamespaceAndPath("minemories", "darkroom");
     private static final int GOLD = 0xfff6bd65;
-    private final PhotoData negative;
+    private final PhotoData initialNegative;
+    private PhotoData negative;
     private final PhotoData previous;
     private final String caption;
     private final PhotoProfile initial;
@@ -28,19 +29,19 @@ final class DarkroomScreen extends Screen {
     private int left, top, w, h, controls;
     private boolean original, registered, busy, loading;
     private String message = "正在加载…";
-    private Button compare, grain, vignette, apply;
+    private Button compare, grain, vignette, apply, rotate;
 
     DarkroomScreen(PhotoData negative, PhotoProfile profile, PhotoData previous, String caption) {
         super(Component.literal("MINEMORIES   /   LAB"));
-        this.negative = negative;
+        this.negative = this.initialNegative = negative;
         this.previous = previous;
         this.caption = caption;
         this.profile = this.initial = profile;
     }
 
     @Override protected void init() {
-        w = Math.min(620, width - 12);
-        h = Math.min(370, height - 12);
+        w = Math.min(1440, width - 12);
+        h = Math.min(900, height - 12);
         left = (width - w) / 2;
         top = (height - h) / 2;
         controls = left + w - 134;
@@ -54,7 +55,8 @@ final class DarkroomScreen extends Screen {
         vignette = button("", controls, y + 73, 124, () -> change(profile.ev(), profile.warmth(),
                 profile.grain(), !profile.vignette()));
         compare = button("", controls, y + 96, 124, () -> { original = !original; update(); });
-        button("重置参数", controls, y + 119, 124, () -> {
+        rotate = button("旋转 180°", controls, y + 119, 68, this::rotate);
+        button("重置", controls + 70, y + 119, 54, () -> {
             profile = negative.profile();
             original = false;
             update();
@@ -106,7 +108,8 @@ final class DarkroomScreen extends Screen {
         compare.setMessage(Component.literal(original ? "B  /  调整效果" : "A  /  查看原片"));
         grain.setMessage(Component.literal("颗粒：" + profile.grain()));
         vignette.setMessage(Component.literal("暗角：" + (profile.vignette() ? "开" : "关")));
-        apply.active = !busy && !original;
+        apply.active = !busy && !original && proof != null;
+        rotate.active = !busy && proof != null;
         if (proof == null) return;
         BufferedImage copy = original ? proof.original() : proof.render(profile);
         int pw = copy.getWidth(), ph = copy.getHeight();
@@ -125,8 +128,28 @@ final class DarkroomScreen extends Screen {
         registered = true;
     }
 
+    private void rotate() {
+        busy = true;
+        rotate.active = apply.active = false;
+        rotate.setMessage(Component.literal("旋转中…"));
+        boolean undo = negative != initialNegative;
+        CompletableFuture.supplyAsync(() -> undo ? initialNegative : PhotoLab.rotate180(initialNegative))
+                .thenApplyAsync(photo -> java.util.Map.entry(photo, PhotoLab.proof(photo)))
+                .whenComplete((result, error) -> minecraft.execute(() -> {
+                    if (minecraft.gui.screen() != this) return;
+                    busy = false;
+                    if (error == null) {
+                        negative = result.getKey();
+                        proof = result.getValue();
+                    }
+                    rotate.setMessage(Component.literal(error == null ? "旋转 180°" : "旋转重试"));
+                    update();
+                }));
+    }
+
     private void develop() {
         busy = true;
+        rotate.active = false;
         apply.active = false;
         PhotoProfile selected = profile;
         CompletableFuture.supplyAsync(() -> PhotoLab.develop(negative, selected)).whenComplete((result, error) ->
@@ -149,6 +172,7 @@ final class DarkroomScreen extends Screen {
 
     private void failure() {
         apply.active = true;
+        rotate.active = true;
         apply.setMessage(Component.literal("处理失败，点击重试"));
     }
 
@@ -193,8 +217,10 @@ final class DarkroomScreen extends Screen {
 
     @Override public void onClose() {
         if (busy) return;
-        if (previous != null) show(previous, initial);
-        else super.onClose();
+        if (previous != null) {
+            negative = initialNegative;
+            show(previous, initial);
+        } else super.onClose();
     }
 
     @Override public boolean isPauseScreen() { return false; }

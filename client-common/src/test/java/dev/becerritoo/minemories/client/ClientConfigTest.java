@@ -7,6 +7,19 @@ import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ClientConfigTest {
+    @Test void cameraDefaultsAndManualChoicesSurviveReload(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("minemories.json");
+        Files.writeString(file, "{}");
+        var config = ClientConfig.load(file);
+        assertEquals(0, config.rearScale);
+        assertEquals(CaptureOrientation.AUTO, config.cameraOrientation);
+        config.rearScale = 2;
+        config.cameraOrientation = CaptureOrientation.ROTATE_180;
+        config.save();
+        assertEquals(2, ClientConfig.load(file).rearScale);
+        assertEquals(CaptureOrientation.ROTATE_180, ClientConfig.load(file).cameraOrientation);
+    }
+
     @Test void preservesUnreadableConfigEvenAfterSave(@TempDir Path dir) throws Exception {
         Path file = dir.resolve("minemories.json");
         for (String text : new String[]{"{", "null", "{\"configVersion\":5}"}) {

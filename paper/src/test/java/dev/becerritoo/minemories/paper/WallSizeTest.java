@@ -6,6 +6,25 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class WallSizeTest {
+    @Test void recommendedSizesRespectNativeAspectAndActualPixels() {
+        for (int[] wh : new int[][]{{1920,1080},{1620,1080},{1440,1080},{1080,1080},
+                {1080,1620},{1080,1440},{1080,1920}}) {
+            var source = new WallSize.Source(wh[0], wh[1]);
+            var best = source.best(16);
+            assertEquals(1.0, source.retained(best));
+            assertTrue(best.longest() >= source.minimum() && best.longest() <= source.maximum());
+            for (int edge = 1; edge <= 16; edge++) assertEquals(edge, source.fit(edge).longest());
+        }
+        assertEquals(new WallSize(16, 9), new WallSize.Source(1920, 1080).best(16));
+        assertEquals(new WallSize(9, 16), new WallSize.Source(1080, 1920).best(16));
+        assertEquals(new WallSize(4, 2), new WallSize.Source(1920, 1080).best(4));
+        assertEquals(new WallSize(7, 4), new WallSize.Source(1920, 1080).best(8));
+        assertEquals(new WallSize(3, 2), new WallSize.Source(1620, 1080).best(4));
+        assertEquals(8, new WallSize.Source(512, 512).maximum());
+        assertEquals(new WallSize(1, 1), new WallSize.Source(32, 32).best(16));
+        assertThrows(IllegalArgumentException.class, () -> new WallSize.Source(0, 512));
+    }
+
     @Test void quarterBlocksRoundUpOnlyForSupport() {
         var size = WallSize.parse("2.5", "1.25");
         assertEquals(3, size.columns());

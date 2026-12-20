@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.29]
+
+Versión de desarrollo, no publicada. La cámara prioriza UHD cuando hay memoria disponible y recuerda el tamaño elegido. Se calibra la orientación de la captura y se compara con el visor. La tecla O permite fijarla y el laboratorio permite girar el negativo 180°. La vista previa alcanza 1280 píxeles. Las fotos de pared se adaptan a la proporción del archivo, con tamaños recomendados, ajuste manual y más detalle de cerca. Actualiza Paper y el cliente juntos. Pendiente de verificación en juego.
+
 ## [2.2.0-review.1.dev.28]
 
 Versión de desarrollo, no publicada. Se corrigen los clics rápidos en los diales, la cuadrícula oculta y los controles tras arrastrar la imagen. El modo y el tamaño admiten ambos botones y la rueda. La pantalla trasera indica si el servidor acepta el disparo o si falta equipo. Al volver del panel se conserva el encuadre. Actualiza Paper y el cliente juntos. Pendiente de verificación en juego.

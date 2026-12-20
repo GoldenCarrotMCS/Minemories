@@ -6,6 +6,38 @@ import dev.becerritoo.minemories.common.MapPaletteCodec;
 record WallSize(int width, int height) {
     static final WallSize DEFAULT = new WallSize(4, 4);
 
+    /** 以底库实际像素估算适合近看的范围。长边每格约 256–512 像素，至少一个尺寸可选。 */
+    record Source(int width, int height) {
+        Source {
+            if (width < 1 || height < 1 || width > 8192 || height > 8192) throw new IllegalArgumentException();
+        }
+
+        int minimum() { return Math.clamp(Math.ceilDiv(Math.max(width, height), 128), 1, maximum()); }
+        int maximum() { return Math.clamp(Math.max(width, height) / 64, 1, 16); }
+
+        WallSize fit(int edge) {
+            int longest = Math.max(width, height);
+            return new WallSize(Math.max(1, Math.round(width * edge / (float) longest)),
+                    Math.max(1, Math.round(height * edge / (float) longest)));
+        }
+
+        // 先减少裁切，再优先选择占墙较小的同等比例尺寸。
+        WallSize best(int available) {
+            int last = Math.min(maximum(), available);
+            WallSize best = fit(last >= minimum() ? minimum() : Math.max(1, last - 3));
+            for (int edge = best.longest() + 1; edge <= last; edge++) {
+                var candidate = fit(edge);
+                if (retained(candidate) > retained(best) || last < minimum() && retained(candidate) == retained(best)) best = candidate;
+            }
+            return best;
+        }
+
+        double retained(WallSize size) {
+            int a = width * size.height, b = height * size.width;
+            return Math.min(a, b) / (double) Math.max(a, b);
+        }
+    }
+
     WallSize {
         if (width < 1 || width > 16 || height < 1 || height > 16) throw new IllegalArgumentException("尺寸超出范围");
     }
@@ -22,6 +54,7 @@ record WallSize(int width, int height) {
     }
 
     int columns() { return (width + 3) / 4; }
+    int longest() { return Math.max(width, height); }
     int rows() { return (height + 3) / 4; }
     String label() { return width / 4.0 + " × " + height / 4.0 + " 格"; }
     int pixelsWide() { return 64 * width / Math.max(width, height); }

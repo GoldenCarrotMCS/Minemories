@@ -21,14 +21,20 @@ public final class CaptureManager {
 
     private static volatile Exposure exposure;
     private static Shot armed;
+    private static ViewfinderMeter.Reference reference;
     private static int session;
     private static net.minecraft.world.item.ItemStack camera;
     private static int slot;
     private static net.minecraft.client.multiplayer.ClientLevel world;
 
-    static void arm(int id, Shot shot) { session = id; armed = shot; }
+    static void arm(int id, Shot shot) {
+        session = id;
+        armed = shot;
+        reference = MinemoriesClient.config().cameraOrientation == CaptureOrientation.AUTO ? ViewfinderMeter.reference() : null;
+    }
     public static void disconnect(Minecraft client) {
         armed = null;
+        reference = null;
         cancelWaiting(client);
     }
 
@@ -66,8 +72,9 @@ public final class CaptureManager {
         captureToken = cameraCaptureToken == null ? "" : cameraCaptureToken;
         if (!captureToken.isEmpty()) {
             boolean rear = armed != null && captureToken.endsWith(".rear" + session);
-            exposure = rear ? new Exposure(armed) : null;
+            exposure = rear ? new Exposure(armed, GpuViewfinder.orientation(), reference) : null;
             armed = null;
+            reference = null;
             camera = client.player.getMainHandItem().copy();
             slot = client.player.getInventory().getSelectedSlot();
             world = client.level;
@@ -185,9 +192,11 @@ public final class CaptureManager {
         private final long now;
         private final boolean last, focus;
         private final FrameAlignment.Pose pose;
+        private final CaptureOrientation singleOrientation;
         private PendingCapture(Minecraft client, String token, long sequence, DepthPlane fallback, Exposure run,
                                long now, boolean last, boolean focus) {
             this.pose = PhotoTarget.pose();
+            this.singleOrientation = token.isEmpty() ? CaptureOrientation.NORMAL : GpuViewfinder.orientation();
             this.focus = focus;
             this.run = run;
             this.now = now;
@@ -230,9 +239,14 @@ public final class CaptureManager {
             DepthPlane resultPlane = plane;
             image = null;
             if (sequence != captureSequence) { result.close(); return; }
-            if (run == null) { onImage(client, result, resultPlane, token, sequence, null); return; }
+            if (token.isEmpty()) { onImage(client, result, resultPlane, token, sequence, null); return; }
             java.util.concurrent.CompletableFuture.runAsync(() -> {
                 try {
+                    var orientation = run == null ? singleOrientation : run.orientation(now, result::getPixel);
+                    orientation.correct(result.getPixelBytes(), result.getWidth(), result.getHeight());
+                    // 射线回退本来就是屏幕坐标，不跟随 GPU 行序转换。
+                    if (resultPlane instanceof GpuDepthPlane gpu) gpu.orient(orientation);
+                    if (run == null) { onImage(client, result, resultPlane, token, sequence, null); return; }
                     Exposure.Result data = null;
                     if (run.shot.drive() != Shot.Drive.SINGLE) {
                         int[] pixels = result.getPixels();

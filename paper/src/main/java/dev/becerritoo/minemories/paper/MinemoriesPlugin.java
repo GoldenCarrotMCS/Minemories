@@ -330,6 +330,8 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
         }
     }
 
+    PhotoAssetStore assets() { return assets; }
+
     Settings settings() {
         return settings;
     }

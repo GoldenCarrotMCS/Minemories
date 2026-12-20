@@ -43,6 +43,11 @@ vec3 develop(vec3 rgb) {
 }
 
 void main() {
+    // screenquad 的 +Y 指向裁剪空间上方。标定目标不采样世界画面。
+    if (Exposure.x < -1.5) {
+        fragColor = vec4(step(0.5, texCoord.y), step(0.5, texCoord.x), 0.0, 1.0);
+        return;
+    }
     vec2 center = (texCoord - Viewport.xy) / Viewport.zw;
     if (any(lessThan(center, vec2(0.0))) || any(greaterThan(center, vec2(1.0)))) {
         fragColor = vec4(0.0, 0.0, 0.0, 1.0);

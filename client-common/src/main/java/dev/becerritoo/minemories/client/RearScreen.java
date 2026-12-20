@@ -24,7 +24,7 @@ final class RearScreen extends Screen {
     private final int session, slot;
     private RearLayout layout;
     private Protocol.RearState state;
-    private boolean dragging, turned, finished;
+    private boolean dragging, turned, finished, preferencesChanged;
     private long lastReply, nextRefresh, waitingSince;
     private Shot shot = Shot.DEFAULT;
     private String notice;
@@ -85,6 +85,12 @@ final class RearScreen extends Screen {
     }
 
     @Override protected void init() {
+        if (layout == null) {
+            int scale = MinemoriesClient.config().rearScale;
+            var candidate = new Shot(Shot.Format.WIDE, scale == 0 ? 2 : scale, Shot.Drive.SINGLE, .5, .5, -1);
+            if (PhotoTarget.sizeProblem(candidate, minecraft.gameRenderer) == null) shot = candidate;
+            else warn("当前设备或内存余量不足，本次使用 HD");
+        }
         var rear = RearLayout.fit(width, height);
         layout = layout != null && layout.full() ? rear.fullScreen() : rear;
         dragging = turned = false;
@@ -123,6 +129,7 @@ final class RearScreen extends Screen {
 
     @Override public void removed() {
         dragging = false;
+        if (preferencesChanged) MinemoriesClient.config().save();
         if (!finished) send(RearAction.CLOSE, null);
         CameraAimController.clearAim();
     }
@@ -175,6 +182,10 @@ final class RearScreen extends Screen {
         } else configure(shot.sizeStep(step));
         String problem = PhotoTarget.sizeProblem(shot, minecraft.gameRenderer);
         if (problem != null) { warn(problem); return; }
+        if (button == RearLayout.Button.SIZE) {
+            MinemoriesClient.config().rearScale = shot.scale();
+            preferencesChanged = true;
+        }
         notice = shot.drive().title + " · " + shot.width() + "×" + shot.height() + (shot.large() ? " · 高显存" : "");
         noticeUntil = System.nanoTime() + 1_200_000_000L;
     }
@@ -201,6 +212,14 @@ final class RearScreen extends Screen {
     @Override public boolean keyPressed(KeyEvent event) {
         if (request.busy()) return true;
         if (event.key() == 'R') { equipment(); return true; }
+        if (event.key() == 'O') {
+            var config = MinemoriesClient.config();
+            var modes = CaptureOrientation.values();
+            config.cameraOrientation = modes[(config.cameraOrientation.ordinal() + 1) % modes.length];
+            preferencesChanged = true;
+            warn("成片方向 · " + config.cameraOrientation.title + "（O 切换）");
+            return true;
+        }
         if (event.key() == 'B' || event.key() == 'G' || event.key() == 'V') { aid(event.key()); return true; }
         return super.keyPressed(event);
     }
@@ -338,7 +357,7 @@ final class RearScreen extends Screen {
             case SIZE -> shot.drive() == Shot.Drive.SINGLE ? "尺寸  HD / UHD / 4320p" : "多帧尺寸  HD / UHD";
             case GEAR -> "左键或 R 打开器材面板";
             case SHUTTER -> camera.frames() == 0 ? "左键打开器材面板装卷" : "左键拍摄 · " + shot.drive().title;
-            default -> shot.width() + "×" + shot.height() + " · 右键选焦";
+            default -> shot.width() + "×" + shot.height() + " · 右键选焦 · O 方向";
         };
         g.centeredText(font, info, width / 2, y - 13, hover == null ? DIM : GOLD);
         var optics = camera.profile().optics();
