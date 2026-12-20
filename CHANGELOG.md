@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.27]
+
+Versión de desarrollo, no publicada. La pantalla trasera añade 4320p para tomas individuales (7680×4320 en 16:9). Una sola imagen se lee en franjas con un búfer de color de hasta 16 MiB. Se comprueban los límites de textura y el margen estimado de memoria Java antes del disparo. Las composiciones mantienen HD/UHD y no cambian los límites de envío. Pendientes las pruebas en juego y las mediciones de memoria.
+
 ## [2.2.0-review.1.dev.26]
 
 Versión de desarrollo, no publicada. El horquillado captura cuatro fotogramas alineados: referencia, dos mediciones a media intensidad y una toma para sombras. Las mediciones usan mapas de luz RGBA16F independientes calculados con los parámetros iniciales. Solo se recuperan diferencias compatibles con la iluminación adicional previa al recorte. El destino de la escena sigue siendo RGBA8; no es HDR universal. Pendientes la validación en juego y las mediciones de coste.

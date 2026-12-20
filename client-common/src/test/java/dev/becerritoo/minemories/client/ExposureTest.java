@@ -5,6 +5,7 @@ import dev.becerritoo.minemories.common.PhotoProfile;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.device.DeviceLimits;
 import java.awt.image.BufferedImage;
 import java.nio.*;
 import java.nio.file.*;
@@ -33,6 +34,50 @@ class ExposureTest {
             assertEquals(.25, selected.u(), 1e-6);
             assertEquals(.8, selected.v(), 1e-6);
         }
+    }
+
+    @Test void singleShot4320KeepsFramingAndFocusAcrossAllFormats() {
+        var projection = new Matrix4f().perspective(1, 16f / 9, .1f, 128);
+        for (var format : Shot.Format.values()) {
+            var hd = new Shot(format, 1, Shot.Drive.SINGLE, .2, .75, 35);
+            var uhd = hd.nextSize();
+            var large = uhd.nextSize();
+            assertEquals(2, uhd.scale());
+            assertEquals(4320, Math.min(large.width(), large.height()));
+            assertEquals(hd.width() * 4, large.width());
+            assertEquals(hd.height() * 4, large.height());
+            assertEquals(hd.projection(projection, 16.0 / 9), large.projection(projection, 16.0 / 9));
+            assertEquals(hd, large.nextSize());
+            int rows = StripReadback.rowsPerStrip(large.width());
+            assertTrue(rows > 0 && rows * large.width() * 4L <= (16 << 20));
+        }
+        assertEquals(7680, Shot.DEFAULT.nextSize().nextSize().width());
+        var stack = new Shot(Shot.Format.WIDE, 1, Shot.Drive.STACK, .5, .5, -1);
+        assertEquals(stack, stack.nextSize().nextSize());
+        assertThrows(IllegalArgumentException.class, () -> new Shot(Shot.Format.WIDE, 4, Shot.Drive.STACK, .5, .5, -1));
+    }
+
+    @Test void largeCaptureChecksTextureTransparencyAndHeapLimits() {
+        var large = Shot.DEFAULT.nextSize().nextSize();
+        var small = new DeviceLimits(1, 1, 4096, 2L << 30, 1, 8, 1);
+        var limited = new DeviceLimits(1, 1, 8192, 512L << 20, 1, 8, 1);
+        assertNotNull(PhotoTarget.sizeProblem(large, small, false, 2L << 30));
+        assertNull(PhotoTarget.sizeProblem(large, limited, false, 2L << 30));
+        assertNotNull(PhotoTarget.sizeProblem(large, limited, true, 2L << 30));
+        assertNotNull(PhotoTarget.sizeProblem(large, limited, false, 512L << 20));
+    }
+
+    @Test void stripsFlipOnceAndKeepRgbAcrossTheShortLastStrip() {
+        var src = ByteBuffer.allocateDirect(16);
+        var dst = ByteBuffer.allocateDirect(24);
+        src.putInt(0x01020304).putInt(0x05060708).putInt(0x11121314).putInt(0x15161718);
+        StripReadback.copyRows(src, dst, 2, 3, 0, 2);
+        src.clear().putInt(0x21222324).putInt(0x25262728);
+        StripReadback.copyRows(src, dst, 2, 3, 2, 1);
+        StripReadback.opaque(dst);
+        int[] actual = new int[6];
+        dst.asIntBuffer().get(actual);
+        assertArrayEquals(new int[]{0x212223ff, 0x252627ff, 0x111213ff, 0x151617ff, 0x010203ff, 0x050607ff}, actual);
     }
 
     @Test void spotFollowsFocusWhileCenterMeterStaysFixed() {

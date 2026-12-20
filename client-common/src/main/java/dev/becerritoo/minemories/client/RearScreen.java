@@ -21,9 +21,16 @@ final class RearScreen extends Screen {
     private final int session, slot;
     private RearLayout layout;
     private Shot shot = Shot.DEFAULT;
+    private String notice;
+    private long noticeUntil;
+    private void warn(String message) {
+        notice = message;
+        noticeUntil = System.nanoTime() + 3_000_000_000L;
+    }
     Shot shot() { return shot; }
 
     private void configure(Shot value) {
+        if (value != shot) notice = null;
         shot = value;
         if (state != null) {
             var profile = state.camera().profile();
@@ -108,6 +115,10 @@ final class RearScreen extends Screen {
 
     private void finish(RearAction action) {
         if (finished || !CameraAimController.sameCamera(minecraft)) return;
+        if (action == RearAction.SHOOT) {
+            String problem = PhotoTarget.sizeProblem(shot, minecraft.gameRenderer);
+            if (problem != null) { warn(problem); return; }
+        }
         if (send(action, null)) {
             if (action == RearAction.SHOOT) CaptureManager.arm(session, shot);
             finished = true;
@@ -145,10 +156,15 @@ final class RearScreen extends Screen {
         } else if (layout.exit().contains(x, y)) onClose();
         else if (!layout.full() && layout.gear().contains(x, y)) equipment();
         else if (!layout.full() && layout.drive().contains(x, y)) {
+            if (shot.large()) { warn("多帧请先切回 HD 或 UHD"); return true; }
             var values = Shot.Drive.values();
             configure(new Shot(shot.format(), shot.scale(), values[(shot.drive().ordinal() + 1) % values.length], shot.u(), shot.v(), shot.lock()));
         } else if (!layout.full() && layout.size().contains(x, y)) {
-            configure(new Shot(shot.format(), 3 - shot.scale(), shot.drive(), shot.u(), shot.v(), shot.lock()));
+            configure(shot.nextSize());
+            if (shot.large()) {
+                String problem = PhotoTarget.sizeProblem(shot, minecraft.gameRenderer);
+                warn(problem == null ? shot.width() + "×" + shot.height() + " · 单张 · 高显存" : problem);
+            }
         } else if (layout.shutter().contains(x, y)) {
             if (state.camera().frames() == 0) equipment();
             else finish(RearAction.SHOOT);
@@ -192,6 +208,11 @@ final class RearScreen extends Screen {
         Box live = layout.live();
         if (!layout.full()) body(g, live, mx, my);
         Viewfinder.rear(minecraft, g, live);
+        if (notice != null && System.nanoTime() < noticeUntil) {
+            int half = font.width(notice) / 2 + 6, y = live.y() + live.h() / 2;
+            g.fill(width / 2 - half, y - 8, width / 2 + half, y + 8, 0xe0101418);
+            g.centeredText(font, notice, width / 2, y - 4, GOLD);
+        }
         button(g, layout.viewSwitch(), layout.full() ? "返回机背" : "全屏 EVF", mx, my, PANEL);
         button(g, layout.shutter(), state.camera().frames() == 0 ? "请装卷" : "●  快门", mx, my, 0xffab4333);
         button(g, layout.exit(), "收起  Esc", mx, my, PANEL);
@@ -221,7 +242,7 @@ final class RearScreen extends Screen {
         button(g, layout.aid(1), "构图", mx, my, PANEL);
         button(g, layout.aid(2), shot.format().title, mx, my, PANEL);
         button(g, layout.drive(), shot.drive().title, mx, my, PANEL);
-        button(g, layout.size(), shot.scale() == 1 ? "HD" : "UHD", mx, my, PANEL);
+        button(g, layout.size(), shot.sizeTitle(), mx, my, PANEL);
         for (int i = 0; i < 8; i++) {
             dial(g, layout.dial(false, i), RearLayout.LEFT[i], hover);
             dial(g, layout.dial(true, i), RearLayout.RIGHT[i], hover);

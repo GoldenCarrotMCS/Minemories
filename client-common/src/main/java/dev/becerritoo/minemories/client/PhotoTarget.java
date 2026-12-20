@@ -11,6 +11,7 @@ import net.minecraft.client.renderer.GameRenderer;
 /** 仅在快门的世界绘制段重定向帧图入口，不缩放游戏窗口，不递归调用 render。 */
 public final class PhotoTarget {
     private static TextureTarget target;
+    private static StripReadback strips;
     private static boolean active, aligning, probing;
     private static GpuTexture probe;
     private static GpuTextureView probeView;
@@ -32,11 +33,51 @@ public final class PhotoTarget {
     public static RenderTarget current() { return active ? target : null; }
     public static void release() {
         if (active) return;
+        if (strips != null) { strips.close(); strips = null; }
         if (probeView != null) { probeView.close(); probeView = null; }
         if (probe != null) { probe.close(); probe = null; }
         if (target != null) { target.destroyBuffers(); target = null; }
     }
+
+    static void readLarge(Exposure owner, java.util.function.Consumer<com.mojang.blaze3d.platform.NativeImage> done) {
+        if (!active || strips != null) throw new IllegalStateException("快门目标不可用");
+        strips = new StripReadback(owner, target.getColorTexture(), done);
+        strips.advance();
+    }
+
+    static String sizeProblem(Shot shot, GameRenderer renderer) {
+        if (!shot.large()) return null;
+        var device = RenderSystem.tryGetDevice();
+        if (device == null) return "渲染设备尚未就绪";
+        var runtime = Runtime.getRuntime();
+        long heap = runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory());
+        return sizeProblem(shot, device.getDeviceInfo().limits(), renderer.useImprovedTransparency(), heap);
+    }
+
+    static String sizeProblem(Shot shot, com.mojang.renderpearl.api.device.DeviceLimits limits,
+                              boolean transparency, long heap) {
+        // 增强透明使用同尺寸的 RGBA32F 深度边界附件，比 RGBA8 和 D32 都大。
+        int edge = Math.max(shot.width(), shot.height());
+        int bound = Math.min(limits.maxTextureSizeForFormat(GpuFormat.RGBA8_UNORM),
+                limits.maxTextureSizeForFormat(GpuFormat.D32_FLOAT));
+        if (edge > bound) return "设备纹理上限不足，请降低尺寸";
+        if (transparency && edge > limits.maxTextureSizeForFormat(GpuFormat.RGBA32_FLOAT))
+            return "透明附件过大，请降低尺寸";
+        // 全尺寸景深 double[]、解码图、两张光学工作图及 PNG 编码/副本的堆余量估计。
+        if (heap < 32L * shot.width() * shot.height() + (128L << 20)) return "堆内存余量不足，请降低尺寸";
+        return null;
+    }
+
     public static void render(GameRenderer renderer) {
+        if (strips != null) {
+            try {
+                // 取消后的旧回调只会改旧对象的 ready，不读取新一轮的快门纹理。
+                if (!CaptureManager.reading(strips.owner) || strips.advance()) release();
+            } catch (RuntimeException failure) {
+                release();
+                CaptureManager.fail(failure);
+            }
+        }
         var run = CaptureManager.ready();
         if (run == null) {
             if (!CaptureManager.busy()) release();
@@ -45,6 +86,12 @@ public final class PhotoTarget {
         }
         var window = renderer.mainRenderTarget();
         var shot = run.shot;
+        String problem = sizeProblem(shot, renderer);
+        if (problem != null) {
+            CaptureManager.fail(new IllegalStateException(problem));
+            renderer.renderLevel();
+            return;
+        }
         boolean bracket = shot.drive() == Shot.Drive.BRACKET;
         int frame = run.count;
         try {

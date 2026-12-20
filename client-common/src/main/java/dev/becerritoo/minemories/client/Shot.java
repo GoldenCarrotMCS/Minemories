@@ -23,6 +23,16 @@ record Shot(Format format, int scale, Drive drive, double u, double v, int lock)
         float gain(int index) { return this != BRACKET || index == 0 ? 1 : index < 3 ? 0.5f : 2; }
     }
     static final Shot DEFAULT = new Shot(Format.WIDE, 1, Drive.SINGLE, .5, .5, -1);
+    Shot {
+        if (scale != 1 && scale != 2 && scale != 4) throw new IllegalArgumentException("未知画质档位");
+        if (scale == 4 && drive != Drive.SINGLE) throw new IllegalArgumentException("4320p 仅限单张");
+    }
+    boolean large() { return scale == 4; }
+    String sizeTitle() { return large() ? "4320p" : scale == 2 ? "UHD" : "HD"; }
+    Shot nextSize() {
+        int next = scale == 1 ? 2 : scale == 2 && drive == Drive.SINGLE ? 4 : 1;
+        return new Shot(format, next, drive, u, v, lock);
+    }
     int width() { return scale * format.w; }
     int height() { return scale * format.h; }
     double ratio() { return (double) format.w / format.h; }

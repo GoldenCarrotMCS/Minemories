@@ -32,6 +32,10 @@ public final class CaptureManager {
         cancelWaiting(client);
     }
 
+    static boolean reading(Exposure owner) {
+        return waitingForCleanFrame && exposure == owner && owner.reading;
+    }
+
     static Exposure ready() {
         var current = exposure;
         return waitingForCleanFrame && current != null && current.due(System.nanoTime()) ? current : null;
@@ -155,7 +159,8 @@ public final class CaptureManager {
             if (!depthScheduled) {
                 pending.depthReady(fallback);
             }
-            Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget(), pending::imageReady);
+            if (run != null && run.shot.large()) PhotoTarget.readLarge(run, pending::imageReady);
+            else Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget(), pending::imageReady);
         } catch (RuntimeException exception) {
             if (pending != null) pending.cancel();
             if (waitingForCleanFrame) restoreHud(client);
@@ -236,7 +241,10 @@ public final class CaptureManager {
                         data = run.finish(pixels, result.getWidth(), result.getHeight());
                         for (int y = 0, i = 0; y < result.getHeight(); y++)
                             for (int x = 0; x < result.getWidth(); x++) result.setPixel(x, y, pixels[i++]);
-                    } else data = new Exposure.Result(run.shot, 1, 0, null, 0);
+                    } else {
+                        if (run.shot.large()) StripReadback.opaque(result.getPixelBytes());
+                        data = new Exposure.Result(run.shot, 1, 0, null, 0);
+                    }
                     DepthPlane output = run.shot.drive().align() ? run.reference() : resultPlane;
                     onImage(client, result, focus ? output : null, token, sequence, data);
                 } catch (RuntimeException error) {
