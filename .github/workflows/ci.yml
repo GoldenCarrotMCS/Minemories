@@ -30,6 +30,10 @@ jobs:
             file="build/release/minemories-${platform}-${version}.jar"
             test -s "$file" || { echo "::error::文件缺失或为空：$file"; exit 1; }
           done
+          shader=assets/minemories/shaders/core/viewfinder.fsh
+          for platform in fabric forge neoforge; do
+            unzip -p "build/release/minemories-${platform}-${version}.jar" "$shader" | cmp - "client-common/src/main/resources/$shader"
+          done
           ce="build/release/minemories-craftengine-${version}.zip"
           test -s "$ce" || { echo "::error::文件缺失或为空：$ce"; exit 1; }
           unzip -t "$ce"

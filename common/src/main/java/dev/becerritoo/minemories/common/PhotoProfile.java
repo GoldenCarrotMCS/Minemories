@@ -44,6 +44,11 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
         return ev / 2.0 + optics.stops() + correction;
     }
 
+    public double exposureGain(double meteringCorrection) {
+        double correction = Double.isFinite(meteringCorrection) ? meteringCorrection : 0;
+        return Math.pow(2, Math.clamp(exposureStops(correction), -6.0, 6.0));
+    }
+
     public double whiteBalanceRed() {
         return 1 + (settings.kelvin() - 5500) / 10000.0 + warmth * 0.06;
     }
@@ -117,8 +122,7 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
     private void develop(BufferedImage image, double meteringCorrection, boolean finishing) {
         int width = image.getWidth(), height = image.getHeight();
         // sRGB -> 线性曝光 -> sRGB，查表避免逐像素 pow。
-        double correction = Double.isFinite(meteringCorrection) ? meteringCorrection : 0;
-        double gain = Math.pow(2, Math.clamp(exposureStops(correction), -6.0, 6.0));
+        double gain = exposureGain(meteringCorrection);
         double[] tone = new double[256];
         for (int i = 0; i < tone.length; i++) {
             double s = i / 255.0;
@@ -173,7 +177,7 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
 
     /**
      * 最终成片入口。正式快门先应用镜头畸变和离轴色差，再执行包含颗粒与暗角的冲洗；
-     * 取景测光和 HUD 预览只调用 developPreview，不会重复处理原始捕获源。
+     * 缩略图测光只调用 developPreview，不会重复处理原始捕获源。
      */
     public void developCapture(BufferedImage image) {
         if (equals(CLEAR)) return;

@@ -1,5 +1,6 @@
 package dev.becerritoo.minemories.client;
 
+import dev.becerritoo.minemories.common.CaptureSettings;
 import dev.becerritoo.minemories.common.PhotoProfile;
 import dev.becerritoo.minemories.common.Optics;
 import dev.becerritoo.minemories.common.Protocol;
@@ -7,7 +8,9 @@ import dev.becerritoo.minemories.common.FilmStock;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
 import javax.imageio.ImageIO;
+import org.joml.Matrix4f;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -68,23 +71,53 @@ class PhotoLabTest {
         assertSame(original, PhotoLab.develop(original, PhotoProfile.CLEAR));
     }
 
-    @Test void viewfinderTintUsesSharedWhiteBalanceGains() {
-        var warm = new PhotoProfile(PhotoProfile.Lens.CLEAR, 0, 1, 0, false,
-                Optics.STANDARD, FilmStock.INSTANT,
-                new dev.becerritoo.minemories.common.CaptureSettings(
-                        dev.becerritoo.minemories.common.CaptureSettings.Meter.OFF, 6500,
-                        dev.becerritoo.minemories.common.CaptureSettings.Focus.AFC, 0));
+    @Test void viewfinderUploadsLinearExposureAndRgbInsteadOfHudTint() {
+        var warm = new PhotoProfile(PhotoProfile.Lens.AMBER, 2, 1, 0, false, Optics.STANDARD, FilmStock.DAYLIGHT,
+                new CaptureSettings(CaptureSettings.Meter.MATRIX, 6500, CaptureSettings.Focus.AFC, 0));
+        var data = ByteBuffer.allocate(64);
+        var projection = new Matrix4f().setPerspective(1, 1, 256, 0.05f, true);
+        GpuViewfinder.parameters(data, warm, 1, 5, true, 1920, projection, true);
+        assertEquals(64, data.position());
+        assertEquals(4, data.getFloat(0));
+        assertEquals(warm.whiteBalanceRed(), data.getFloat(4), 1e-6);
+        assertEquals(warm.whiteBalanceBlue(), data.getFloat(8), 1e-6);
+        assertEquals(1, data.getFloat(12));
+        assertEquals(0, data.getFloat(36)); // 35 mm AUTO + AF-C
+        assertEquals(1, data.getFloat(40));
+        assertEquals(1, data.getFloat(44));
         var cool = new PhotoProfile(PhotoProfile.Lens.CLEAR, 0, -1, 0, false,
-                Optics.STANDARD, FilmStock.INSTANT,
-                new dev.becerritoo.minemories.common.CaptureSettings(
-                        dev.becerritoo.minemories.common.CaptureSettings.Meter.OFF, 4500,
-                        dev.becerritoo.minemories.common.CaptureSettings.Focus.AFC, 0));
-        var warmTint = Viewfinder.previewTint(warm, 0);
-        var coolTint = Viewfinder.previewTint(cool, 0);
-        assertEquals(0xff9b38, warmTint.balanceColor());
-        assertEquals(0x38b8ff, coolTint.balanceColor());
-        assertTrue(warmTint.balanceAlpha() > 0);
-        assertTrue(coolTint.balanceAlpha() > 0);
+                new Optics(85, Optics.Mode.M, 0, 4, 0), FilmStock.INSTANT,
+                new CaptureSettings(CaptureSettings.Meter.MATRIX, 4500, CaptureSettings.Focus.MF, 0));
+        GpuViewfinder.parameters(data.clear(), cool, 2, cool.settings().meters(), false, 1920, projection, true);
+        assertEquals(1, data.getFloat(0)); // M 不应用自动测光补偿
+        assertTrue(data.getFloat(4) < 1 && data.getFloat(8) > 1);
+        assertEquals(0, data.getFloat(12));
+        assertEquals(0, data.getFloat(28)); // MF 无穷远
+        assertTrue(Float.isFinite(data.getFloat(32)) && data.getFloat(32) > 0);
+    }
+
+    @Test void viewfinderReconstructsReversedDepthAndKeepsLockedFocusAcrossRecomposition() {
+        var settings = new CaptureSettings(CaptureSettings.Meter.OFF, 5500, CaptureSettings.Focus.AFS, 50);
+        var lens = new Optics(85, Optics.Mode.A, 0, 4, 0);
+        var profile = new PhotoProfile(PhotoProfile.Lens.CLEAR, 0, 0, 0, false, lens, FilmStock.INSTANT, settings);
+        var focus = CameraAimController.FocusSnapshot.initial().update(30);
+        for (boolean zeroToOne : new boolean[]{false, true}) {
+            var projection = new Matrix4f().setPerspective(1, 1, 256, 0.05f, zeroToOne);
+            var data = ByteBuffer.allocate(64);
+            GpuViewfinder.parameters(data, profile, 0, focus.target(settings), true, 1920, projection, zeroToOne);
+            assertEquals(0.2, data.getFloat(28), 1e-6);
+            assertEquals(lens.blurScale(5, 1920), data.getFloat(32), 1e-4);
+            assertEquals(Optics.MAX_BLUR_RADIUS, data.getFloat(36));
+            for (float distance : new float[]{5, 30}) {
+                var clip = projection.transform(new org.joml.Vector4f(0, 0, -distance, 1));
+                float ndc = clip.z / clip.w;
+                float raw = zeroToOne ? ndc : ndc * 0.5f + 0.5f;
+                float diopters = raw * data.getFloat(16) + data.getFloat(20);
+                assertEquals(1 / distance, diopters, 1e-5);
+                float coc = Math.abs(diopters - data.getFloat(28)) * data.getFloat(32);
+                assertEquals(distance == 5, coc <= data.getFloat(52));
+            }
+        }
     }
 
     @Test void meterPreviewUsesTheProductionPreviewPathForExposure() {

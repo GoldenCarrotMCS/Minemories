@@ -53,15 +53,38 @@ public final class CaptureManager {
                 ? CameraAimController.focalLength() : 35;
     }
 
+    /** 相机令牌只从世界帧采集。等待普通干净 F2 时也跳过 EVF，但保留帧尾截图时机。 */
+    public static boolean captureWorld(Minecraft client) {
+        if (!waitingForCleanFrame) return false;
+        if (!captureToken.isEmpty()) finishWaiting(client);
+        return true;
+    }
+
     public static void afterFrameRendered(Minecraft client) {
-        if (!waitingForCleanFrame) {
+        if (!waitingForCleanFrame) return;
+        if (captureToken.isEmpty()) finishWaiting(client);
+        else if (client.level == null || client.player == null || client.gui.screen() != null) cancelWaiting(client);
+    }
+
+    private static void finishWaiting(Minecraft client) {
+        if (client.level == null || client.player == null || client.gui.screen() != null) {
+            cancelWaiting(client);
             return;
         }
-        waitingForCleanFrame = false;
-        if (client.gui.hud.isHidden() != previousHudHidden) {
-            client.gui.hud.toggle();
-        }
+        restoreHud(client);
         captureFramebuffer(client, captureSequence);
+    }
+
+    public static void cancelWaiting(Minecraft client) {
+        if (!waitingForCleanFrame) return;
+        restoreHud(client);
+        captureToken = "";
+        CAPTURING.set(false);
+    }
+
+    private static void restoreHud(Minecraft client) {
+        waitingForCleanFrame = false;
+        if (client.gui.hud.isHidden() != previousHudHidden) client.gui.hud.toggle();
     }
 
     private static void captureFramebuffer(Minecraft client, long sequence) {

@@ -55,7 +55,7 @@ public final class Viewfinder {
             }
         }
         mask(fw, fh, 0x39030810);
-        if (profile != null) drawPreviewTint(profile, sample, x, y, fw, fh);
+        if (profile != null && GpuViewfinder.unavailable()) label("GPU 预览不可用", 6, h - 17, WARN);
         if (display != 2) grid(x, y, fw, fh);
         corners(x, y, fw, fh, Math.min(13, fh / 5), GOLD);
         var focus = CameraAimController.focusSnapshot();
@@ -179,33 +179,6 @@ public final class Viewfinder {
             String meter = p.settings().meter().label;
             if (sample != null) meter += " " + (sample.correction() > 0 ? "+" : "") + Math.round(sample.correction() * 10) / 10.0;
             label(meter, 6, cy + 25, MINT);
-        }
-    }
-
-    record PreviewTint(int exposureAlpha, int exposureColor, int balanceAlpha, int balanceColor) { }
-
-    /** 由共享 PhotoProfile 参数导出的低成本 HUD 提示，不是 GPU 像素后处理。 */
-    static PreviewTint previewTint(PhotoProfile profile, double meteringCorrection) {
-        double stops = profile.exposureStops(meteringCorrection);
-        int exposureAlpha = Math.clamp((int) Math.round(Math.abs(stops) * 18), 0, 72);
-        int exposureColor = stops > 0 ? 0xff6a28 : 0x284bff;
-        double red = Math.max(1e-6, profile.whiteBalanceRed());
-        double blue = Math.max(1e-6, profile.whiteBalanceBlue());
-        double balance = Math.log(red / blue) / Math.log(2);
-        int balanceAlpha = Math.clamp((int) Math.round(Math.abs(balance) * 42), 0, 54);
-        int balanceColor = balance > 0 ? 0xff9b38 : 0x38b8ff;
-        return new PreviewTint(exposureAlpha, exposureColor, balanceAlpha, balanceColor);
-    }
-
-    /** 取景专用的低成本提示层。正式快门会隐藏 HUD，因此不会写入成片。 */
-    private void drawPreviewTint(PhotoProfile profile, ViewfinderMeter.Sample sample, int x, int y, int width, int height) {
-        double correction = sample == null ? 0 : sample.correction();
-        PreviewTint tint = previewTint(profile, correction);
-        if (tint.exposureAlpha() > 0) {
-            g.fill(x, y, x + width, y + height, (tint.exposureAlpha() << 24) | tint.exposureColor());
-        }
-        if (tint.balanceAlpha() > 0) {
-            g.fill(x, y, x + width, y + height, (tint.balanceAlpha() << 24) | tint.balanceColor());
         }
     }
 

@@ -48,10 +48,11 @@ public final class ViewfinderMeter {
     private static final long FAILURE_RETRY_NANOS = 1_000_000_000L;
     private static TextureTarget target;
     private static volatile Sample sample;
+    private static volatile Protocol.CameraStatus sampledStatus;
     private static volatile MeterLifecycle lifecycle = MeterLifecycle.idle();
 
     private ViewfinderMeter() { }
-    static Sample sample() { return sample; }
+    static Sample sample() { return sampledStatus == CameraAimController.status() ? sample : null; }
 
     public static void render(RenderTarget source) {
         if (!CameraAimController.metering()) {
@@ -82,6 +83,7 @@ public final class ViewfinderMeter {
                             if (acceptsSample(requestGeneration, lifecycle.generation(), CameraAimController.metering(),
                                     status, CameraAimController.status())) {
                                 sample = measured;
+                                sampledStatus = status;
                             }
                         }
                     }
@@ -102,8 +104,9 @@ public final class ViewfinderMeter {
     }
 
     public static void release() {
-        sample = null;
         synchronized (ViewfinderMeter.class) {
+            sample = null;
+            sampledStatus = null;
             lifecycle = lifecycle.exit();
             if (target != null && !lifecycle.reading()) {
                 target.destroyBuffers();

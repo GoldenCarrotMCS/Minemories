@@ -9,7 +9,7 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
     private static final String[] STOPS = {"2", "2.8", "4", "5.6", "8", "11", "16"};
     private static final int[] SPEEDS = {30, 60, 125, 250, 500, 1000, 2000};
     private static final double SENSOR_WIDTH_METERS = 0.036;
-    private static final int MAX_BLUR_RADIUS = 24;
+    public static final int MAX_BLUR_RADIUS = 24;
     private static final SampleDirection[][][] SAMPLE_DIRECTIONS = new SampleDirection[17][2][];
     public static final Optics STANDARD = new Optics(35, Mode.AUTO, 2, 2, 0);
 
@@ -80,8 +80,12 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
         focus(image, depth, CaptureSettings.STANDARD);
     }
 
+    public boolean depthOfField(CaptureSettings settings) {
+        return aperture < 5 && !(mm == 35 && mode == Mode.AUTO && settings.focus() == CaptureSettings.Focus.AFC);
+    }
+
     public void focus(BufferedImage image, double[] depth, CaptureSettings settings) {
-        if (aperture >= 5 || (mm == 35 && mode == Mode.AUTO && settings.focus() == CaptureSettings.Focus.AFC)) return;
+        if (!depthOfField(settings)) return;
         int w = image.getWidth(), h = image.getHeight();
         if (w < 3 || h < 3 || depth == null || depth.length < w * h) return;
         double target = settings.meters();
@@ -90,13 +94,14 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
             if (!Double.isFinite(target) || target <= 0) target = nearestDepth(depth);
             if (!Double.isFinite(target) || target <= 0) return;
         }
-        double focus = Math.max(mm / 1000.0 * 1.25, target);
+        double focus = Math.max(minimumDistance(), target);
+        double scale = blurScale(focus, w);
         int[] src = image.getRGB(0, 0, w, h, null, 0, w);
         int[] dst = src.clone();
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
             int index = y * w + x;
             double distance = depth[index];
-            int radius = (int) Math.ceil(blurRadius(distance, focus, w));
+            int radius = (int) Math.ceil(scaledRadius(distance, focus, scale));
             if (radius < 1) continue;
             int samples = radius <= 3 ? 8 : radius <= 8 ? 12 : 16;
             int rings = radius > 8 ? 3 : radius > 3 ? 2 : 1;
@@ -138,17 +143,24 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
         image.setRGB(0, 0, w, h, dst, 0, w);
     }
 
-    /** 以薄透镜模型计算归一化到输出宽度的弥散圈半径。 */
+    public double minimumDistance() { return mm / 1000.0 * 1.25; }
+
+    /** 弥散圈像素半径 = 此系数 × 物距与焦距平面之间的屈光度差。无穷远对应 0 屈光度。 */
+    public double blurScale(double focusDistance, int imageWidth) {
+        double focal = mm / 1000.0;
+        double focus = Math.max(minimumDistance(), focusDistance);
+        return focal * focal * imageWidth * 2.4 / (SENSOR_WIDTH_METERS * apertureValue() * (1 - focal / focus));
+    }
+
     double blurRadius(double depth, double focusDistance, int imageWidth) {
         if (!Double.isFinite(depth) || depth <= 0 || Double.isNaN(focusDistance)
                 || focusDistance <= 0 || imageWidth <= 0) return 0;
-        double focal = mm / 1000.0;
-        double object = Math.max(focal * 1.25, depth);
-        double focus = Math.max(focal * 1.25, focusDistance);
-        // 0 分米编码的是无穷远，而不是服务器射线的 64 格上限。
-        double defocus = Double.isInfinite(focus) ? 1.0 : Math.abs(object - focus) / Math.max(0.001, focus - focal);
-        double circle = focal * focal * defocus / (apertureValue() * object);
-        return Math.min(MAX_BLUR_RADIUS, circle * imageWidth / SENSOR_WIDTH_METERS * 2.4);
+        return scaledRadius(depth, Math.max(minimumDistance(), focusDistance), blurScale(focusDistance, imageWidth));
+    }
+
+    private double scaledRadius(double depth, double focus, double scale) {
+        if (!Double.isFinite(depth) || depth <= 0) return 0;
+        return Math.min(MAX_BLUR_RADIUS, scale * Math.abs(1 / Math.max(minimumDistance(), depth) - 1 / focus));
     }
 
     /** 对同一张底片应用镜头的轻微畸变和离轴色边，中心像素保持稳定。 */

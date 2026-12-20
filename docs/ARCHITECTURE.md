@@ -2,7 +2,7 @@
 
 [开发交接报告](开发交接报告.md) · [文档索引](README.md) · [协议 6](PROTOCOL.md) · [配置与操作](GUIDE.md) · [审查记录](AUDIT.md)
 
-本文对应 `2.2.0-review.1.dev.16`。**Paper 是实体物品和地图的权威端，三个客户端模组互为替代品。Paper 端依赖 CraftEngine 26.11：`craftengine/` 定义外观模板，`craftEnginePack` 将其与 `resource-pack/assets` 合并成 CE 内容包，由 CE 托管分发。** 无模组也能由 Paper 代拍；没有 Paper 时，模组仍可本地截图或向个人目的地发送。服务器不会运行三个加载器，模组也不需要直接访问 SQLite。
+本文对应 `2.2.0-review.1.dev.17`。**Paper 是实体物品和地图的权威端，三个客户端模组互为替代品。Paper 端依赖 CraftEngine 26.11：`craftengine/` 定义外观模板，`craftEnginePack` 将其与 `resource-pack/assets` 合并成 CE 内容包，由 CE 托管分发。** 无模组也能由 Paper 代拍；没有 Paper 时，模组仍可本地截图或向个人目的地发送。服务器不会运行三个加载器，模组也不需要直接访问 SQLite。
 
 ## 仓库与构建边界
 
@@ -50,9 +50,9 @@ flowchart TB
 
 ### Phase 7 取景路径
 
-`CameraAimController` 以 100 ms 为最低采样间隔维护取景距离。AF-C 比较原始射线与低通追踪距离，未命中时不显示合焦，连续五次未命中才丢弃旧追踪距离。AF-S 与 MF 的目标距离取自服务端，当前测距只用于判断中心是否仍在焦点上。服务器快门仍会重新校验 AF-C 射线或复用 AF-S 锁定值。`ViewfinderMeter` 只对 160×96 缩略帧低频采样，读回生命周期只允许一次在途请求，退出取景会使旧回调失效，失败后保留退避重试。直方图、斑马线和曝光/白平衡提示绘制在 HUD 层。快门前隐藏 HUD，因此这些提示不会进入正式成片。正式成片继续走 `CaptureManager`、`GpuDepthPlane` 和 `Optics` 的独立高质量路径。
+`CameraAimController` 以 100 ms 为最低采样间隔维护取景距离。AF-C 比较原始射线与低通追踪距离，未命中时不显示合焦，连续五次未命中才丢弃旧追踪距离。AF-S 与 MF 的目标距离取自服务端，当前测距只用于判断中心是否仍在焦点上。服务器快门仍会重新校验 AF-C 射线或复用 AF-S 锁定值。`ViewfinderMeter` 只对 160×96 缩略帧低频采样，读回生命周期只允许一次在途请求，退出取景会使旧回调失效，失败后保留退避重试。直方图和斑马区域提示仍由 HUD 绘制。简洁模式也保留测光；相机状态变化时不用旧样本。
 
-
+`GameRendererMixin` 在 `render3dHud` 入口分流，避免手部或 HUD 清掉场景深度。相机令牌只在这里提交一次原始颜色和深度回读，跳过取景后处理；普通干净 F2 仍在帧末截图。非快门帧先从原画测光，再由 `GpuViewfinder` 采样主颜色和深度，按当前反向透视投影将深度转换为轴向距离的倒数。`viewfinder.fsh` 按薄透镜弥散圈做双环 12 点预览，拒绝深度断层和焦平面另一侧样本；专业模式将屈光度、弥散圈和局部亮度梯度联合用于峰值对焦，不给清空深度描边。输出写入同尺寸可复用 RGBA8 目标，成功后只复制颜色。退出、重载和关闭释放缓冲；尺寸改变时重建。管线不可用时保留原画和测光，提示降级。预览不逐帧回读全屏深度。
 
 ```mermaid
 flowchart LR
@@ -163,7 +163,7 @@ sequenceDiagram
 图示是成功主线，未画出所有拒绝和超时分支。**拍摄令牌**用于在编辑后找回相机及修订号；**上传票据**用于授权一次传输；`requestId` 关联网络响应；`photoId` 关联照片、原片副本与拼块；`mapId` 标识游戏地图。它们不能互换。
 
 - **物品事件**：合成时用登记后的相机或胶卷替换模板，禁止 Shift 批量合成。物品持久数据容器（PDC）存身份、状态、修订号和签名。`onInteract` 处理装卸、瞄准；`fireShutter` 和 `onStopUsing` 消费同一个瞄准记录，`matches` 要求相机和修订号一致且瞄准不超过 60 秒。铁砧预览与取出分开，经验修补另有事件。
-- **客户端取景**：tick 开头 `CameraAimController` 识别带相机模型的望远镜；Mixin 去掉缩放和遮罩。`KeyboardMixin` 也能从普通截图进入。`CaptureManager` 临时隐藏 HUD，在 `GameRenderer` 完帧后恢复 HUD 并读帧缓冲，临时 PNG 转为 `PhotoData`。`DarkroomScreen` 通过 `PhotoLab` 生成缩略图与直方图，确认后异步从原 PNG 冲洗整幅照片，再交给 `PreviewScreen` 和已有队列。无调色时不重编码。
+- **客户端取景**：tick 开头 `CameraAimController` 识别带相机模型的望远镜；Mixin 去掉缩放和遮罩。`KeyboardMixin` 也能从普通截图进入。`CaptureManager` 临时隐藏 HUD，在相机世界帧或普通截图帧尾恢复 HUD 并提交读回，临时 PNG 转为 `PhotoData`。`DarkroomScreen` 通过 `PhotoLab` 生成缩略图与直方图，确认后异步从原 PNG 冲洗整幅照片，再交给 `PreviewScreen` 和已有队列。无调色时不重编码。
 - **机背与成像**：`CameraPanel` 管理玩家会话拨盘；`CameraService` 在定时结束时复核相机，再从副手 CE ID 和拨盘取得 `PhotoProfile`。客户端与 `ServerSceneRenderer` 共用它执行线性曝光、冷暖调整、镜片色调、暗角和颗粒。代拍在相纸合成前处理，客户端在 Instax 裁切和 JPEG 压缩前处理。
 - **编码与发送**：`NetworkBridge` 只处理一张活动照片，按数量及原 PNG 总量 64 MiB 管理队列。授权后组合服务器与个人限制，以 `CompletableFuture` 异步准备。`ImageEncoder` 尝试调低 JPEG 质量及缩小尺寸；独立的 `InstaxEncoder` 生成带边框地图及无边框母图，可复用预览像素。每次发送循环至多四片，另有 100 ms 后备调度；等待授权 12 秒、传输结果 45 秒。个人目的地直接走 HTTPS，实体相机即使只向个人发布也可能需 Paper 打印。普通 F2 不携带相机令牌。
 - **Paper 收图**：`issueTicket` 检查状态、权限、封禁、登录及适用的发布条件。`MinecraftUploadService.begin` 消费票据并检查传输声明、标题、并发名额和共享限流器。主线程按序组装；后台 `ImageSanitizer` 先读尺寸再完整解码，转 RGB 后重编码。`DiscordDelivery` 负责投递，游戏内物品和玩家反馈在主线程处理。不能把传输成功等同于一定拿到地图。
@@ -208,7 +208,7 @@ SQL 事务仅覆盖相应数据库操作，不包括玩家背包、世界存档�
 - **Paper 高清底库（Phase 8 增量）**：模组相机上传经 ImageSanitizer 清洗后，由 PhotoAssetStore 在插件数据目录建立稳定照片 ID 目录。原图和 128、512、1024 缩略图通过临时文件原子替换，manifest 保存 SHA-256 修订。目录在首次归档时创建。归档出错时提示高清副本未保存，仍继续正常的基础交付；再次写入时检查原片长度及各档缩略图是否存在且非空。小源图保持原尺寸，普通 F2 截图没有照片 ID，因此不会进入摄影底库。
 
 
-- **共享成像参数**：PhotoProfile.exposureStops、whiteBalanceRed、whiteBalanceBlue 和 developPreview 同时供取景测光与正式冲洗使用。取景器仍是低成本 HUD 辅助层，冷暖提示由共享白平衡增益导出，不会把叠加层写入快门成片。取景 GPU 后处理、完整实时景深和跨端视觉效果仍需 Minecraft 26.3 实机验证。
+- **共享成像参数**：`PhotoProfile.exposureGain`、红蓝增益及 `Optics.blurScale` 供正式冲洗和 GPU 参数上传共用。GPU 在 sRGB 解码后施加线性曝光，重新编码后应用白平衡和镜片、胶片曲线。`developPreview` 只处理测光缩略帧。颗粒、暗角、畸变及色差留给正式成片。预览不是逐像素成片保证，视觉与耗时需实机验证。
 
 - **无框动态墙照（dev.16）**：`PhotoWall` 用现有 `TextDisplay` 分发实例标记和变换。`WallTransfers` 仅响应当前可查看实例；每玩家一个请求、每 4 tick 一次、每 tick 最多一个 24 KiB 图片分片，全服最多 8 个在途请求、每 tick 最多 4 个图片分片。`PhotoAssetStore.wallImage` 在后台验证清单、原片摘要，按墙贴比例和长边限制裁切，不放大；发送前再次核对实体与权限。仅游戏内分发，不接外部图床。
 - **客户端**：`WallDisplayMixin` 在 `TextDisplayRenderer.submitInner` 复用实体姿态。`WallPhotos` 根据视锥、朝向、投影尺寸选择档位，单请求后台解码，渲染帧注册动态纹理，提交四边形成功才取消该实例文字。实例授权最多 30 秒，同世界同作品、同尺寸同档位和修订复用，按 RGBA 基础像素估算限 64 MiB / 128 槽，并非实测显存。断线、切换世界或资源重载失效；无磁盘缓存。

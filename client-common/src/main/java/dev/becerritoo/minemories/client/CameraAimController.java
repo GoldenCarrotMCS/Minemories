@@ -96,7 +96,7 @@ public final class CameraAimController {
             return;
         }
         boolean active = visible(client);
-        metering = active && display != 2;
+        metering = active; // 简洁显示只隐藏辅助，不改变自动曝光。
         if (active && System.nanoTime() >= nextFocusSample) {
             nextFocusSample = System.nanoTime() + 100_000_000L;
             var hit = ProjectileUtil.getHitResultOnViewVector(client.player,

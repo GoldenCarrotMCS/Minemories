@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.17]
+
+Versión de desarrollo, no publicada. El visor Java procesa color y profundidad en la GPU para previsualizar exposición, balance de blancos, filtros, película y desenfoque. La vista profesional resalta los bordes enfocados; la vista simple conserva la medición. El disparo toma el fotograma original antes de que el HUD 3D pueda borrar la profundidad. F2 conserva su ruta. Si falla el visor se mantiene la imagen original. Pendientes las pruebas visuales y de rendimiento en el juego.
+
 ## [2.2.0-review.1.dev.16]
 
 Versión de desarrollo, no publicada. Los nuevos murales sin marco solicitan JPEG del archivo local de Paper. Se comprueban permisos, seguimiento y visibilidad, se recorta en segundo plano y se limita el envío con los mensajes opcionales 17/18 del protocolo 6. El cliente usa texturas dinámicas compartidas con memoria limitada y conserva la vista básica si falla la carga. Para actualizar murales anteriores hay que volver a colocarlos. Pendiente de pruebas visuales y de rendimiento en el juego.
