@@ -1,6 +1,8 @@
 package dev.becerritoo.minemories.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.becerritoo.minemories.common.CaptureSettings;
 import org.junit.jupiter.api.Test;
