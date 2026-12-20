@@ -37,7 +37,10 @@ public final class ViewfinderMeter {
             reading = true;
             Screenshot.takeScreenshot(target, image -> {
                 try (image) {
-                    if (status == CameraAimController.status()) sample = measure(image.getPixels(), status.profile());
+                    if (status == CameraAimController.status()) {
+                        sample = measure(image.getPixels(), status.profile());
+                        failed = false;
+                    }
                 } catch (RuntimeException failure) {
                     failed = true;
                     sample = null;
@@ -55,6 +58,7 @@ public final class ViewfinderMeter {
 
     public static void release() {
         sample = null;
+        failed = false;
         if (target != null && !reading) {
             next = 0;
             target.destroyBuffers();

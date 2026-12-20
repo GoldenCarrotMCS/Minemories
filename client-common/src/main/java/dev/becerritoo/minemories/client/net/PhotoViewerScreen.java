@@ -33,13 +33,13 @@ final class PhotoViewerScreen extends Screen {
             minecraft.getTextureManager().register(TEXTURE, new DynamicTexture(() -> "Minemories photo", image));
             registered = true;
         }
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 4; i++) {
             int step = 1 << i;
             addRenderableWidget(Button.builder(Component.literal(step + "×"), b -> zoom = step)
-                    .bounds(width / 2 - 92 + 43 * i, height - 23, 40, 18).build());
+                    .bounds(width / 2 - 113 + 43 * i, height - 23, 40, 18).build());
         }
         addRenderableWidget(Button.builder(Component.literal("关闭"), b -> onClose())
-                .bounds(width / 2 + 41, height - 23, 51, 18).build());
+                .bounds(width / 2 + 78, height - 23, 51, 18).build());
     }
 
     @Override public void extractBackground(GuiGraphicsExtractor g, int mx, int my, float delta) {

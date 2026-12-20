@@ -2,6 +2,10 @@
 
 Este proyecto sigue [Semantic Versioning](https://semver.org/).
 
+## [2.2.0-review.1.dev.7]
+
+Versión de desarrollo, no publicada. Corrige la propiedad del búfer de profundidad asíncrono cuando falla el envío y copia el vector de cámara antes de la lectura diferida. Las pruebas de profundidad llaman ahora al selector usado por la producción. Phase 7 añade estabilización de AF-C, bloqueo de AF-S, una capa ligera de previsualización de exposición y balance de blancos en el visor, recuperación del medidor después de un fallo y revisión local a 1×/2×/4×/8×. Las ayudas del visor son HUD y no se escriben en la fotografía final.
+
 ## [2.2.0-review.1.dev.6]
 
 Versión de desarrollo, no publicada. Phase 6D corrige la lectura de profundidad GPU para copiar directamente el adjunto de profundidad del `RenderTarget` 26.3, valida formatos y valores anómalos y conserva la profundidad de rayos capturada en el mismo instante como fallback. La ruta de成片 usa hasta 480 píxeles de ancho de profundidad con reconstrucción sensible a discontinuidades y protección de primer plano. `Optics.focus` reutiliza direcciones de muestreo y pesos de apertura precalculados. No afirma mejoras de FPS ni sustituye la validación visual en juego.

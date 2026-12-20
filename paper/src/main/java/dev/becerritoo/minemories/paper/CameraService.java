@@ -1013,11 +1013,16 @@ final class CameraService implements Listener, AutoCloseable {
         if (task != null) task.cancel();
     }
 
-    /** AF-S 在举机时仅测一次，保留锁定值，快门仍需重新验证装备。 */
+    /** AF-S 在举机时锁定一次，AF-C 在快门时重测，MF 保留手动距离。 */
     private PhotoProfile focus(Player player, PhotoProfile profile, Location origin, int locked) {
         var settings = profile.settings();
-        if (settings.focus() != CaptureSettings.Focus.AFS) return profile;
-        if (locked < 0) {
+        if (settings.focus() == CaptureSettings.Focus.MF) return profile;
+        if (settings.focus() == CaptureSettings.Focus.AFS && locked >= 0) {
+            return new PhotoProfile(profile.lens(), profile.ev(), profile.warmth(), profile.grain(), profile.vignette(),
+                    profile.optics(), profile.stock(), new CaptureSettings(settings.meter(), settings.kelvin(),
+                    settings.focus(), locked));
+        }
+        if (settings.focus() == CaptureSettings.Focus.AFC || locked < 0) {
             var world = origin.getWorld();
             var direction = origin.getDirection();
             int range = 0;

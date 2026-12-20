@@ -42,6 +42,8 @@ public final class Viewfinder {
         int x = (w - fw) / 2, y = (h - fh) / 2;
         int display = CameraAimController.display();
         var sample = ViewfinderMeter.sample();
+        var status = CameraAimController.status();
+        var profile = status == null ? null : status.profile();
         if (display == 1 && sample != null) {
             // 斑马提示只在高亮采样格内显示，不用逐像素绘制。
             for (int i = 0; i < sample.highlights().length; i++) {
@@ -53,10 +55,9 @@ public final class Viewfinder {
             }
         }
         mask(fw, fh, 0x39030810);
+        if (profile != null) previewTint(profile, sample, x, y, fw, fh);
         if (display != 2) grid(x, y, fw, fh);
         corners(x, y, fw, fh, Math.min(13, fh / 5), GOLD);
-        var status = CameraAimController.status();
-        var profile = status == null ? null : status.profile();
         double measured = CameraAimController.distance();
         double target = profile == null || profile.settings().focus() == CaptureSettings.Focus.AFC
                 ? measured : profile.settings().meters();
@@ -99,7 +100,8 @@ public final class Viewfinder {
             int life = (int) Math.ceil(status.durability() * 10.0 / status.maximum());
             for (int i = 0; i < 10; i++) rect(w - 63 + i * 5, 25, 4, 5,
                     i >= life ? LINE : life <= 2 ? WARN : MINT);
-            label(profile.settings().focusLabel(), 6, cy - 24, sharp ? MINT : GOLD);
+            String focusState = CameraAimController.focusLocked() ? "合焦锁定" : sharp ? "合焦" : "对焦中";
+            label(profile.settings().focusLabel() + " · " + focusState, 6, cy - 24, sharp ? MINT : GOLD);
             if (profile.settings().focus() != CaptureSettings.Focus.MF) label(distance(target), 6, cy - 9, WHITE);
             label(profile.lens().title, 6, cy + 9, DIM);
             exposure(profile, sample);
@@ -177,6 +179,25 @@ public final class Viewfinder {
             String meter = p.settings().meter().label;
             if (sample != null) meter += " " + (sample.correction() > 0 ? "+" : "") + Math.round(sample.correction() * 10) / 10.0;
             label(meter, 6, cy + 25, MINT);
+        }
+    }
+
+    /** 取景专用的低成本提示层。正式快门会隐藏 HUD，因此不会写入成片。 */
+    private void previewTint(PhotoProfile profile, ViewfinderMeter.Sample sample, int x, int y, int width, int height) {
+        double correction = sample == null ? 0 : sample.correction();
+        double stops = profile.optics().mode() == Optics.Mode.M
+                ? profile.ev() / 2.0 + profile.optics().stops()
+                : profile.ev() / 2.0 + correction;
+        int exposureAlpha = Math.clamp((int) Math.round(Math.abs(stops) * 18), 0, 72);
+        if (exposureAlpha > 0) {
+            int tint = stops > 0 ? (exposureAlpha << 24) | 0xff6a28 : (exposureAlpha << 24) | 0x284bff;
+            g.fill(x, y, x + width, y + height, tint);
+        }
+        double balance = (profile.settings().kelvin() - 5500) / 4000.0 + profile.warmth() * 0.12;
+        int balanceAlpha = Math.clamp((int) Math.round(Math.abs(balance) * 42), 0, 54);
+        if (balanceAlpha > 0) {
+            int tint = balance > 0 ? (balanceAlpha << 24) | 0xff9b38 : (balanceAlpha << 24) | 0x38b8ff;
+            g.fill(x, y, x + width, y + height, tint);
         }
     }
 
