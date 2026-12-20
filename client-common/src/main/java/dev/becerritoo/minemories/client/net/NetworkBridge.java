@@ -3,6 +3,7 @@ package dev.becerritoo.minemories.client.net;
 import dev.becerritoo.minemories.common.Protocol;
 import dev.becerritoo.minemories.client.ClientConfig;
 import dev.becerritoo.minemories.client.CameraAimController;
+import dev.becerritoo.minemories.client.WallPhotos;
 import dev.becerritoo.minemories.client.CaptureManager;
 import dev.becerritoo.minemories.client.ImageEncoder;
 import dev.becerritoo.minemories.client.InstaxSettings;
@@ -212,6 +213,7 @@ public final class NetworkBridge {
     }
 
     public static void disconnected() {
+        WallPhotos.invalidate();
         VIEW.clear();
         CameraAimController.reset();
         clearQueue("与服务器的连接已断开。");
@@ -242,6 +244,8 @@ public final class NetworkBridge {
             } catch (Protocol.ProtocolException ignored) {
                 return;
             }
+        } else if (opcode == Protocol.WALL_PART) {
+            WallPhotos.receive(data);
         } else if (opcode == Protocol.PHOTO_STRIP) {
             byte[] pixels = VIEW.accept(data);
             var client = Minecraft.getInstance();

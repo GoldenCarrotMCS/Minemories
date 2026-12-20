@@ -1,0 +1,45 @@
+package dev.becerritoo.minemories.common;
+
+import java.nio.ByteBuffer;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class WallPhotoTest {
+    @Test void wallLimitsAndDiscovery() {
+        UUID wall = UUID.randomUUID(), photo = UUID.randomUUID();
+        for (int[] row : new int[][]{{1,1,128},{4,4,512},{10,6,1280},{16,9,1920},{9,16,1920},{16,12,1440},{16,16,1080}}) {
+            var tag = new WallPhoto.Tag(wall, photo, row[0], row[1]);
+            assertEquals(tag, WallPhoto.Tag.parse(tag.marker()));
+            assertEquals(row[2], tag.limit());
+            assertEquals(128, tag.tier(90));
+            assertEquals(row[2], tag.tier(3000));
+        }
+        assertNull(WallPhoto.Tag.parse("minemories:wall/1/bad"));
+        var request = new WallPhoto.Request(17, wall, 512, -4L);
+        assertEquals(request, WallPhoto.Request.decode(request.encode()));
+        assertNull(WallPhoto.Request.decode(new WallPhoto.Request(17, wall, 2048, 0).encode()));
+    }
+
+    @Test void rejectsLateMixedTruncatedAndOversizeFragmentsWithoutLosingProgress() {
+        byte[] data = new byte[Protocol.CHUNK_BYTES + 17];
+        data[0] = 1;
+        data[data.length - 1] = 2;
+        var stream = new WallPhoto.Stream(42);
+        var start = WallPhoto.part(42, 5, data, 0);
+        var end = WallPhoto.part(42, 5, data, Protocol.CHUNK_BYTES);
+        assertTrue(start.length <= Protocol.MAX_PACKET_BYTES);
+        assertNull(stream.accept(end));
+        assertNull(stream.accept(WallPhoto.part(41, 5, data, 0)));
+        assertNull(stream.accept(ByteBuffer.wrap(start.clone()).putInt(18, WallPhoto.MAX_BYTES + 1).array()));
+        assertNull(stream.accept(start));
+        assertNull(stream.accept(start));
+        assertNull(stream.accept(WallPhoto.part(42, 6, data, Protocol.CHUNK_BYTES)));
+        assertNull(stream.accept(java.util.Arrays.copyOf(end, end.length - 1)));
+        assertArrayEquals(data, stream.accept(end));
+        assertNull(stream.accept(end));
+        var hit = new WallPhoto.Stream(43);
+        assertEquals(0, hit.accept(WallPhoto.part(43, 5, new byte[0], 0)).length);
+        assertEquals(5, hit.revision());
+    }
+}

@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.16]
+
+Versión de desarrollo, no publicada. Los nuevos murales sin marco solicitan JPEG del archivo local de Paper. Se comprueban permisos, seguimiento y visibilidad, se recorta en segundo plano y se limita el envío con los mensajes opcionales 17/18 del protocolo 6. El cliente usa texturas dinámicas compartidas con memoria limitada y conserva la vista básica si falla la carga. Para actualizar murales anteriores hay que volver a colocarlos. Pendiente de pruebas visuales y de rendimiento en el juego.
+
 ## [2.2.0-review.1.dev.15]
 
 Versión de desarrollo, no publicada. El visor AF-C ya no confirma el enfoque si pierde el sujeto o si el seguimiento se retrasa. AF-S y MF respetan la distancia confirmada por el servidor y el valor cero se procesa como infinito. Un fallo del archivo HD ya no impide iniciar el complemento ni entregar la copia básica. Se avisa al jugador y una nueva escritura repone las miniaturas ausentes.

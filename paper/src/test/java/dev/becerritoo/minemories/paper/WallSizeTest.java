@@ -22,6 +22,9 @@ class WallSizeTest {
         for (var normal : new int[][]{{0,1},{0,-1},{1,0},{-1,0}}) {
             int dx = normal[0], dz = normal[1];
             var area = new PhotoWall.Area(-1, 55, 15, dx, dz, 3, 2);
+            assertTrue(area.inFront(dx, 0, dz));
+            assertFalse(area.inFront(-dx, 0, -dz));
+            assertFalse(area.inFront(dx * 33, 0, dz * 33));
             assertTrue(area.contains(-1, 55, 15));
             assertTrue(area.contains(-1 + dz * 2, 56, 15 - dx * 2));
             assertFalse(area.contains(-1 - dz, 55, 15 + dx));

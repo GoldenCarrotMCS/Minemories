@@ -78,6 +78,8 @@ public final class Protocol {
     public static final int CAMERA_PANEL = 14;
     public static final int DIAL_EDIT = 15;
     public static final int PHOTO_STRIP = 16;
+    public static final int WALL_REQUEST = 17;
+    public static final int WALL_PART = 18;
 
     /** 一片为连续的 16 KiB 行数据。原地图一片，512 母图十六片，不是制图台的方形拼块。 */
     public static byte[] photoStrip(int map, byte[] pixels, int index) {

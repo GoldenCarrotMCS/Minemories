@@ -1,5 +1,6 @@
 package dev.becerritoo.minemories.paper;
 
+import dev.becerritoo.minemories.common.WallPhoto;
 import javax.imageio.ImageIO;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
@@ -63,6 +64,41 @@ final class PhotoAssetStore implements AutoCloseable {
                 + ",\"revision\":\"" + digest.substring(0, 16) + "\"}";
         writeAtomically(manifest, json.getBytes(StandardCharsets.UTF_8));
         return new AssetManifest(photoId, digest, decoded.getWidth(), decoded.getHeight());
+    }
+
+    record WallImage(long revision, byte[] jpeg) {
+        static final WallImage UNAVAILABLE = new WallImage(0, new byte[0]);
+    }
+
+    /** 仅提供墙面实际展示的中心裁切，不把裁切范围外的私人画面发给旁观者。 */
+    WallImage wallImage(WallPhoto.Tag tag, int limit, long knownRevision) throws IOException {
+        if (limit < 128 || limit > tag.limit()) return WallImage.UNAVAILABLE;
+        byte[] bytes;
+        long revision;
+        synchronized (this) {
+            Path directory = root.resolve(tag.photo().toString());
+            Path manifest = directory.resolve("manifest.json"), original = directory.resolve("original.jpg");
+            if (!Files.isRegularFile(manifest) || Files.size(manifest) > 1024 || !Files.isRegularFile(original)
+                    || Files.size(original) > WallPhoto.MAX_BYTES) return WallImage.UNAVAILABLE;
+            bytes = Files.readAllBytes(original);
+            String digest = sha256(bytes);
+            String json = Files.readString(manifest);
+            if (!json.startsWith("{\"photoId\":\"" + tag.photo() + "\",\"sha256\":\"" + digest + "\",")
+                    || !json.endsWith("\"revision\":\"" + digest.substring(0, 16) + "\"}")) return WallImage.UNAVAILABLE;
+            revision = Long.parseUnsignedLong(digest, 0, 16, 16);
+            if (revision == 0) revision = 1;
+        }
+        if (knownRevision == revision) return new WallImage(revision, new byte[0]);
+        var source = WallPhoto.decode(bytes, 1920);
+        int w = source.getWidth(), h = source.getHeight();
+        int cw = Math.min(w, Math.max(1, h * tag.width() / tag.height()));
+        int ch = Math.min(h, Math.max(1, w * tag.height() / tag.width()));
+        if (cw == w && ch == h && Math.max(w, h) <= limit) return new WallImage(revision, bytes);
+        var crop = source.getSubimage((w - cw) / 2, (h - ch) / 2, cw, ch);
+        int[] dimensions = fit(cw, ch, limit);
+        var scaled = resize(crop, dimensions[0], dimensions[1]);
+        byte[] jpeg = ImageSanitizer.encodeForTarget(scaled, 0.93f, WallPhoto.MAX_BYTES);
+        return jpeg == null ? WallImage.UNAVAILABLE : new WallImage(revision, jpeg);
     }
 
     private static boolean complete(Path directory, Path manifest, String digest, int originalBytes) throws IOException {

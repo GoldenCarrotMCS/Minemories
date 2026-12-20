@@ -197,7 +197,9 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
         } catch (Protocol.ProtocolException ignored) {
             return;
         }
-        if (opcode == Protocol.REQUEST_TICKET) {
+        if (opcode == Protocol.WALL_REQUEST) {
+            if (cameras != null && assets != null) cameras.wall.transfers.request(player, payload, assets);
+        } else if (opcode == Protocol.REQUEST_TICKET) {
             Protocol.TicketRequest request;
             try {
                 request = Protocol.decodeRequest(payload);
@@ -299,6 +301,7 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
     public void onQuit(PlayerQuitEvent event) {
         UUID playerId = event.getPlayer().getUniqueId();
         onlinePlayers.remove(playerId);
+        if (cameras != null) cameras.wall.transfers.quit(playerId);
         tickets.invalidate(playerId);
         if (uploadService != null) {
             uploadService.invalidate(playerId);

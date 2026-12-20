@@ -2,6 +2,7 @@ package dev.becerritoo.minemories.client.mixin;
 
 import dev.becerritoo.minemories.client.ViewfinderMeter;
 import dev.becerritoo.minemories.client.CaptureManager;
+import dev.becerritoo.minemories.client.WallPhotos;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import org.spongepowered.asm.mixin.Final;
@@ -18,6 +19,12 @@ abstract class GameRendererMixin {
     @Final
     private Minecraft minecraft;
 
+    @Inject(method = "render", at = @At("HEAD"))
+    private void minemories$wallFrame(CallbackInfo callback) { WallPhotos.frame(minecraft); }
+
+    @Inject(method = "onResourceManagerReload", at = @At("HEAD"))
+    private void minemories$reloadWall(CallbackInfo callback) { WallPhotos.invalidate(); }
+
     @Inject(method = "renderLevel", at = @At("RETURN"))
     private void minemories$sampleScene(CallbackInfo callback) {
         ViewfinderMeter.render(minecraft.gameRenderer.mainRenderTarget());
@@ -25,6 +32,7 @@ abstract class GameRendererMixin {
 
     @Inject(method = "close", at = @At("HEAD"))
     private void minemories$release(CallbackInfo callback) {
+        WallPhotos.clear(minecraft);
         ViewfinderMeter.release();
     }
 

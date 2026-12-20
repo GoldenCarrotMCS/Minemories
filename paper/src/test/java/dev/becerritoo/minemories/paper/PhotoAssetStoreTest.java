@@ -1,5 +1,6 @@
 package dev.becerritoo.minemories.paper;
 
+import dev.becerritoo.minemories.common.WallPhoto;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -30,6 +31,29 @@ class PhotoAssetStoreTest {
         Files.delete(directory.resolve("512.jpg"));
         store.persist(id, image);
         assertTrue(Files.size(directory.resolve("512.jpg")) > 0);
+    }
+
+    @Test void wallOnlySendsTheAuthorizedCropAndRevalidatesIt(@TempDir Path root) throws Exception {
+        var store = new PhotoAssetStore(root);
+        var id = UUID.randomUUID();
+        var tag = new WallPhoto.Tag(UUID.randomUUID(), id, 4, 4);
+        assertEquals(0, store.wallImage(tag, 512, 0).revision());
+        var source = smallPhoto();
+        store.persist(id, source);
+        var first = store.wallImage(tag, 512, 0);
+        assertNotEquals(0, first.revision());
+        var square = WallPhoto.decode(first.jpeg(), 512);
+        assertEquals(32, square.getWidth());
+        assertEquals(32, square.getHeight());
+        assertThrows(java.io.IOException.class, () -> WallPhoto.decode(first.jpeg(), 16));
+        var cached = store.wallImage(tag, 512, first.revision());
+        assertEquals(first.revision(), cached.revision());
+        assertEquals(0, cached.jpeg().length);
+        assertEquals(0, store.wallImage(tag, 1024, 0).revision());
+        byte[] changed = source.bytes().clone();
+        changed[changed.length - 1] = 0;
+        Files.write(root.resolve("photos").resolve(id.toString()).resolve("original.jpg"), changed);
+        assertEquals(0, store.wallImage(tag, 512, first.revision()).revision());
     }
 
     private static ImageSanitizer.SanitizedImage smallPhoto() throws Exception {

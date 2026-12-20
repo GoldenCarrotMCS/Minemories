@@ -109,7 +109,7 @@ final class ImageSanitizer {
         }
     }
 
-    private static byte[] encodeForTarget(BufferedImage image, float maximumQuality, int targetBytes)
+    static byte[] encodeForTarget(BufferedImage image, float maximumQuality, int targetBytes)
             throws IOException {
         byte[] maximum = encodeJpeg(image, maximumQuality);
         if (maximum.length <= targetBytes) {

@@ -1,6 +1,7 @@
 package dev.becerritoo.minemories.paper;
 
 import dev.becerritoo.minemories.common.MapPaletteCodec;
+import dev.becerritoo.minemories.common.WallPhoto;
 import java.util.LinkedHashMap;
 import java.util.UUID;
 import net.kyori.adventure.key.Key;
@@ -37,9 +38,10 @@ import static dev.becerritoo.minemories.paper.CameraPanel.icon;
 final class PhotoWall implements Listener {
     private final CameraService cameras;
     private final CameraStore store;
-    private final NamespacedKey dimensions, original, owner, mount, resourceId, resourceRevision;
+    private final NamespacedKey dimensions, original, owner, mount, resourceId;
     private final LinkedHashMap<UUID, TextDisplay> loaded = new LinkedHashMap<>();
     private final BukkitTask check;
+    final WallTransfers transfers;
 
     PhotoWall(MinemoriesPlugin plugin, CameraService cameras, CameraStore store) {
         this.cameras = cameras;
@@ -49,8 +51,8 @@ final class PhotoWall implements Listener {
         owner = new NamespacedKey(plugin, "wall_owner");
         mount = new NamespacedKey(plugin, "wall_mount");
         resourceId = new NamespacedKey(plugin, "wall_resource_id");
-        resourceRevision = new NamespacedKey(plugin, "wall_resource_revision");
         for (World world : Bukkit.getWorlds()) world.getEntitiesByClass(TextDisplay.class).forEach(this::track);
+        transfers = new WallTransfers(plugin, this);
         check = Bukkit.getScheduler().runTaskTimer(plugin, this::checkSupports, 1L, 1L);
     }
 
@@ -158,7 +160,7 @@ final class PhotoWall implements Listener {
             data.set(owner, PersistentDataType.STRING, player.getUniqueId().toString());
             data.set(mount, PersistentDataType.INTEGER_ARRAY, area.encode());
             data.set(resourceId, PersistentDataType.STRING, print.photoId().toString());
-            data.set(resourceRevision, PersistentDataType.LONG, 1L);
+            data.set(dimensions, PersistentDataType.INTEGER_ARRAY, new int[]{size.width(), size.height()});
             entity.setPersistent(true);
             entity.setInvulnerable(true);
             entity.setBillboard(Display.Billboard.FIXED);
@@ -172,7 +174,8 @@ final class PhotoWall implements Listener {
             transform.getScale().set((float) size.width() / size.pixelsWide(), (float) size.height() / size.pixelsHigh(), 1);
             transform.getTranslation().set(0, -size.height() / 8f, 0);
             entity.setTransformation(transform);
-            entity.text(preview);
+            var tag = new WallPhoto.Tag(entity.getUniqueId(), print.photoId(), size.width(), size.height());
+            entity.text(preview.insertion(tag.marker()));
         });
         if (!display.isValid() || !photo.equals(player.getInventory().getItemInMainHand())) {
             display.remove();
@@ -182,6 +185,24 @@ final class PhotoWall implements Listener {
         player.getInventory().setItemInMainHand(null);
         track(display);
         player.sendMessage("§a已张贴 " + size.label() + " 的照片。空手潜行右键墙面取回。");
+    }
+
+    // 只认可由本插件张贴、仍在玩家追踪范围内的墙贴。旧墙贴没有尺寸授权标识。
+    WallPhoto.Tag visible(Player player, UUID id) {
+        TextDisplay display = loaded.get(id);
+        if (display == null || !display.isValid() || player.getWorld() != display.getWorld()
+                || !player.canSee(display) || !display.getTrackedBy().contains(player)) return null;
+        Location eye = player.getEyeLocation(), pos = display.getLocation();
+        Area area = area(display);
+        if (area == null || !area.inFront(eye.getX() - pos.getX(), eye.getY() - pos.getY(), eye.getZ() - pos.getZ())
+                || !player.hasLineOfSight(display)) return null;
+        var data = display.getPersistentDataContainer();
+        int[] size = data.get(dimensions, PersistentDataType.INTEGER_ARRAY);
+        String photo = data.get(resourceId, PersistentDataType.STRING);
+        if (size == null || size.length != 2 || photo == null || !data.has(original, PersistentDataType.BYTE_ARRAY))
+            return null;
+        try { return new WallPhoto.Tag(id, UUID.fromString(photo), size[0], size[1]); }
+        catch (IllegalArgumentException invalid) { return null; }
     }
 
     private static Component picture(WallSize size, byte[] source) {
@@ -225,6 +246,11 @@ final class PhotoWall implements Listener {
     record Area(int x, int y, int z, int dx, int dz, int w, int h) {
         int[] encode() { return new int[]{x, y, z, dx, dz, w, h}; }
 
+        boolean inFront(double xOffset, double yOffset, double zOffset) {
+            return xOffset * dx + zOffset * dz > 0 && xOffset * xOffset + yOffset * yOffset + zOffset * zOffset
+                    <= WallPhoto.RANGE * WallPhoto.RANGE;
+        }
+
         boolean contains(int bx, int by, int bz) {
             int col = (bx - x) * dz - (bz - z) * dx;
             return (bx - x) * dx + (bz - z) * dz == 0 && col >= 0 && col < w && by >= y && by < y + h;
@@ -264,6 +290,7 @@ final class PhotoWall implements Listener {
 
     /** 轮转检查已加载墙贴，跨区块卸载时等待，不为装饰强载区块。 */
     private void checkSupports() {
+        transfers.tick();
         int count = Math.ceilDiv(loaded.size(), 40);
         for (int i = 0; i < count; i++) {
             var entry = loaded.pollFirstEntry();
@@ -292,6 +319,7 @@ final class PhotoWall implements Listener {
     void close() {
         HandlerList.unregisterAll(this);
         check.cancel();
+        transfers.close();
         loaded.clear();
     }
 }

@@ -2,7 +2,7 @@
 
 [开发交接报告](开发交接报告.md) · [文档索引](README.md) · [协议 6](PROTOCOL.md) · [配置与操作](GUIDE.md) · [审查记录](AUDIT.md)
 
-本文对应 `2.2.0-review.1.dev.15`。**Paper 是实体物品和地图的权威端，三个客户端模组互为替代品。Paper 端依赖 CraftEngine 26.11：`craftengine/` 定义外观模板，`craftEnginePack` 将其与 `resource-pack/assets` 合并成 CE 内容包，由 CE 托管分发。** 无模组也能由 Paper 代拍；没有 Paper 时，模组仍可本地截图或向个人目的地发送。服务器不会运行三个加载器，模组也不需要直接访问 SQLite。
+本文对应 `2.2.0-review.1.dev.16`。**Paper 是实体物品和地图的权威端，三个客户端模组互为替代品。Paper 端依赖 CraftEngine 26.11：`craftengine/` 定义外观模板，`craftEnginePack` 将其与 `resource-pack/assets` 合并成 CE 内容包，由 CE 托管分发。** 无模组也能由 Paper 代拍；没有 Paper 时，模组仍可本地截图或向个人目的地发送。服务器不会运行三个加载器，模组也不需要直接访问 SQLite。
 
 ## 仓库与构建边界
 
@@ -210,3 +210,5 @@ SQL 事务仅覆盖相应数据库操作，不包括玩家背包、世界存档�
 
 - **共享成像参数**：PhotoProfile.exposureStops、whiteBalanceRed、whiteBalanceBlue 和 developPreview 同时供取景测光与正式冲洗使用。取景器仍是低成本 HUD 辅助层，冷暖提示由共享白平衡增益导出，不会把叠加层写入快门成片。取景 GPU 后处理、完整实时景深和跨端视觉效果仍需 Minecraft 26.3 实机验证。
 
+- **无框动态墙照（dev.16）**：`PhotoWall` 用现有 `TextDisplay` 分发实例标记和变换。`WallTransfers` 仅响应当前可查看实例；每玩家一个请求、每 4 tick 一次、每 tick 最多一个 24 KiB 图片分片，全服最多 8 个在途请求、每 tick 最多 4 个图片分片。`PhotoAssetStore.wallImage` 在后台验证清单、原片摘要，按墙贴比例和长边限制裁切，不放大；发送前再次核对实体与权限。仅游戏内分发，不接外部图床。
+- **客户端**：`WallDisplayMixin` 在 `TextDisplayRenderer.submitInner` 复用实体姿态。`WallPhotos` 根据视锥、朝向、投影尺寸选择档位，单请求后台解码，渲染帧注册动态纹理，提交四边形成功才取消该实例文字。实例授权最多 30 秒，同世界同作品、同尺寸同档位和修订复用，按 RGBA 基础像素估算限 64 MiB / 128 槽，并非实测显存。断线、切换世界或资源重载失效；无磁盘缓存。
