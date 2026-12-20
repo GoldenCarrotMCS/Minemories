@@ -6,6 +6,7 @@ import javax.imageio.ImageIO;
 import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
@@ -36,5 +37,7 @@ class PhotoAssetStoreTest {
             assertEquals(64, thumbnail.getWidth());
             assertEquals(32, thumbnail.getHeight());
         }
+        String manifest = Files.readString(directory.resolve("manifest.json"), StandardCharsets.UTF_8);
+        assertTrue(manifest.contains(""sha256":""));
     }
 }
