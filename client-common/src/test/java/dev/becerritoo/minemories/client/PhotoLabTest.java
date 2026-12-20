@@ -67,4 +67,23 @@ class PhotoLabTest {
         assertArrayEquals(bytes.toByteArray(), original.pngBytes());
         assertSame(original, PhotoLab.develop(original, PhotoProfile.CLEAR));
     }
+
+    @Test void viewfinderTintUsesSharedWhiteBalanceGains() {
+        var warm = new PhotoProfile(PhotoProfile.Lens.CLEAR, 0, 1, 0, false,
+                Optics.STANDARD, FilmStock.INSTANT,
+                new dev.becerritoo.minemories.common.CaptureSettings(
+                        dev.becerritoo.minemories.common.CaptureSettings.Meter.OFF, 6500,
+                        dev.becerritoo.minemories.common.CaptureSettings.Focus.AFC, 0));
+        var cool = new PhotoProfile(PhotoProfile.Lens.CLEAR, 0, -1, 0, false,
+                Optics.STANDARD, FilmStock.INSTANT,
+                new dev.becerritoo.minemories.common.CaptureSettings(
+                        dev.becerritoo.minemories.common.CaptureSettings.Meter.OFF, 4500,
+                        dev.becerritoo.minemories.common.CaptureSettings.Focus.AFC, 0));
+        var warmTint = Viewfinder.previewTint(warm, 0);
+        var coolTint = Viewfinder.previewTint(cool, 0);
+        assertEquals(0xff9b38, warmTint.balanceColor());
+        assertEquals(0x38b8ff, coolTint.balanceColor());
+        assertTrue(warmTint.balanceAlpha() > 0);
+        assertTrue(coolTint.balanceAlpha() > 0);
+    }
 }
