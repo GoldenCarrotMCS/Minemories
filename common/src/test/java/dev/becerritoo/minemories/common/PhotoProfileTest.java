@@ -65,6 +65,20 @@ class PhotoProfileTest {
         assertTrue(((pixel >> 16) & 255) < 255);
     }
 
+    @Test void previewLeavesFinishingEffectsToTheCapturePath() {
+        var profile = new PhotoProfile(PhotoProfile.Lens.CLEAR, 0, 0, 2, true,
+                new Optics(200, Optics.Mode.M, 2, 2, 0));
+        var preview = new BufferedImage(9, 9, BufferedImage.TYPE_INT_RGB);
+        var capture = new BufferedImage(9, 9, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < 9; y++) for (int x = 0; x < 9; x++) {
+            preview.setRGB(x, y, 0x808080);
+            capture.setRGB(x, y, 0x808080);
+        }
+        profile.developPreview(preview, 0);
+        profile.developCapture(capture);
+        assertNotEquals(preview.getRGB(0, 0), capture.getRGB(0, 0));
+    }
+
     private int develop(PhotoProfile profile, int rgb) {
         var image = new BufferedImage(9, 9, BufferedImage.TYPE_INT_RGB);
         image.setRGB(1, 1, rgb);

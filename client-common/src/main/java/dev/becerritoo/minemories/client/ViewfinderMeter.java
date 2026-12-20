@@ -11,13 +11,44 @@ import net.minecraft.client.Screenshot;
 /** 在世界渲染之后、GUI 合成之前缩小画面。最多 5 Hz，只允许一次在途读回。 */
 public final class ViewfinderMeter {
     record Sample(int[] bins, int peak, int clipped, double correction, boolean[] highlights) { }
+    /** 只描述一次缩略图读回的生命周期，不触碰 Minecraft 或图像对象。 */
+    record MeterLifecycle(long generation, long requestId, boolean reading, long nextAttemptNanos,
+                          long retryAfterNanos) {
+        static MeterLifecycle idle() {
+            return new MeterLifecycle(0, 0, false, 0, 0);
+        }
+
+        boolean canStart(long now) {
+            return !reading && now >= nextAttemptNanos && now >= retryAfterNanos;
+        }
+
+        MeterLifecycle start(long now, long intervalNanos) {
+            if (!canStart(now)) return this;
+            return new MeterLifecycle(generation, requestId + 1, true, now + intervalNanos, retryAfterNanos);
+        }
+
+        MeterLifecycle finish(long completedRequestId) {
+            if (!reading || requestId != completedRequestId) return this;
+            return new MeterLifecycle(generation, requestId, false, nextAttemptNanos, retryAfterNanos);
+        }
+
+        MeterLifecycle fail(long failedRequestId, long now, long retryNanos) {
+            if (!reading || requestId != failedRequestId) return this;
+            return new MeterLifecycle(generation, requestId, false, nextAttemptNanos, now + retryNanos);
+        }
+
+        /** 退出会话使当前回调失效，但保留在途读回直到其 finally 完成。 */
+        MeterLifecycle exit() {
+            return new MeterLifecycle(generation + 1, requestId, reading, 0, 0);
+        }
+    }
+
     private static final int W = 160, H = 96;
+    private static final long SAMPLE_INTERVAL_NANOS = 200_000_000L;
+    private static final long FAILURE_RETRY_NANOS = 1_000_000_000L;
     private static TextureTarget target;
     private static volatile Sample sample;
-    private static volatile boolean reading;
-    private static long next;
-    private static volatile long retryAfter;
-    private static volatile long generation;
+    private static volatile MeterLifecycle lifecycle = MeterLifecycle.idle();
 
     private ViewfinderMeter() { }
     static Sample sample() { return sample; }
@@ -28,45 +59,72 @@ public final class ViewfinderMeter {
             return;
         }
         long now = System.nanoTime();
-        if (reading || now < next || now < retryAfter) return;
-        next = now + 200_000_000L;
         var status = CameraAimController.status();
         if (status == null) return;
+        long requestGeneration, requestId;
+        synchronized (ViewfinderMeter.class) {
+            var current = lifecycle;
+            if (!current.canStart(now)) return;
+            lifecycle = current.start(now, SAMPLE_INTERVAL_NANOS);
+            requestGeneration = lifecycle.generation();
+            requestId = lifecycle.requestId();
+        }
         try {
             if (target == null) target = new TextureTarget("Minemories EVF", W, H, GpuFormat.RGBA8_UNORM,
                     source.hasDepth() ? source.getDepthTexture().getFormat() : null);
             source.blitAndBlendToTexture(target.getColorTextureView(), target.getDepthTextureView());
-            reading = true;
-            long requestGeneration = generation;
             Screenshot.takeScreenshot(target, image -> {
                 try (image) {
-                    if (acceptsSample(requestGeneration, generation, CameraAimController.metering(),
+                    if (acceptsSample(requestGeneration, lifecycle.generation(), CameraAimController.metering(),
                             status, CameraAimController.status())) {
-                        sample = measure(image.getPixels(), status.profile());
+                        Sample measured = measure(image.getPixels(), status.profile());
+                        synchronized (ViewfinderMeter.class) {
+                            if (acceptsSample(requestGeneration, lifecycle.generation(), CameraAimController.metering(),
+                                    status, CameraAimController.status())) {
+                                sample = measured;
+                            }
+                        }
                     }
                 } catch (RuntimeException failure) {
-                    sample = null;
-                    retryAfter = System.nanoTime() + 1_000_000_000L;
+                    if (lifecycle.generation() == requestGeneration) {
+                        sample = null;
+                        fail(requestId, System.nanoTime());
+                    }
                     System.getLogger("Minemories").log(System.Logger.Level.WARNING, "无法读取取景亮度", failure);
                 } finally {
-                    reading = false;
+                    finish(requestId);
                 }
             });
         } catch (RuntimeException failure) {
-            reading = false;
-            retryAfter = now + 1_000_000_000L;
+            fail(requestId, now);
             System.getLogger("Minemories").log(System.Logger.Level.WARNING, "取景亮度采样不可用", failure);
         }
     }
 
     public static void release() {
         sample = null;
-        retryAfter = 0;
-        generation++;
-        if (target != null && !reading) {
-            next = 0;
-            target.destroyBuffers();
-            target = null;
+        synchronized (ViewfinderMeter.class) {
+            lifecycle = lifecycle.exit();
+            if (target != null && !lifecycle.reading()) {
+                target.destroyBuffers();
+                target = null;
+            }
+        }
+    }
+
+    private static void finish(long requestId) {
+        synchronized (ViewfinderMeter.class) {
+            lifecycle = lifecycle.finish(requestId);
+            if (target != null && !lifecycle.reading() && !CameraAimController.metering()) {
+                target.destroyBuffers();
+                target = null;
+            }
+        }
+    }
+
+    private static void fail(long requestId, long now) {
+        synchronized (ViewfinderMeter.class) {
+            lifecycle = lifecycle.fail(requestId, now, FAILURE_RETRY_NANOS);
         }
     }
 

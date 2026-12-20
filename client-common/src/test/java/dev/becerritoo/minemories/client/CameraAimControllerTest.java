@@ -29,4 +29,23 @@ class CameraAimControllerTest {
         assertEquals(5.0, CameraAimController.stabilizeDistance(5, Double.NaN,
                 CaptureSettings.Focus.MF, false), 1e-9);
     }
+
+    @Test
+    void afsFocusSnapshotLocksTheFirstValidDistance() {
+        var first = CameraAimController.FocusSnapshot.initial().update(8, CaptureSettings.Focus.AFS);
+        assertFalse(first.locked());
+        var locked = first.update(40, CaptureSettings.Focus.AFS);
+        assertTrue(locked.locked());
+        assertEquals(8, locked.distance(), 1e-9);
+    }
+
+    @Test
+    void afcFocusSnapshotFallsBackAfterRepeatedMisses() {
+        var state = CameraAimController.FocusSnapshot.initial().update(8, CaptureSettings.Focus.AFC);
+        for (int i = 0; i < 5; i++) {
+            state = state.update(Double.POSITIVE_INFINITY, CaptureSettings.Focus.AFC);
+        }
+        assertTrue(Double.isInfinite(state.distance()));
+        assertEquals(5, state.misses());
+    }
 }

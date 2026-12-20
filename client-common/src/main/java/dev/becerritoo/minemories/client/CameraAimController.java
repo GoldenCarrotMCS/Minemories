@@ -20,11 +20,8 @@ public final class CameraAimController {
     private static volatile Protocol.CameraStatus status;
     private static volatile boolean metering;
     private static int display, grid, aspect;
-    private static double distance;
     private static long nextFocusSample;
-    private static boolean hasFocusSample;
-    private static boolean focusLocked;
-    private static int focusMisses;
+    private static FocusSnapshot focus = FocusSnapshot.initial();
     private static volatile Protocol.DialState dialState;
     private static final Protocol.Dial[] DIALS = Protocol.Dial.values();
     // KeyEvent.key() 提供窗口键码，三个加载器的共享源码不直接依赖 GLFW。
@@ -41,15 +38,12 @@ public final class CameraAimController {
     public static void setStatus(Protocol.CameraStatus value) {
         status = value;
         focalLength = value.profile().optics().mm();
-        hasFocusSample = false;
-        focusLocked = false;
-        focusMisses = 0;
-        distance = 0;
+        focus = FocusSnapshot.initial();
     }
     static Protocol.CameraStatus status() { return status; }
     static boolean metering() { return metering; }
-    static double distance() { return distance; }
-    static boolean focusLocked() { return focusLocked; }
+    static double distance() { return focus.distance(); }
+    static boolean focusLocked() { return focus.locked(); }
     static int display() { return display; }
     static int grid() { return grid; }
     static int aspect() { return aspect; }
@@ -110,16 +104,8 @@ public final class CameraAimController {
             boolean miss = hit == null || hit.getType() == HitResult.Type.MISS;
             double candidate = miss ? Double.POSITIVE_INFINITY
                     : hit.getLocation().distanceTo(client.player.getEyePosition());
-            CaptureSettings.Focus focus = status == null ? CaptureSettings.Focus.AFC : status.profile().settings().focus();
-            if (miss) focusMisses++; else focusMisses = 0;
-            if (focus == CaptureSettings.Focus.AFS && hasFocusSample
-                    && Double.isFinite(distance) && distance > 0) {
-                focusLocked = true;
-            } else {
-                distance = stabilizeDistance(distance, candidate, focus, focusLocked);
-                if (focus == CaptureSettings.Focus.AFC && focusMisses >= 5) distance = Double.POSITIVE_INFINITY;
-                hasFocusSample = true;
-            }
+            CaptureSettings.Focus focusMode = status == null ? CaptureSettings.Focus.AFC : status.profile().settings().focus();
+            focus = focus.update(candidate, focusMode);
         }
         if (client.gui.screen() != null) {
             return;
@@ -150,11 +136,8 @@ public final class CameraAimController {
         editing = false;
         dialState = null;
         status = null;
-        distance = 0;
         nextFocusSample = 0;
-        hasFocusSample = false;
-        focusLocked = false;
-        focusMisses = 0;
+        focus = FocusSnapshot.initial();
         focalLength = 35;
         shutterSent = false;
     }
@@ -169,5 +152,23 @@ public final class CameraAimController {
         double ratio = Math.max(candidate, previous) / Math.min(candidate, previous);
         if (ratio > 3.0) return candidate;
         return previous * 0.72 + candidate * 0.28;
+    }
+
+    /** 取景对焦的纯状态转移，实际 tick 直接使用它，便于覆盖锁定和丢失回退。 */
+    record FocusSnapshot(double distance, boolean sampled, boolean locked, int misses) {
+        static FocusSnapshot initial() { return new FocusSnapshot(0, false, false, 0); }
+
+        FocusSnapshot update(double candidate, CaptureSettings.Focus mode) {
+            boolean miss = !Double.isFinite(candidate) || candidate <= 0;
+            int nextMisses = miss ? misses + 1 : 0;
+            if (mode == CaptureSettings.Focus.AFS && sampled && Double.isFinite(distance) && distance > 0) {
+                return new FocusSnapshot(distance, true, true, nextMisses);
+            }
+            double nextDistance = stabilizeDistance(distance, candidate, mode, locked);
+            if (mode == CaptureSettings.Focus.AFC && nextMisses >= 5) {
+                nextDistance = Double.POSITIVE_INFINITY;
+            }
+            return new FocusSnapshot(nextDistance, true, false, nextMisses);
+        }
     }
 }

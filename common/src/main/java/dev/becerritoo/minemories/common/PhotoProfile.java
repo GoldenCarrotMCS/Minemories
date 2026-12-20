@@ -106,8 +106,8 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
 
     /**
      * 取景器使用的低成本共享成像路径。它复用正式冲洗的曝光、白平衡、镜片和胶片曲线，
-     * 省略颗粒与暗角，避免在 160×96 的低频取样上制造额外噪声。该方法不读取世界，
-     * 也不会修改正式快门的原始捕获源。
+     * 省略颗粒、暗角以及 {@link Optics#applyLensEffects(BufferedImage)} 的畸变/色差取样，
+     * 避免在 160×96 的低频取样上制造额外开销。该方法不读取世界，也不会修改正式快门的原始捕获源。
      */
     public void developPreview(BufferedImage image, double meteringCorrection) {
         if (equals(CLEAR)) return;
@@ -171,7 +171,10 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
         }
     }
 
-    /** 最终成片入口。取景测光和暗房预览只调用 develop，避免预览重复应用镜头取样。 */
+    /**
+     * 最终成片入口。正式快门先应用镜头畸变和离轴色差，再执行包含颗粒与暗角的冲洗；
+     * 取景测光和 HUD 预览只调用 developPreview，不会重复处理原始捕获源。
+     */
     public void developCapture(BufferedImage image) {
         if (equals(CLEAR)) return;
         optics.applyLensEffects(image);

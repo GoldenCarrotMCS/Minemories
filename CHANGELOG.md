@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.14]
+
+Versión de desarrollo, no publicada. Extrae el ciclo de vida de lectura del medidor del visor a un estado puro y comprobable, mantiene una sola lectura en vuelo, invalida respuestas al salir del visor y conserva el reintento con espera tras un fallo. El enfoque AF-S/AF-C usa ahora un estado de foco comprobable en producción para bloquear la primera distancia válida y volver a infinito tras pérdidas continuas. La documentación delimita que la previsualización omite grano, viñeta y Optics.applyLensEffects, y sigue sin ser un postprocesado GPU completo.
+
 ## [2.2.0-review.1.dev.13]
 
 Versión de desarrollo, no publicada. El visor reutiliza PhotoProfile para la exposición, el balance de blancos, la curva de lente y la película en su muestra de 160×96, omite grano y viñeta en esa ruta ligera y deriva el tinte HUD de las mismas ganancias de balance de blancos. Las respuestas obsoletas del medidor se descartan y los fallos vuelven a intentarse tras una breve espera. Amplía las pruebas de previsualización y del almacén de activos Paper, incluidos los tres tamaños de miniatura y la revisión SHA-256. Esta ruta sigue siendo una previsualización de baja frecuencia, no un postprocesado GPU completo, y requiere validación visual en Minecraft 26.3.
