@@ -84,8 +84,13 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
         if (aperture >= 5 || (mm == 35 && mode == Mode.AUTO && settings.focus() == CaptureSettings.Focus.AFC)) return;
         int w = image.getWidth(), h = image.getHeight();
         if (w < 3 || h < 3 || depth == null || depth.length < w * h) return;
-        double target = settings.focus() == CaptureSettings.Focus.MF ? settings.meters() : centerDepth(depth, w, h);
-        if (settings.focus() == CaptureSettings.Focus.MF && !Double.isFinite(target)) target = 64;
+        // AF-S is serialized with the shutter-time lock distance. Preserve that
+        // snapshot even if the center of the captured frame has changed.
+        double target = settings.focus() == CaptureSettings.Focus.MF
+                || settings.focus() == CaptureSettings.Focus.AFS
+                ? settings.meters() : centerDepth(depth, w, h);
+        if ((settings.focus() == CaptureSettings.Focus.MF || settings.focus() == CaptureSettings.Focus.AFS)
+                && !Double.isFinite(target)) target = 64;
         if (!Double.isFinite(target) || target <= 0) target = nearestDepth(depth);
         if (!Double.isFinite(target) || target <= 0) return;
         double focus = Math.max(mm / 1000.0 * 1.25, target);

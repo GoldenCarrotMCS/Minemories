@@ -62,7 +62,8 @@ public final class Viewfinder {
         double target = profile == null || profile.settings().focus() == CaptureSettings.Focus.AFC
                 ? measured : profile.settings().meters();
         double near = mm == 100 ? 0.2 : 0.5;
-        boolean sharp = measured > 0 && Math.abs(1 / Math.max(near, target) - 1 / Math.max(near, measured)) < 0.08;
+        boolean sharp = measured > 0 && (profile == null || profile.settings().focus() == CaptureSettings.Focus.AFC
+                || Math.abs(1 / Math.max(near, target) - 1 / Math.max(near, measured)) < 0.08);
         int size = Math.clamp(fh / 16, 4, 11);
         corners(cx - size, cy - size, size * 2 + 1, size * 2 + 1, size / 2,
                 measured == 0 ? WHITE : sharp ? MINT : GOLD);

@@ -24,6 +24,7 @@ public final class CameraAimController {
     private static long nextFocusSample;
     private static boolean hasFocusSample;
     private static boolean focusLocked;
+    private static int focusMisses;
     private static volatile Protocol.DialState dialState;
     private static final Protocol.Dial[] DIALS = Protocol.Dial.values();
     // KeyEvent.key() 提供窗口键码，三个加载器的共享源码不直接依赖 GLFW。
@@ -42,6 +43,7 @@ public final class CameraAimController {
         focalLength = value.profile().optics().mm();
         hasFocusSample = false;
         focusLocked = false;
+        focusMisses = 0;
         distance = 0;
     }
     static Protocol.CameraStatus status() { return status; }
@@ -105,14 +107,17 @@ public final class CameraAimController {
             nextFocusSample = System.nanoTime() + 100_000_000L;
             var hit = ProjectileUtil.getHitResultOnViewVector(client.player,
                     e -> e.canBeHitByProjectile() && !e.isInvisibleTo(client.player), 64);
-            double candidate = hit == null || hit.getType() == HitResult.Type.MISS ? Double.POSITIVE_INFINITY
+            boolean miss = hit == null || hit.getType() == HitResult.Type.MISS;
+            double candidate = miss ? Double.POSITIVE_INFINITY
                     : hit.getLocation().distanceTo(client.player.getEyePosition());
             CaptureSettings.Focus focus = status == null ? CaptureSettings.Focus.AFC : status.profile().settings().focus();
+            if (miss) focusMisses++; else focusMisses = 0;
             if (focus == CaptureSettings.Focus.AFS && hasFocusSample
                     && Double.isFinite(distance) && distance > 0) {
                 focusLocked = true;
             } else {
                 distance = stabilizeDistance(distance, candidate, focus, focusLocked);
+                if (focus == CaptureSettings.Focus.AFC && focusMisses >= 5) distance = Double.POSITIVE_INFINITY;
                 hasFocusSample = true;
             }
         }
@@ -149,6 +154,7 @@ public final class CameraAimController {
         nextFocusSample = 0;
         hasFocusSample = false;
         focusLocked = false;
+        focusMisses = 0;
         focalLength = 35;
         shutterSent = false;
     }

@@ -23,4 +23,10 @@ class CameraAimControllerTest {
         assertEquals(8.0, CameraAimController.stabilizeDistance(8, Double.POSITIVE_INFINITY,
                 CaptureSettings.Focus.AFC, false), 1e-9);
     }
+
+    @Test
+    void invalidCandidateDoesNotReplaceAValidManualDistance() {
+        assertEquals(5.0, CameraAimController.stabilizeDistance(5, Double.NaN,
+                CaptureSettings.Focus.MF, false), 1e-9);
+    }
 }
