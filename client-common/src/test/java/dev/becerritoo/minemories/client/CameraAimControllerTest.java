@@ -8,46 +8,29 @@ import dev.becerritoo.minemories.common.CaptureSettings;
 import org.junit.jupiter.api.Test;
 
 class CameraAimControllerTest {
-    @Test
-    void continuousFocusUsesAStableLowPassForNearbySamples() {
-        assertEquals(12.8, CameraAimController.stabilizeDistance(10, 20,
-                CaptureSettings.Focus.AFC, false), 1e-9);
+    @Test void afcDoesNotReportFocusWhileTrackingOrMissing() {
+        var state = CameraAimController.FocusSnapshot.initial().update(10).update(20);
+        assertEquals(12.8, state.tracked(), 1e-9);
+        assertFalse(state.sharp(CaptureSettings.STANDARD, 0.5));
+        for (int i = 0; i < 10; i++) state = state.update(20);
+        assertTrue(state.sharp(CaptureSettings.STANDARD, 0.5));
+        var lost = state.update(Double.POSITIVE_INFINITY);
+        assertEquals(state.tracked(), lost.tracked());
+        assertFalse(lost.sharp(CaptureSettings.STANDARD, 0.5));
+        for (int i = 1; i < 5; i++) lost = lost.update(Double.POSITIVE_INFINITY);
+        assertTrue(Double.isInfinite(lost.tracked()));
+        assertFalse(lost.sharp(CaptureSettings.STANDARD, 0.5));
+        assertTrue(lost.update(3).sharp(CaptureSettings.STANDARD, 0.5));
     }
 
-    @Test
-    void focusLockKeepsTheFirstValidAfSDistance() {
-        assertEquals(8.0, CameraAimController.stabilizeDistance(8, 40,
-                CaptureSettings.Focus.AFS, true), 1e-9);
-    }
-
-    @Test
-    void transientMissKeepsTheLastContinuousFocusDistance() {
-        assertEquals(8.0, CameraAimController.stabilizeDistance(8, Double.POSITIVE_INFINITY,
-                CaptureSettings.Focus.AFC, false), 1e-9);
-    }
-
-    @Test
-    void invalidCandidateDoesNotReplaceAValidManualDistance() {
-        assertEquals(5.0, CameraAimController.stabilizeDistance(5, Double.NaN,
-                CaptureSettings.Focus.MF, false), 1e-9);
-    }
-
-    @Test
-    void afsFocusSnapshotLocksTheFirstValidDistance() {
-        var first = CameraAimController.FocusSnapshot.initial().update(8, CaptureSettings.Focus.AFS);
-        assertFalse(first.locked());
-        var locked = first.update(40, CaptureSettings.Focus.AFS);
-        assertTrue(locked.locked());
-        assertEquals(8, locked.distance(), 1e-9);
-    }
-
-    @Test
-    void afcFocusSnapshotFallsBackAfterRepeatedMisses() {
-        var state = CameraAimController.FocusSnapshot.initial().update(8, CaptureSettings.Focus.AFC);
-        for (int i = 0; i < 5; i++) {
-            state = state.update(Double.POSITIVE_INFINITY, CaptureSettings.Focus.AFC);
+    @Test void recompositionDoesNotReplaceServerLockOrManualFocus() {
+        var state = CameraAimController.FocusSnapshot.initial().update(5).update(30);
+        for (var mode : new CaptureSettings.Focus[]{CaptureSettings.Focus.AFS, CaptureSettings.Focus.MF}) {
+            var settings = new CaptureSettings(CaptureSettings.Meter.OFF, 5500, mode, 50);
+            assertEquals(5, state.target(settings));
+            assertFalse(state.sharp(settings, 0.5));
+            assertTrue(state.update(5).sharp(settings, 0.5));
+            assertEquals(5, state.update(Double.NaN).target(settings));
         }
-        assertTrue(Double.isInfinite(state.distance()));
-        assertEquals(5, state.misses());
     }
 }

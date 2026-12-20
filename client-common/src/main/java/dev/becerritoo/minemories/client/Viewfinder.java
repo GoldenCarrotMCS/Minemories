@@ -58,15 +58,13 @@ public final class Viewfinder {
         if (profile != null) drawPreviewTint(profile, sample, x, y, fw, fh);
         if (display != 2) grid(x, y, fw, fh);
         corners(x, y, fw, fh, Math.min(13, fh / 5), GOLD);
-        double measured = CameraAimController.distance();
-        double target = profile == null || profile.settings().focus() == CaptureSettings.Focus.AFC
-                ? measured : profile.settings().meters();
-        double near = mm == 100 ? 0.2 : 0.5;
-        boolean sharp = measured > 0 && (profile == null || profile.settings().focus() == CaptureSettings.Focus.AFC
-                || Math.abs(1 / Math.max(near, target) - 1 / Math.max(near, measured)) < 0.08);
+        var focus = CameraAimController.focusSnapshot();
+        var settings = profile == null ? CaptureSettings.STANDARD : profile.settings();
+        double target = focus.target(settings);
+        boolean sharp = focus.sharp(settings, mm == 100 ? 0.2 : 0.5);
         int size = Math.clamp(fh / 16, 4, 11);
         corners(cx - size, cy - size, size * 2 + 1, size * 2 + 1, size / 2,
-                measured == 0 ? WHITE : sharp ? MINT : GOLD);
+                focus.measured() == 0 ? WHITE : sharp ? MINT : GOLD);
         rect(cx, cy, 1, 1, WHITE);
         var state = CameraAimController.dialState();
         boolean editing = CameraAimController.editing() && profile != null && state != null;
@@ -101,12 +99,13 @@ public final class Viewfinder {
             int life = (int) Math.ceil(status.durability() * 10.0 / status.maximum());
             for (int i = 0; i < 10; i++) rect(w - 63 + i * 5, 25, 4, 5,
                     i >= life ? LINE : life <= 2 ? WARN : MINT);
-            String focusState = CameraAimController.focusLocked() ? "合焦锁定" : sharp ? "合焦" : "对焦中";
+            String focusState = settings.focus() == CaptureSettings.Focus.AFS
+                    ? (sharp ? "合焦锁定" : "焦点锁定") : sharp ? "合焦" : "对焦中";
             label(profile.settings().focusLabel() + " · " + focusState, 6, cy - 24, sharp ? MINT : GOLD);
             if (profile.settings().focus() != CaptureSettings.Focus.MF) label(distance(target), 6, cy - 9, WHITE);
             label(profile.lens().title, 6, cy + 9, DIM);
             exposure(profile, sample);
-        } else label(distance(measured), 6, cy - 7, WHITE);
+        } else label(distance(target), 6, cy - 7, WHITE);
         if (!editing) pitch(Math.round(-camera.xRot()));
         if (state != null && !editing) {
             String delay = state.delay() == 0 ? "" : "  " + state.delay() + "s";

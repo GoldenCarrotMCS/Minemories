@@ -50,6 +50,22 @@ class OpticsTest {
         assertTrue(far > 0 && far < 0xffffff);
     }
 
+    @Test void singleAutofocusKeepsFiveMeterSubjectAfterRecomposition() {
+        var frame = new BufferedImage(31, 15, BufferedImage.TYPE_INT_RGB);
+        double[] depth = new double[31 * 15];
+        Arrays.fill(depth, 30);
+        for (int y = 0; y < 15; y++) Arrays.fill(depth, y * 31, y * 31 + 8, 5);
+        frame.setRGB(4, 7, 0xffffff);
+        frame.setRGB(15, 7, 0xffffff);
+        var lock = new CaptureSettings(CaptureSettings.Meter.OFF, 5500, CaptureSettings.Focus.AFS, 50);
+        var lens = new Optics(85, Optics.Mode.A, 0, 4, 0);
+        lens.focus(frame, depth, lock);
+        assertEquals(0xffffff, frame.getRGB(4, 7) & 0xffffff);
+        assertTrue((frame.getRGB(15, 7) & 0xffffff) < 0xffffff);
+        assertEquals(0, lens.blurRadius(64, 64, 1920));
+        assertTrue(lens.blurRadius(64, Double.POSITIVE_INFINITY, 1920) > 0);
+    }
+
     @Test void viewDistanceIsSharedByRayAndPaperDepthPaths() {
         assertEquals(12, Optics.viewDistance(12, 1));
         assertEquals(9, Optics.viewDistance(12, 0.75));

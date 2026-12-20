@@ -15,15 +15,26 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.UUID;
+import java.util.logging.Logger;
 
 /** 由服务端管理的摄影底库。资源以稳定照片 ID 命名，写入采用临时文件和幂等清单。 */
 final class PhotoAssetStore implements AutoCloseable {
+    private static final int[] SIZES = {128, 512, 1024};
     private final Path root;
 
     PhotoAssetStore(Path dataFolder) {
         root = dataFolder.resolve("photos");
-        try { Files.createDirectories(root); }
-        catch (IOException error) { throw new IllegalStateException("无法创建摄影底库", error); }
+    }
+
+    /** 相机已结算。只有高清副本可降级，格式校验与相纸交付仍由上传流程处理。 */
+    boolean tryPersist(UUID photoId, ImageSanitizer.SanitizedImage image, Logger logger) {
+        try {
+            persist(photoId, image);
+            return true;
+        } catch (IOException | RuntimeException error) {
+            logger.warning("高清照片归档失败，继续基础交付：" + photoId + " (" + error.getMessage() + ")");
+            return false;
+        }
     }
 
     synchronized AssetManifest persist(UUID photoId, ImageSanitizer.SanitizedImage image) throws IOException {
@@ -32,12 +43,14 @@ final class PhotoAssetStore implements AutoCloseable {
         Path directory = root.resolve(photoId.toString());
         Files.createDirectories(directory);
         Path manifest = directory.resolve("manifest.json");
-        if (Files.isRegularFile(manifest) && Files.readString(manifest).contains("\"sha256\":\"" + digest + "\""))
+        if (complete(directory, manifest, digest, image.bytes().length))
             return new AssetManifest(photoId, digest, image.width(), image.height());
         BufferedImage decoded = ImageIO.read(new ByteArrayInputStream(image.bytes()));
         if (decoded == null) throw new IOException("无法解码已清洗的摄影底片");
+        // 清单是整组资源的完成标志。修订中断时不能让旧清单指向新旧混合文件。
+        Files.deleteIfExists(manifest);
         writeAtomically(directory.resolve("original.jpg"), image.bytes());
-        for (int size : new int[]{128, 512, 1024}) {
+        for (int size : SIZES) {
             int[] dimensions = fit(decoded.getWidth(), decoded.getHeight(), size);
             BufferedImage thumbnail = resize(decoded, dimensions[0], dimensions[1]);
             try (var output = new java.io.ByteArrayOutputStream()) {
@@ -50,6 +63,17 @@ final class PhotoAssetStore implements AutoCloseable {
                 + ",\"revision\":\"" + digest.substring(0, 16) + "\"}";
         writeAtomically(manifest, json.getBytes(StandardCharsets.UTF_8));
         return new AssetManifest(photoId, digest, decoded.getWidth(), decoded.getHeight());
+    }
+
+    private static boolean complete(Path directory, Path manifest, String digest, int originalBytes) throws IOException {
+        Path original = directory.resolve("original.jpg");
+        if (!Files.isRegularFile(manifest) || !Files.isRegularFile(original) || Files.size(original) != originalBytes
+                || !Files.readString(manifest).contains("\"sha256\":\"" + digest + "\"")) return false;
+        for (int size : SIZES) {
+            Path thumbnail = directory.resolve(size + ".jpg");
+            if (!Files.isRegularFile(thumbnail) || Files.size(thumbnail) == 0) return false;
+        }
+        return true;
     }
 
     private static int[] fit(int width, int height, int limit) {

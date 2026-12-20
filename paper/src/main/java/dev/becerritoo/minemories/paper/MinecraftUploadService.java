@@ -172,14 +172,13 @@ final class MinecraftUploadService implements AutoCloseable {
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             boolean print = upload.photoId != null && settings.serverRendererGiveMap();
             boolean publish = upload.ticket.publishToDiscord();
+            boolean archiveFailed;
             DiscordDelivery.Result result;
             try {
                 ImageSanitizer.SanitizedImage image = ImageSanitizer.sanitize(
                         upload.imageBytes(), "image/jpeg", settings);
                 if (closed) return;
-                if (upload.photoId != null) {
-                    assets.persist(upload.photoId, image);
-                }
+                archiveFailed = upload.photoId != null && !assets.tryPersist(upload.photoId, image, plugin.getLogger());
                 if (closed) return;
                 if (print) {
                     byte[] mural = upload.muralPixels();
@@ -205,11 +204,12 @@ final class MinecraftUploadService implements AutoCloseable {
                 }
                 return;
             }
-            complete(upload, cameras, print, result);
+            complete(upload, cameras, print, result, archiveFailed);
         });
     }
 
-    private void complete(IncomingUpload upload, CameraService cameras, boolean print, DiscordDelivery.Result result) {
+    private void complete(IncomingUpload upload, CameraService cameras, boolean print, DiscordDelivery.Result result,
+                          boolean archiveFailed) {
         if (closed || !plugin.isEnabled()) return;
         Bukkit.getScheduler().runTask(plugin, () -> {
             try {
@@ -224,7 +224,8 @@ final class MinecraftUploadService implements AutoCloseable {
                             upload.photoId, upload.instaxPixels, ticket.playerName(), upload.caption, upload.stock, ticket.capture().info());
                 }
                 DeliveryResult status = DeliveryResult.of(print, delivered, ticket.publishToDiscord(), result, upload.stock);
-                sendResult(ticket.playerId(), upload.requestId, status.success(), status.message());
+                String message = archiveFailed ? status.message() + " 高清副本未保存。" : status.message();
+                sendResult(ticket.playerId(), upload.requestId, status.success(), message);
             } finally {
                 activeSlots.release();
             }

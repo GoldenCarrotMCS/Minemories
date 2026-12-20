@@ -2,7 +2,7 @@
 
 [开发交接报告](开发交接报告.md) · [文档索引](README.md) · [协议 6](PROTOCOL.md) · [配置与操作](GUIDE.md) · [审查记录](AUDIT.md)
 
-本文对应 `2.2.0-review.1.dev.14`。**Paper 是实体物品和地图的权威端，三个客户端模组互为替代品。Paper 端依赖 CraftEngine 26.11：`craftengine/` 定义外观模板，`craftEnginePack` 将其与 `resource-pack/assets` 合并成 CE 内容包，由 CE 托管分发。** 无模组也能由 Paper 代拍；没有 Paper 时，模组仍可本地截图或向个人目的地发送。服务器不会运行三个加载器，模组也不需要直接访问 SQLite。
+本文对应 `2.2.0-review.1.dev.15`。**Paper 是实体物品和地图的权威端，三个客户端模组互为替代品。Paper 端依赖 CraftEngine 26.11：`craftengine/` 定义外观模板，`craftEnginePack` 将其与 `resource-pack/assets` 合并成 CE 内容包，由 CE 托管分发。** 无模组也能由 Paper 代拍；没有 Paper 时，模组仍可本地截图或向个人目的地发送。服务器不会运行三个加载器，模组也不需要直接访问 SQLite。
 
 ## 仓库与构建边界
 
@@ -50,7 +50,7 @@ flowchart TB
 
 ### Phase 7 取景路径
 
-`CameraAimController` 以 100 ms 为最低采样间隔维护取景距离。AF-C 使用可测试的焦点快照和低通稳定，AF-S 在第一个有效距离后锁定，连续丢失达到阈值才回退到无穷远。服务器快门仍会重新校验 AF-C 射线或复用 AF-S 锁定值。`ViewfinderMeter` 只对 160×96 缩略帧低频采样，读回生命周期只允许一次在途请求，退出取景会使旧回调失效，失败后保留退避重试。直方图、斑马线和曝光/白平衡提示绘制在 HUD 层。快门前隐藏 HUD，因此这些提示不会进入正式成片。正式成片继续走 `CaptureManager`、`GpuDepthPlane` 和 `Optics` 的独立高质量路径。
+`CameraAimController` 以 100 ms 为最低采样间隔维护取景距离。AF-C 比较原始射线与低通追踪距离，未命中时不显示合焦，连续五次未命中才丢弃旧追踪距离。AF-S 与 MF 的目标距离取自服务端，当前测距只用于判断中心是否仍在焦点上。服务器快门仍会重新校验 AF-C 射线或复用 AF-S 锁定值。`ViewfinderMeter` 只对 160×96 缩略帧低频采样，读回生命周期只允许一次在途请求，退出取景会使旧回调失效，失败后保留退避重试。直方图、斑马线和曝光/白平衡提示绘制在 HUD 层。快门前隐藏 HUD，因此这些提示不会进入正式成片。正式成片继续走 `CaptureManager`、`GpuDepthPlane` 和 `Optics` 的独立高质量路径。
 
 
 
@@ -205,7 +205,7 @@ SQL 事务仅覆盖相应数据库操作，不包括玩家背包、世界存档�
 - `PhotoViewer` 从主手单格照片查询母图。消息 16 经共享 `NetworkBridge` 交给 `PhotoViewerScreen`，退出释放纹理；原版菜单则通过临时、按玩家隔离的 `MapRenderer` 查看 4×4 选区，超时、退出和停服时移除。
 - `PhotoWall` 以 `WallSize` 保存 1–16 个四分之一格的宽高。墙贴不创建地图或展示框：一个持久 `TextDisplay` 持有序列化物品、张贴者及墙面坐标，继续引用原 `mapId`，不消耗数据库原片。主线程轮转检查已加载墙贴的支撑，缺区块时等待。展览台兼读旧展示框。墙贴首选母图，旧照片取地图中央；文字显示用资源包内的像素字体。
 
-- **Paper 高清底库（Phase 8 增量）**：模组相机上传经 ImageSanitizer 清洗后，由 PhotoAssetStore 在插件数据目录建立稳定照片 ID 目录。原图和 128、512、1024 缩略图通过临时文件原子替换，manifest 保存 SHA-256 修订。小源图保持原尺寸，普通 F2 截图没有照片 ID，因此不会进入摄影底库。
+- **Paper 高清底库（Phase 8 增量）**：模组相机上传经 ImageSanitizer 清洗后，由 PhotoAssetStore 在插件数据目录建立稳定照片 ID 目录。原图和 128、512、1024 缩略图通过临时文件原子替换，manifest 保存 SHA-256 修订。目录在首次归档时创建。归档出错时提示高清副本未保存，仍继续正常的基础交付；再次写入时检查原片长度及各档缩略图是否存在且非空。小源图保持原尺寸，普通 F2 截图没有照片 ID，因此不会进入摄影底库。
 
 
 - **共享成像参数**：PhotoProfile.exposureStops、whiteBalanceRed、whiteBalanceBlue 和 developPreview 同时供取景测光与正式冲洗使用。取景器仍是低成本 HUD 辅助层，冷暖提示由共享白平衡增益导出，不会把叠加层写入快门成片。取景 GPU 后处理、完整实时景深和跨端视觉效果仍需 Minecraft 26.3 实机验证。

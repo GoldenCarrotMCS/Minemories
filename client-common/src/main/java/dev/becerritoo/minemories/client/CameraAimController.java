@@ -39,11 +39,11 @@ public final class CameraAimController {
         status = value;
         focalLength = value.profile().optics().mm();
         focus = FocusSnapshot.initial();
+        nextFocusSample = 0;
     }
     static Protocol.CameraStatus status() { return status; }
     static boolean metering() { return metering; }
-    static double distance() { return focus.distance(); }
-    static boolean focusLocked() { return focus.locked(); }
+    static FocusSnapshot focusSnapshot() { return focus; }
     static int display() { return display; }
     static int grid() { return grid; }
     static int aspect() { return aspect; }
@@ -104,8 +104,7 @@ public final class CameraAimController {
             boolean miss = hit == null || hit.getType() == HitResult.Type.MISS;
             double candidate = miss ? Double.POSITIVE_INFINITY
                     : hit.getLocation().distanceTo(client.player.getEyePosition());
-            CaptureSettings.Focus focusMode = status == null ? CaptureSettings.Focus.AFC : status.profile().settings().focus();
-            focus = focus.update(candidate, focusMode);
+            focus = focus.update(candidate);
         }
         if (client.gui.screen() != null) {
             return;
@@ -142,33 +141,34 @@ public final class CameraAimController {
         shutterSent = false;
     }
 
-    static double stabilizeDistance(double previous, double candidate, CaptureSettings.Focus focus, boolean locked) {
-        if (locked && Double.isFinite(previous) && previous > 0) return previous;
-        if (!Double.isFinite(candidate) || candidate <= 0) {
-            return Double.isFinite(previous) && previous > 0 ? previous : Double.POSITIVE_INFINITY;
+    /** 分开保留本次射线和 AF-C 低通值；AF-S/MF 的焦点只取 Paper 确认的参数。 */
+    record FocusSnapshot(double measured, double tracked, int misses) {
+        static FocusSnapshot initial() { return new FocusSnapshot(0, 0, 0); }
+
+        FocusSnapshot update(double candidate) {
+            if (!Double.isFinite(candidate) || candidate <= 0) {
+                int lost = Math.min(5, misses + 1);
+                double held = lost == 5 || tracked == 0 ? Double.POSITIVE_INFINITY : tracked;
+                return new FocusSnapshot(Double.POSITIVE_INFINITY, held, lost);
+            }
+            double next = candidate;
+            if (tracked > 0 && Double.isFinite(tracked)
+                    && Math.max(candidate, tracked) <= 3 * Math.min(candidate, tracked)) {
+                next = tracked * 0.72 + candidate * 0.28;
+            }
+            return new FocusSnapshot(candidate, next, 0);
         }
-        if (!Double.isFinite(previous) || previous <= 0) return candidate;
-        if (focus == CaptureSettings.Focus.AFS) return candidate;
-        double ratio = Math.max(candidate, previous) / Math.min(candidate, previous);
-        if (ratio > 3.0) return candidate;
-        return previous * 0.72 + candidate * 0.28;
-    }
 
-    /** 取景对焦的纯状态转移，实际 tick 直接使用它，便于覆盖锁定和丢失回退。 */
-    record FocusSnapshot(double distance, boolean sampled, boolean locked, int misses) {
-        static FocusSnapshot initial() { return new FocusSnapshot(0, false, false, 0); }
+        double target(CaptureSettings settings) {
+            return settings.focus() == CaptureSettings.Focus.AFC ? tracked : settings.meters();
+        }
 
-        FocusSnapshot update(double candidate, CaptureSettings.Focus mode) {
-            boolean miss = !Double.isFinite(candidate) || candidate <= 0;
-            int nextMisses = miss ? misses + 1 : 0;
-            if (mode == CaptureSettings.Focus.AFS && sampled && Double.isFinite(distance) && distance > 0) {
-                return new FocusSnapshot(distance, true, true, nextMisses);
-            }
-            double nextDistance = stabilizeDistance(distance, candidate, mode, locked);
-            if (mode == CaptureSettings.Focus.AFC && nextMisses >= 5) {
-                nextDistance = Double.POSITIVE_INFINITY;
-            }
-            return new FocusSnapshot(nextDistance, true, false, nextMisses);
+        boolean sharp(CaptureSettings settings, double near) {
+            if (measured == 0 || misses != 0) return false;
+            double target = target(settings);
+            if (settings.focus() == CaptureSettings.Focus.AFC && Math.abs(target - measured) > measured * 0.08)
+                return false;
+            return Math.abs(1 / Math.max(near, target) - 1 / Math.max(near, measured)) < 0.08;
         }
     }
 }

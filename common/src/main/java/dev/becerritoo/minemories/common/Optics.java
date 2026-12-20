@@ -84,15 +84,12 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
         if (aperture >= 5 || (mm == 35 && mode == Mode.AUTO && settings.focus() == CaptureSettings.Focus.AFC)) return;
         int w = image.getWidth(), h = image.getHeight();
         if (w < 3 || h < 3 || depth == null || depth.length < w * h) return;
-        // AF-S is serialized with the shutter-time lock distance. Preserve that
-        // snapshot even if the center of the captured frame has changed.
-        double target = settings.focus() == CaptureSettings.Focus.MF
-                || settings.focus() == CaptureSettings.Focus.AFS
-                ? settings.meters() : centerDepth(depth, w, h);
-        if ((settings.focus() == CaptureSettings.Focus.MF || settings.focus() == CaptureSettings.Focus.AFS)
-                && !Double.isFinite(target)) target = 64;
-        if (!Double.isFinite(target) || target <= 0) target = nearestDepth(depth);
-        if (!Double.isFinite(target) || target <= 0) return;
+        double target = settings.meters();
+        if (settings.focus() == CaptureSettings.Focus.AFC) {
+            target = centerDepth(depth, w, h);
+            if (!Double.isFinite(target) || target <= 0) target = nearestDepth(depth);
+            if (!Double.isFinite(target) || target <= 0) return;
+        }
         double focus = Math.max(mm / 1000.0 * 1.25, target);
         int[] src = image.getRGB(0, 0, w, h, null, 0, w);
         int[] dst = src.clone();
@@ -143,13 +140,14 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
 
     /** 以薄透镜模型计算归一化到输出宽度的弥散圈半径。 */
     double blurRadius(double depth, double focusDistance, int imageWidth) {
-        if (!Double.isFinite(depth) || depth <= 0 || !Double.isFinite(focusDistance)
+        if (!Double.isFinite(depth) || depth <= 0 || Double.isNaN(focusDistance)
                 || focusDistance <= 0 || imageWidth <= 0) return 0;
         double focal = mm / 1000.0;
         double object = Math.max(focal * 1.25, depth);
         double focus = Math.max(focal * 1.25, focusDistance);
-        double denominator = apertureValue() * object * Math.max(0.001, focus - focal);
-        double circle = Math.abs(focal * focal * (object - focus) / denominator);
+        // 0 分米编码的是无穷远，而不是服务器射线的 64 格上限。
+        double defocus = Double.isInfinite(focus) ? 1.0 : Math.abs(object - focus) / Math.max(0.001, focus - focal);
+        double circle = focal * focal * defocus / (apertureValue() * object);
         return Math.min(MAX_BLUR_RADIUS, circle * imageWidth / SENSOR_WIDTH_METERS * 2.4);
     }
 

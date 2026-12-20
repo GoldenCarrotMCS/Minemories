@@ -1,6 +1,7 @@
 package dev.becerritoo.minemories.paper;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import javax.imageio.ImageIO;
 import java.awt.Color;
@@ -16,9 +17,22 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PhotoAssetStoreTest {
-    @Test
-    void persistsStableManifestAndDoesNotUpscaleSmallSource() throws Exception {
-        Path root = Files.createTempDirectory("minemories-assets-");
+    @Test void unavailableArchiveDoesNotAbortDeliveryAndCanRecover(@TempDir Path root) throws Exception {
+        Path blocked = Files.createFile(root.resolve("photos"));
+        var store = new PhotoAssetStore(root);
+        var logger = java.util.logging.Logger.getAnonymousLogger();
+        var image = smallPhoto();
+        var id = UUID.randomUUID();
+        assertFalse(store.tryPersist(id, image, logger));
+        Files.delete(blocked);
+        assertTrue(store.tryPersist(id, image, logger));
+        Path directory = root.resolve("photos").resolve(id.toString());
+        Files.delete(directory.resolve("512.jpg"));
+        store.persist(id, image);
+        assertTrue(Files.size(directory.resolve("512.jpg")) > 0);
+    }
+
+    private static ImageSanitizer.SanitizedImage smallPhoto() throws Exception {
         BufferedImage image = new BufferedImage(64, 32, BufferedImage.TYPE_INT_RGB);
         image.setRGB(0, 0, Color.ORANGE.getRGB());
         byte[] bytes;
@@ -26,8 +40,13 @@ class PhotoAssetStoreTest {
             assertTrue(ImageIO.write(image, "jpg", output));
             bytes = output.toByteArray();
         }
+        return new ImageSanitizer.SanitizedImage(bytes, 64, 32, "image/jpeg", "jpg");
+    }
+
+    @Test void persistsStableManifestAndDoesNotUpscaleSmallSource(@TempDir Path root) throws Exception {
         UUID id = UUID.randomUUID();
-        var sanitized = new ImageSanitizer.SanitizedImage(bytes, 64, 32, "image/jpeg", "jpg");
+        var sanitized = smallPhoto();
+        byte[] bytes = sanitized.bytes();
         var store = new PhotoAssetStore(root);
         var first = store.persist(id, sanitized);
         var second = store.persist(id, sanitized);

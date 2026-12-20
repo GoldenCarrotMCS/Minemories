@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.15]
+
+Versión de desarrollo, no publicada. El visor AF-C ya no confirma el enfoque si pierde el sujeto o si el seguimiento se retrasa. AF-S y MF respetan la distancia confirmada por el servidor y el valor cero se procesa como infinito. Un fallo del archivo HD ya no impide iniciar el complemento ni entregar la copia básica. Se avisa al jugador y una nueva escritura repone las miniaturas ausentes.
+
 ## [2.2.0-review.1.dev.14]
 
 Versión de desarrollo, no publicada. Extrae el ciclo de vida de lectura del medidor del visor a un estado puro y comprobable, mantiene una sola lectura en vuelo, invalida respuestas al salir del visor y conserva el reintento con espera tras un fallo. El enfoque AF-S/AF-C usa ahora un estado de foco comprobable en producción para bloquear la primera distancia válida y volver a infinito tras pérdidas continuas. La documentación delimita que la previsualización omite grano, viñeta y Optics.applyLensEffects, y sigue sin ser un postprocesado GPU completo.
