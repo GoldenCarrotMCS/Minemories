@@ -100,6 +100,7 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
 
     /** 在相纸边框与地图量化前冲洗。仅修改调用方提供的工作副本。 */
     public void develop(BufferedImage image) {
+        if (equals(CLEAR)) return;
         develop(image, settings.correction(image), true);
     }
 
@@ -109,11 +110,11 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
      * 也不会修改正式快门的原始捕获源。
      */
     public void developPreview(BufferedImage image, double meteringCorrection) {
+        if (equals(CLEAR)) return;
         develop(image, meteringCorrection, false);
     }
 
     private void develop(BufferedImage image, double meteringCorrection, boolean finishing) {
-        if (equals(CLEAR)) return;
         int width = image.getWidth(), height = image.getHeight();
         // sRGB -> 线性曝光 -> sRGB，查表避免逐像素 pow。
         double correction = Double.isFinite(meteringCorrection) ? meteringCorrection : 0;
