@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.24]
+
+Versión de desarrollo, no publicada. En la foto final, los primeros planos desenfocados cubren parcialmente los bordes del fondo visible según la abertura de seis, siete o nueve palas. La mezcla se realiza en luz lineal tanto en las fotos normales como en los negativos de 16 bits. No se reconstruyen las zonas ocultas ni se modifica el visor en tiempo real. Pendientes las pruebas en juego y las mediciones de coste.
+
 ## [2.2.0-review.1.dev.23]
 
 Versión de desarrollo, no publicada. El cuarto oscuro y el PNG final de las composiciones parten del RGB lineal de 16 bits. La medición, el desenfoque, la óptica, la exposición y el balance de blancos preceden a la compresión de altas luces del horquillado. El JSON local separa la toma de los ajustes finales. No recupera información recortada en todas las tomas. Pendientes la validación en juego y las mediciones de rendimiento.

@@ -91,6 +91,82 @@ class OpticsTest {
         assertTrue(far > 0 && far < 0xffffff);
     }
 
+    @Test void onlyDefocusedForegroundSoftensBothSidesOfAnOccludingEdge() {
+        int w = 101, h = 53;
+        var frame = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        double[] depth = new double[w * h];
+        var lens = Optics.dial(85, Optics.Mode.A, 0, 2, 0);
+        for (int locked : new int[]{100, 20}) {
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+                depth[y * w + x] = x < 50 ? 2 : 10;
+                frame.setRGB(x, y, x < 50 ? 0x80ff0000 : 0xff0000ff);
+            }
+            var settings = new CaptureSettings(CaptureSettings.Meter.OFF, 5500, CaptureSettings.Focus.MF, locked);
+            lens.focus(frame, depth, settings);
+            if (locked == 20) {
+                assertEquals(0x80ff0000, frame.getRGB(49, 26));
+                assertEquals(0xff0000ff, frame.getRGB(50, 26));
+                continue;
+            }
+            int radius = (int) Math.round(lens.blurRadius(2, 10, w));
+            assertEquals(0x80ff0000, frame.getRGB(49 - radius, 26));
+            assertEquals(0xff0000ff, frame.getRGB(50 + radius, 26));
+            int inside = frame.getRGB(49, 26), outside = frame.getRGB(50, 26);
+            assertEquals(128, inside >>> 24);
+            assertEquals(255, outside >>> 24);
+            assertTrue((inside & 255) > 0 && (inside & 255) < (outside & 255));
+            assertTrue((outside & 255) < (frame.getRGB(55, 26) & 255));
+            assertTrue((outside >> 16 & 255) > 0);
+            assertEquals(0, outside >> 8 & 255);
+            // 两侧接近各半的线性红蓝混合；直接在 8 位 sRGB 上平均会只有约 128。
+            assertTrue((outside >> 16 & 255) > 165 && (outside & 255) > 165);
+        }
+    }
+
+    @Test void linearForegroundPointSpreadsWithinTheIrisWithoutLosingItsEnergy() {
+        int w = 81, h = 45, center = 22 * w + 40;
+        var raw = new LinearRgb(w, h, 12288, new short[w * h * 3]);
+        raw.pixels()[3 * center] = (short) 60000;
+        var depth = new double[w * h];
+        Arrays.fill(depth, 10);
+        depth[center] = 2;
+        var settings = new CaptureSettings(CaptureSettings.Meter.OFF, 5500, CaptureSettings.Focus.MF, 100);
+        var lens = Optics.dial(85, Optics.Mode.A, 0, 2, 0);
+        int radius = (int) Math.round(lens.blurRadius(2, 10, w));
+        var image = lens.focus(raw, depth, settings, .5, .5);
+        assertEquals(60000, raw.sample(center, 0));
+        assertTrue(image.sample(center + radius, 0) > 0);
+        assertEquals(0, image.sample(center + radius + 1, 0));
+        assertEquals(0, image.sample(center + radius + w * radius, 0));
+        assertEquals(image.sample(center, 0), image.sample(center + 1, 0));
+        int total = 0, lit = 0;
+        for (int i = 0; i < w * h; i++) {
+            total += image.sample(i, 0);
+            if (image.sample(i, 0) > 0) lit++;
+        }
+        assertTrue(lit > radius * radius * 2);
+        assertEquals(60000, total, lit * .5); // 每个输出样本至多有半个码值的舍入误差。
+        var stopped = Optics.dial(85, Optics.Mode.A, 4, 2, 0).focus(raw, depth, settings, .5, .5);
+        assertEquals(0, stopped.sample(center + radius, 0));
+        assertTrue(stopped.sample(center, 0) > image.sample(center, 0));
+    }
+
+    @Test void wideForegroundPointStaysVisibleWithoutFillingSkyOrMissingDepth() {
+        int w = 61, h = 15, center = 7 * w + 30;
+        var frame = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        frame.setRGB(30, 7, 0xffffff);
+        var depth = new double[w * h];
+        Arrays.fill(depth, 10);
+        depth[center] = 1;
+        depth[center + 1] = Double.POSITIVE_INFINITY;
+        depth[center - 1] = Double.NaN;
+        var settings = new CaptureSettings(CaptureSettings.Meter.OFF, 5500, CaptureSettings.Focus.MF, 100);
+        Optics.dial(85, Optics.Mode.A, 0, 2, 0).focus(frame, depth, settings);
+        assertEquals(0xff000000, frame.getRGB(31, 7));
+        assertEquals(0xff000000, frame.getRGB(29, 7));
+        assertTrue((frame.getRGB(32, 7) & 255) > 0);
+    }
+
     @Test void singleAutofocusKeepsFiveMeterSubjectAfterRecomposition() {
         var frame = new BufferedImage(31, 15, BufferedImage.TYPE_INT_RGB);
         double[] depth = new double[31 * 15];

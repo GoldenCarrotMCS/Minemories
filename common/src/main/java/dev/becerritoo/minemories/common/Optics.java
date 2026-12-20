@@ -129,10 +129,17 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
             default -> SIX;
         };
         double highlight = raster.highlight();
+        // 小于半像素的近侧弥散圈仍视为合焦。天空、无效深度不参与轮廓合成。
+        double nearLimit = 1 / (1 / focus + .5 / scale);
+        int nearRadius = 0;
+        boolean background = false;
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
             int index = y * w + x;
             double distance = depth[index];
-            int radius = (int) Math.ceil(scaledRadius(distance, focus, scale));
+            double blur = scaledRadius(distance, focus, scale);
+            if (distance > 0 && distance < nearLimit) nearRadius = Math.max(nearRadius, (int) Math.round(blur));
+            else if (distance >= nearLimit && Double.isFinite(distance)) background = true;
+            int radius = (int) Math.ceil(blur);
             if (radius < 1) continue;
             int samples = radius <= 3 ? 8 : radius <= 8 ? 12 : 16;
             int rings = radius > 8 ? 3 : radius > 3 ? 2 : 1;
@@ -166,6 +173,9 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
                         (green / total) * mix + g0 * (1 - mix), (blue / total) * mix + b0 * (1 - mix));
             }
         }
+        if (nearRadius > 0 && background) {
+            ForegroundBlur.compose(raster, w, h, depth, nearLimit, focus, scale, nearRadius, spec().blades);
+        }
     }
 
     public double minimumDistance() { return spec().nearDm / 10.0; }
@@ -190,7 +200,7 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
         return scaledRadius(depth, Math.max(minimumDistance(), focusDistance), blurScale(focusDistance, imageWidth));
     }
 
-    private double scaledRadius(double depth, double focus, double scale) {
+    static double scaledRadius(double depth, double focus, double scale) {
         if (!Double.isFinite(depth) || depth <= 0) return 0;
         // 只能限制镜头的焦平面，不能把更近的实物一起移动到焦平面上。
         return Math.min(MAX_BLUR_RADIUS, scale * Math.abs(1 / depth - 1 / focus));
@@ -264,8 +274,12 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
     }
 
     // 两种像素格式走同一套光圈、边缘拒绝与色差采样；输入永远只读。
-    private interface Raster {
+    interface Raster {
         int read(int i, int c);
+        // 前景覆盖按线性光混合；16 位底片本身已是线性，不能套用显示曲线。
+        default int foreground(int i, int c) { return read(i, c); }
+        int developed(int i, int c);
+        default double encode(double value) { return value; }
         void write(int i, double r, double g, double b);
         double highlight();
     }
@@ -273,15 +287,35 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
     private record Packed(int[] src, int[] out) implements Raster {
         Packed(int[] src) { this(src, src.clone()); }
         public int read(int i, int c) { return src[i] >> (16 - 8 * c) & 255; }
+        public int foreground(int i, int c) { return Transfer.LINEAR[read(i, c)]; }
+        public int developed(int i, int c) { return Transfer.LINEAR[out[i] >> (16 - 8 * c) & 255]; }
+        public double encode(double value) { return Transfer.SRGB[Math.clamp((int) (value + .5), 0, 65535)] & 255; }
         public double highlight() { return 255 * .82; }
         public void write(int i, double r, double g, double b) {
             out[i] = (src[i] & 0xff000000) | (int) (r + .5) << 16 | (int) (g + .5) << 8 | (int) (b + .5);
         }
     }
 
+    // 仅在普通照片需要前后层合成时初始化。单个白点分摊到大光圈后不能按 8 位直接舍入。
+    private static final class Transfer {
+        static final int[] LINEAR = new int[256];
+        static final byte[] SRGB = new byte[65536];
+        static {
+            for (int i = 0; i < LINEAR.length; i++) {
+                double s = i / 255.0;
+                LINEAR[i] = (int) Math.round(65535 * (s <= .04045 ? s / 12.92 : Math.pow((s + .055) / 1.055, 2.4)));
+            }
+            for (int i = 0; i < SRGB.length; i++) {
+                double x = i / 65535.0;
+                SRGB[i] = (byte) Math.round(255 * (x <= .0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - .055));
+            }
+        }
+    }
+
     private record Linear(LinearRgb src, LinearRgb out) implements Raster {
         Linear(LinearRgb src) { this(src, src.copy()); }
         public int read(int i, int c) { return src.sample(i, c); }
+        public int developed(int i, int c) { return out.sample(i, c); }
         public double highlight() { return src.unity() * Math.pow((.82 + .055) / 1.055, 2.4); }
         public void write(int i, double r, double g, double b) {
             short[] pixels = out.pixels();
