@@ -3,7 +3,7 @@ package dev.becerritoo.minemories.client.mixin;
 import dev.becerritoo.minemories.client.GpuViewfinder;
 import dev.becerritoo.minemories.client.PhotoTarget;
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import net.minecraft.client.renderer.Lightmap;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.joml.Matrix4f;
@@ -30,10 +30,14 @@ abstract class GameRendererMixin {
     @Final
     private Minecraft minecraft;
 
-    @Shadow @Final private Lightmap lightmap;
+    @Inject(method = {"lightmap", "levelLightmap"}, at = @At("HEAD"), cancellable = true)
+    private void minemories$bracketLight(CallbackInfoReturnable<GpuTextureView> result) {
+        var probe = PhotoTarget.lightmap();
+        if (probe != null) result.setReturnValue(probe);
+    }
 
     @Redirect(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;renderLevel()V"))
-    private void minemories$renderSensor(GameRenderer renderer) { PhotoTarget.render(renderer, lightmap); }
+    private void minemories$renderSensor(GameRenderer renderer) { PhotoTarget.render(renderer); }
 
     @ModifyArg(method = "renderLevel", at = @At(value = "INVOKE", target =
             "Lnet/minecraft/client/renderer/ProjectionMatrixBuffer;getBuffer(Lorg/joml/Matrix4f;)Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;"), index = 0)

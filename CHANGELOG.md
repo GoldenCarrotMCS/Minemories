@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.26]
+
+Versión de desarrollo, no publicada. El horquillado captura cuatro fotogramas alineados: referencia, dos mediciones a media intensidad y una toma para sombras. Las mediciones usan mapas de luz RGBA16F independientes calculados con los parámetros iniciales. Solo se recuperan diferencias compatibles con la iluminación adicional previa al recorte. El destino de la escena sigue siendo RGBA8; no es HDR universal. Pendientes la validación en juego y las mediciones de coste.
+
 ## [2.2.0-review.1.dev.25]
 
 Versión de desarrollo, no publicada. En la foto final, el desenfoque de fondo con radio de muestreo de 4 a 24 píxeles integra toda la abertura en luz lineal en lugar de muestrear anillos dispersos. La integración excluye al sujeto enfocado, el cielo y las superficies de profundidad incompatible. El visor conserva la aproximación rápida. Pendientes las pruebas en juego y las mediciones de rendimiento.

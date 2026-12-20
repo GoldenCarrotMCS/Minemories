@@ -2,17 +2,22 @@ package dev.becerritoo.minemories.client;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.Lightmap;
-import net.minecraft.client.renderer.state.LightmapRenderState;
-import org.joml.Vector3f;
 
 /** 仅在快门的世界绘制段重定向帧图入口，不缩放游戏窗口，不递归调用 render。 */
 public final class PhotoTarget {
     private static TextureTarget target;
-    private static boolean active, aligning;
+    private static boolean active, aligning, probing;
+    private static GpuTexture probe;
+    private static GpuTextureView probeView;
+
     private static FrameAlignment.Pose pose;
+
+    public static GpuTextureView lightmap() { return active && probing ? probeView : null; }
 
     public static void recordProjection(GameRenderer renderer, org.joml.Matrix4f rendered) {
         if (!active || !aligning) return;
@@ -26,9 +31,12 @@ public final class PhotoTarget {
     private PhotoTarget() { }
     public static RenderTarget current() { return active ? target : null; }
     public static void release() {
-        if (!active && target != null) { target.destroyBuffers(); target = null; }
+        if (active) return;
+        if (probeView != null) { probeView.close(); probeView = null; }
+        if (probe != null) { probe.close(); probe = null; }
+        if (target != null) { target.destroyBuffers(); target = null; }
     }
-    public static void render(GameRenderer renderer, Lightmap lightmap) {
+    public static void render(GameRenderer renderer) {
         var run = CaptureManager.ready();
         if (run == null) {
             if (!CaptureManager.busy()) release();
@@ -37,10 +45,16 @@ public final class PhotoTarget {
         }
         var window = renderer.mainRenderTarget();
         var shot = run.shot;
+        boolean bracket = shot.drive() == Shot.Drive.BRACKET;
+        int frame = run.count;
         try {
             if (target != null && (target.width != shot.width() || target.height != shot.height())) release();
             if (target == null) target = new TextureTarget("Minemories sensor", shot.width(), shot.height(),
                     GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
+            if (bracket) {
+                if (frame == 0) run.light = new BracketLight(renderer.gameRenderState().lightmapRenderState);
+                else uploadProbe(run.light, frame);
+            }
         } catch (RuntimeException failure) {
             CaptureManager.fail(failure);
             renderer.renderLevel();
@@ -51,21 +65,18 @@ public final class PhotoTarget {
         var camera = level.cameraRenderState;
         var projection = camera.projectionMatrix;
         boolean outlines = level.shouldShowEntityOutlines;
-        var light = state.lightmapRenderState;
-        float gain = shot.drive().gain(run.count);
         try {
-            if (gain != 1) relight(lightmap, light, gain);
+            probing = bracket && frame > 0;
             camera.projectionMatrix = shot.projection(projection, window.width / (double) window.height);
             level.shouldShowEntityOutlines = false;
             aligning = shot.drive().align();
             active = true;
             renderer.renderLevel();
         } finally {
-            active = aligning = false;
+            active = aligning = probing = false;
             pose = null;
             level.shouldShowEntityOutlines = outlines;
             camera.projectionMatrix = projection;
-            if (gain != 1) relight(lightmap, light, 1);
         }
         try {
             GpuViewfinder.feedback(target, window, shot);
@@ -73,21 +84,13 @@ public final class PhotoTarget {
             System.getLogger("Minemories").log(System.Logger.Level.WARNING, "快门回显失败，保留原片", error);
         }
     }
-    private static void relight(Lightmap map, LightmapRenderState light, float gain) {
-        float block = light.blockFactor, sky = light.skyFactor;
-        var ambient = light.ambientColor;
-        boolean dirty = light.needsUpdate;
-        try {
-            light.blockFactor *= gain;
-            light.skyFactor *= gain;
-            light.ambientColor = new Vector3f(ambient).mul(gain);
-            light.needsUpdate = true;
-            map.render(light);
-        } finally {
-            light.blockFactor = block;
-            light.skyFactor = sky;
-            light.ambientColor = ambient;
-            light.needsUpdate = dirty;
-        }
+
+    private static void uploadProbe(BracketLight light, int frame) {
+        var device = RenderSystem.getDevice();
+        int size = BracketLight.SIZE;
+        if (probe == null) probe = device.createTexture("Minemories bracket light",
+                GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, GpuFormat.RGBA16_FLOAT, size, size, 1, 1);
+        if (probeView == null) probeView = device.createTextureView(probe);
+        device.createCommandEncoder().writeToTexture(probe, light.frame(frame), 0, 0, 0, 0, size, size);
     }
 }

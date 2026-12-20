@@ -7,12 +7,10 @@ import dev.becerritoo.minemories.common.PhotoProfile;
 final class Exposure {
     private static final float[] LINEAR = new float[256];
     static {
-        for (int i = 0; i < 256; i++) {
-            double x = i / 255.0;
-            LINEAR[i] = (float) (x <= .04045 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4));
-        }
+        for (int i = 0; i < LINEAR.length; i++) LINEAR[i] = valueOf(i);
     }
     final Shot shot;
+    BracketLight light;
     final long created = System.nanoTime();
     volatile boolean reading;
     int count;
@@ -56,11 +54,18 @@ final class Exposure {
         int accepted = 0;
         float dt = count == 0 ? 0 : (now - last) / 1_000_000f;
         float gain = mode.gain(count);
+        boolean extended = mode == Shot.Drive.BRACKET && count == 2;
         for (int i = 0; i < pixels.length; i++) {
             int source = i;
             if (alignment != null) {
                 source = alignment.source(i % pose.width(), i / pose.width());
-                if (source < 0 || !FrameAlignment.consistent(previous[i], pixels[source], gain)) continue;
+                if (source < 0 || !FrameAlignment.consistent(previous[i], pixels[source], gain)
+                        || (extended && !matchedProbe(i, pixels[source]))) {
+                    if (extended) {
+                        for (int k = 0; k < 3; k++) sum[3 * i + k] = LINEAR[previous[i] >> (16 - k * 8) & 255];
+                    }
+                    continue;
+                }
                 accepted++;
             }
             if (samples != null) samples[i]++;
@@ -72,14 +77,19 @@ final class Exposure {
                     case SLOW -> { if (count > 0) sum[j] += dt * .5f * (value + LINEAR[previous[i] >> shift & 255]); }
                     case TRAIL -> sum[j] = Math.max(sum[j], value);
                     case BRACKET -> {
-                        // 光照贴图在 sRGB 纹理相乘之前改变；不对未响应光照档的天空/发光像素外推。
+                        // 复用累积器暂存已配准的对照码值，负号区分缺失样本，避免再分配整张 UHD 帧。
                         if (count == 0) sum[j] = value;
+                        else if (count == 1) sum[j] = -1 - code;
                         else {
                             int base = previous[i] >> shift & 255;
-                            if (gain < 1 && base >= 245 && code < base - 2 && code >= base * .45f)
-                                sum[j] = Math.max(valueOf(code / gain), sum[j]);
-                            if (gain > 1 && base < 80 && code > base && code <= base * 2 + 3)
+                            if (extended) {
+                                int control = -1 - (int) sum[j];
+                                int delta = code - control;
+                                // 同一增益下的差值能抵消不随贴图缩放的雾色、发光等分量。
+                                sum[j] = delta > 2 ? valueOf(base + 2 * delta) : LINEAR[base];
+                            } else if (base < 80 && Math.abs(code - 2 * base) <= 3 && code > base && sum[j] == LINEAR[base]) {
                                 sum[j] = (sum[j] + valueOf(code / gain)) * .5f;
+                            }
                         }
                     }
                     default -> sum[j] += value;
@@ -93,6 +103,17 @@ final class Exposure {
         last = now;
         count++;
     }
+    // 扩展贴图只可能增亮。任一通道明显变暗、超出响应范围或缺少对照时，整像素保留首帧。
+    private boolean matchedProbe(int i, int sample) {
+        for (int shift = 16, j = 3 * i; shift >= 0; shift -= 8, j++) {
+            int control = -1 - (int) sum[j];
+            int code = sample >> shift & 255;
+            int base = previous[i] >> shift & 255;
+            if (control < 0 || code < control - 2 || code > 2 * control + 2 || code > base + 2) return false;
+        }
+        return true;
+    }
+
     private static float valueOf(float code) {
         return code <= 10.31475f ? code / (255 * 12.92f) : (float) Math.pow((code / 255.0 + .055) / 1.055, 2.4);
     }
@@ -102,6 +123,8 @@ final class Exposure {
         }
     }
     Result finish(int[] pixels, int width, int height) {
+        if (shot.drive() == Shot.Drive.BRACKET && count != shot.drive().count)
+            throw new IllegalStateException("光照包围采样不完整");
         if (count < 2 || weight <= 0) throw new IllegalStateException("有效采样不足");
         int white = shot.drive() == Shot.Drive.BRACKET ? 12288 : 65535;
         short[] linear = new short[sum.length];

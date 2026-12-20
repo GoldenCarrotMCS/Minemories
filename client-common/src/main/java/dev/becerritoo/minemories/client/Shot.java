@@ -15,12 +15,12 @@ record Shot(Format format, int scale, Drive drive, double u, double v, int lock)
     }
     enum Drive {
         SINGLE("单张", 1, 0), SLOW("慢门 1s", 24, 1000), TRAIL("光轨 2s", 48, 2000),
-        STACK("降噪 ×4", 4, 0), DOUBLE("双曝 2s", 2, 2000), BRACKET("光照包围", 3, 0);
+        STACK("降噪 ×4", 4, 0), DOUBLE("双曝 2s", 2, 2000), BRACKET("光照包围", 4, 0);
         final String title;
         final int count, millis;
         Drive(String title, int count, int millis) { this.title = title; this.count = count; this.millis = millis; }
         boolean align() { return this == STACK || this == BRACKET; }
-        float gain(int index) { return this != BRACKET || index == 0 ? 1 : index == 1 ? 0.5f : 2; }
+        float gain(int index) { return this != BRACKET || index == 0 ? 1 : index < 3 ? 0.5f : 2; }
     }
     static final Shot DEFAULT = new Shot(Format.WIDE, 1, Drive.SINGLE, .5, .5, -1);
     int width() { return scale * format.w; }

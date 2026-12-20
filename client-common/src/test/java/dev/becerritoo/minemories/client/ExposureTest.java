@@ -9,7 +9,9 @@ import java.awt.image.BufferedImage;
 import java.nio.*;
 import java.nio.file.*;
 import javax.imageio.ImageIO;
+import net.minecraft.client.renderer.state.LightmapRenderState;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
@@ -133,12 +135,72 @@ class ExposureTest {
         }
     }
 
+    private static float probe(BracketLight map, int frame, int block, int sky, int channel) {
+        var data = map.frame(frame);
+        return Float.float16ToFloat(data.getShort((sky * 16 + block) * 8 + channel * 2));
+    }
+
+    @Test void pairedProbesIsolatePreClampLightEvenWithBrightnessLift() {
+        var state = new LightmapRenderState();
+        state.ambientColor = new Vector3f();
+        state.brightness = 1;
+        state.skyFactor = .5f;
+        state.skyLightColor = new Vector3f(1, .5f, 0);
+        state.blockFactor = 1;
+        state.blockLightTint = new Vector3f(1);
+        var map = new BracketLight(state);
+        state.skyFactor = 0; // 后续游戏帧的光照变化不得污染两次对照。
+        assertEquals(.46875f, probe(map, 1, 0, 15, 0)); // 原版提亮 .5 → .9375，再减半。
+        assertEquals(probe(map, 1, 0, 15, 0), probe(map, 2, 0, 15, 0));
+        assertEquals(.5f, probe(map, 1, 15, 15, 0));
+        assertEquals(.75f, probe(map, 2, 15, 15, 0));
+        assertEquals(.625f, probe(map, 2, 15, 15, 1));
+        assertEquals(.5f, probe(map, 2, 15, 15, 2));
+        assertEquals(1f, probe(map, 3, 15, 15, 0));
+        assertEquals(1f, probe(map, 2, 0, 0, 3));
+        assertEquals(0f, probe(map, 1, 0, 0, 0));
+    }
+
+    @Test void onlyMatchedProbeDifferencesAddLightAndUnresponsiveChannelsStayUnchanged() {
+        var e = exposure(Shot.Drive.BRACKET);
+        int[] normal = {0xffffff, 0xffffff, 0xffffff, 0xffffff, 0x808080};
+        var camera = pose(5, 0);
+        var surface = plane(10);
+        e.add(normal, 1, camera, surface);
+        e.add(new int[]{0xbababa, 0xffffff, 0, 0x808080, 0x404040}, 2, camera, surface);
+        e.add(new int[]{0xbababa, 0xffffff, 0xbababa, 0, 0x604040}, 3, camera, surface);
+        assertThrows(IllegalStateException.class, () -> e.finish(new int[5], 5, 1));
+        e.add(normal, 4, camera, surface);
+        var data = e.finish(new int[5], 5, 1);
+        assertEquals(4, data.frames());
+        var raw = data.negative(5, 1);
+        for (int i = 0; i < 4; i++) assertEquals(raw.unity(), raw.sample(i, 0));
+        // 暗色材质也会随截断前的光照变化；只恢复实测变化的通道。
+        assertEquals(.527115, raw.sample(4, 0) / (double) raw.unity(), .0001);
+        assertEquals(.215861, raw.sample(4, 1) / (double) raw.unity(), .0001);
+    }
+
+    @Test void inconsistentProbeColorCannotCreateSingleChannelHighlights() {
+        var e = exposure(Shot.Drive.BRACKET);
+        var camera = pose(2, 0);
+        var surface = plane(10);
+        e.add(new int[]{0xffffff, 0xffffff}, 1, camera, surface);
+        e.add(new int[]{0x80b080, 0x808080}, 2, camera, surface);
+        e.add(new int[]{0xc08080, 0xc08080}, 3, camera, surface);
+        e.add(new int[]{0xffffff, 0xffffff}, 4, camera, surface);
+        var raw = e.finish(new int[2], 2, 1).negative(2, 1);
+        assertEquals(raw.unity(), raw.sample(0, 0));
+        assertTrue(raw.sample(1, 0) > raw.unity());
+        assertEquals(raw.unity(), raw.sample(1, 1));
+    }
+
     @Test void darkroomSeparatesHighlightsThatQuantizedToTheSamePreviewValue() throws Exception {
         var e = exposure(Shot.Drive.BRACKET);
-        int[] clipped = {0xffffff, 0xffffff};
+        int[] clipped = {0xfefefe, 0xfefefe};
         e.add(clipped, 1, pose(2, 0), plane(10));
-        e.add(new int[]{0xb4b4b4, 0xbbbbbb}, 2, pose(2, 0), plane(10));
-        e.add(clipped, 3, pose(2, 0), plane(10));
+        e.add(new int[]{0x7f7f7f, 0x7f7f7f}, 2, pose(2, 0), plane(10));
+        e.add(new int[]{0xb4b4b4, 0xbbbbbb}, 3, pose(2, 0), plane(10));
+        e.add(clipped, 4, pose(2, 0), plane(10));
         int[] preview = new int[2];
         var data = e.finish(preview, 2, 1);
         assertEquals(0xfff8f8f8, preview[0]);
@@ -166,10 +228,12 @@ class ExposureTest {
     @Test void bracketPreservesHeadroomAndWritesLinearRgb(@TempDir Path dir) throws Exception {
         var e = exposure(Shot.Drive.BRACKET);
         assertEquals(.5f, e.shot.drive().gain(1));
-        assertEquals(2f, e.shot.drive().gain(2));
+        assertEquals(.5f, e.shot.drive().gain(2));
+        assertEquals(2f, e.shot.drive().gain(3));
         e.add(new int[]{0xffffff,0xff0000}, 1, pose(2, 0), plane(10));
-        e.add(new int[]{0xba0000,0}, 2, pose(2, 10), plane(10));
-        e.add(new int[]{0xffffff,0xff0000}, 3, pose(2, 0), plane(10));
+        e.add(new int[]{0x800000,0}, 2, pose(2, 10), plane(10));
+        e.add(new int[]{0xba0000,0}, 3, pose(2, 10), plane(10));
+        e.add(new int[]{0xffffff,0xff0000}, 4, pose(2, 0), plane(10));
         var data = e.finish(new int[2], 2, 1);
         assertEquals(data.white(), Short.toUnsignedInt(data.linear()[0]));
         assertTrue(Short.toUnsignedInt(data.linear()[3]) > data.white());
