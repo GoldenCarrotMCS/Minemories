@@ -2,6 +2,10 @@
 
 Este proyecto sigue [Semantic Versioning](https://semver.org/).
 
+## [2.2.0-review.1.dev.6]
+
+Versión de desarrollo, no publicada. Phase 6D corrige la lectura de profundidad GPU para copiar directamente el adjunto de profundidad del `RenderTarget` 26.3, valida formatos y valores anómalos y conserva la profundidad de rayos capturada en el mismo instante como fallback. La ruta de成片 usa hasta 480 píxeles de ancho de profundidad con reconstrucción sensible a discontinuidades y protección de primer plano. `Optics.focus` reutiliza direcciones de muestreo y pesos de apertura precalculados. No afirma mejoras de FPS ni sustituye la validación visual en juego.
+
 ## [2.2.0-review.1.dev.5]
 
 Versión de desarrollo, no publicada. Mejora el revelado de profundidad con un modelo de círculo de confusión normalizado por resolución, muestreo en varios niveles, protección de bordes entre primer plano y fondo y un núcleo de apertura de seis palas con preservación moderada de altas luces. Añade una corrección óptica pequeña y determinista para distorsión y aberración cromática fuera del eje. No introduce CUDA/OptiX, no cambia el protocolo y no afirma mejoras de rendimiento sin mediciones en el juego.

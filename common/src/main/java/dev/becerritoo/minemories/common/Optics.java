@@ -10,7 +10,22 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
     private static final int[] SPEEDS = {30, 60, 125, 250, 500, 1000, 2000};
     private static final double SENSOR_WIDTH_METERS = 0.036;
     private static final int MAX_BLUR_RADIUS = 24;
+    private static final SampleDirection[][][] SAMPLE_DIRECTIONS = new SampleDirection[17][2][];
     public static final Optics STANDARD = new Optics(35, Mode.AUTO, 2, 2, 0);
+
+    static {
+        for (int samples : new int[] {8, 12, 16}) {
+            for (int parity = 0; parity < 2; parity++) {
+                SampleDirection[] directions = new SampleDirection[samples];
+                for (int sample = 0; sample < samples; sample++) {
+                    double angle = (sample + parity * 0.5) * Math.PI * 2 / samples;
+                    double blade = 0.86 + 0.14 * (0.5 + 0.5 * Math.cos(angle * 6));
+                    directions[sample] = new SampleDirection(Math.cos(angle), Math.sin(angle), blade);
+                }
+                SAMPLE_DIRECTIONS[samples][parity] = directions;
+            }
+        }
+    }
 
     public Optics {
         if (!supported(mm) || mode == null
@@ -83,22 +98,24 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
             if (radius < 1) continue;
             int samples = radius <= 3 ? 8 : radius <= 8 ? 12 : 16;
             int rings = radius > 8 ? 3 : radius > 3 ? 2 : 1;
+            SampleDirection[] directions;
             double red = (src[index] >> 16) & 255;
             double green = (src[index] >> 8) & 255;
             double blue = src[index] & 255;
             double total = 1.0;
             for (int ring = 1; ring <= rings; ring++) {
                 double ringRadius = radius * ring / (double) rings;
+                directions = SAMPLE_DIRECTIONS[samples][ring & 1];
                 for (int sample = 0; sample < samples; sample++) {
-                    double angle = (sample + (ring & 1) * 0.5) * Math.PI * 2 / samples;
-                    int sx = x + (int) Math.round(Math.cos(angle) * ringRadius);
-                    int sy = y + (int) Math.round(Math.sin(angle) * ringRadius);
+                    SampleDirection direction = directions[sample];
+                    int sx = x + (int) Math.round(direction.cos() * ringRadius);
+                    int sy = y + (int) Math.round(direction.sin() * ringRadius);
                     if (sx < 0 || sx >= w || sy < 0 || sy >= h) continue;
                     int other = sy * w + sx;
                     double neighbor = depth[other];
                     if (!acceptsNeighbor(distance, neighbor, focus)) continue;
                     int pixel = src[other];
-                    double weight = bokehWeight(angle, ring, rings);
+                    double weight = direction.bladeWeight() * (ring == rings ? 1.0 : 0.82);
                     double luminance = (((pixel >> 16) & 255) * 0.2126
                             + ((pixel >> 8) & 255) * 0.7152 + (pixel & 255) * 0.0722) / 255.0;
                     if (luminance > 0.82) weight *= 1.18;
@@ -181,10 +198,7 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
         return !(neighbor < focus && neighbor < distance * 0.90);
     }
 
-    private static double bokehWeight(double angle, int ring, int rings) {
-        double blade = 0.86 + 0.14 * (0.5 + 0.5 * Math.cos(angle * 6));
-        return blade * (ring == rings ? 1.0 : 0.82);
-    }
+    private record SampleDirection(double cos, double sin, double bladeWeight) { }
 
     private static int sampleChannel(int[] source, int width, int height, double nx, double ny, int shift) {
         double px = Math.clamp((nx + 1) * 0.5 * width - 0.5, 0, width - 1);
