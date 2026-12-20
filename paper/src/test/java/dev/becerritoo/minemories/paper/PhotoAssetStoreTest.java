@@ -9,6 +9,8 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -38,6 +40,9 @@ class PhotoAssetStoreTest {
             assertEquals(32, thumbnail.getHeight());
         }
         String manifest = Files.readString(directory.resolve("manifest.json"), StandardCharsets.UTF_8);
-        assertTrue(manifest.contains(""sha256":""));
+        assertTrue(manifest.contains("\"sha256\":\""));
+        String digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        assertTrue(manifest.contains("\"sha256\":\"" + digest + "\""));
+        assertTrue(manifest.contains("\"revision\":\"" + digest.substring(0, 16) + "\""));
     }
 }
