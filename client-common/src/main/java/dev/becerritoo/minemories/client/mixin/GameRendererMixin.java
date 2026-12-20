@@ -36,7 +36,9 @@ abstract class GameRendererMixin {
     @Inject(method = "render3dHud", at = @At("HEAD"))
     private void minemories$world(CameraRenderState camera, PlayerRenderState player, OptionsRenderState options,
                                   boolean postEffects, CallbackInfo callback) {
-        if (!CaptureManager.captureWorld(minecraft)) GpuViewfinder.render(minecraft, camera.projectionMatrix);
+        if (!CaptureManager.captureWorld(minecraft, camera.projectionMatrix)) {
+            GpuViewfinder.render(minecraft, camera.projectionMatrix);
+        }
     }
 
     @Inject(method = "close", at = @At("HEAD"))

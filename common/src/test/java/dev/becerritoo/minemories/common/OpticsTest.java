@@ -86,6 +86,25 @@ class OpticsTest {
         assertEquals(0xffffff, frame.getRGB(0, 0) & 0xffffff);
     }
 
+    @Test void emptyCenterDoesNotRefocusOnClosestCorner() {
+        var image = new BufferedImage(41, 21, BufferedImage.TYPE_INT_RGB);
+        double[] depth = new double[41 * 21];
+        Arrays.fill(depth, Double.POSITIVE_INFINITY);
+        for (int y = 0; y < 21; y++) Arrays.fill(depth, y * 41, y * 41 + 10, 2);
+        image.setRGB(5, 10, 0xffffff);
+        image.setRGB(20, 10, 0xffffff);
+        new Optics(200, Optics.Mode.A, 0, 4, 0).focus(image, depth);
+        assertTrue((image.getRGB(5, 10) & 255) < 255);
+        assertEquals(255, image.getRGB(20, 10) & 255);
+    }
+
+    @Test void depthIsOnlyNeededForActiveBlur() {
+        assertFalse(Optics.STANDARD.depthOfField(CaptureSettings.STANDARD));
+        assertTrue(new Optics(85, Optics.Mode.A, 0, 4, 0).depthOfField(CaptureSettings.STANDARD));
+        for (int aperture : new int[]{5, 6})
+            assertFalse(new Optics(85, Optics.Mode.A, aperture, 0, 0).depthOfField(CaptureSettings.STANDARD));
+    }
+
     @Test void circleOfConfusionScalesWithOutputResolution() {
         var lens = new Optics(85, Optics.Mode.A, 0, 4, 0);
         double small = lens.blurRadius(2.5, 2, 320);

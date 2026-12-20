@@ -24,7 +24,7 @@ final class DarkroomScreen extends Screen {
     private final PhotoProfile initial;
     private final int[] histogram = new int[64];
     private PhotoProfile profile;
-    private BufferedImage proof;
+    private PhotoLab.Proof proof;
     private int left, top, w, h, controls;
     private boolean original, registered, busy, loading;
     private String message = "正在加载…";
@@ -96,10 +96,8 @@ final class DarkroomScreen extends Screen {
         vignette.setMessage(Component.literal("暗角：" + (profile.vignette() ? "开" : "关")));
         apply.active = !busy && !original;
         if (proof == null) return;
-        int pw = proof.getWidth(), ph = proof.getHeight();
-        BufferedImage copy = new BufferedImage(pw, ph, BufferedImage.TYPE_INT_RGB);
-        copy.setData(proof.getRaster());
-        if (!original) profile.develop(copy);
+        BufferedImage copy = original ? proof.original() : proof.render(profile);
+        int pw = copy.getWidth(), ph = copy.getHeight();
         Arrays.fill(histogram, 0);
         NativeImage pixels = new NativeImage(pw, ph, false);
         for (int y = 0; y < ph; y++) {
@@ -161,7 +159,7 @@ final class DarkroomScreen extends Screen {
         int mid = left + 10 + area / 2;
         int base = top + h - 42;
         if (registered) {
-            int pw = proof.getWidth(), ph = proof.getHeight();
+            int pw = proof.original().getWidth(), ph = proof.original().getHeight();
             int available = h - 104;
             double ratio = Math.min(area / (double) pw, available / (double) ph);
             int dw = Math.max(1, (int) (pw * ratio)), dh = Math.max(1, (int) (ph * ratio));

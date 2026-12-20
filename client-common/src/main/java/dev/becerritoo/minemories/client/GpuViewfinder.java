@@ -99,18 +99,16 @@ public final class GpuViewfinder {
         source.copyColorFrom(output);
     }
 
-    /** 与 viewfinder.fsh 的四个 std140 vec4 同序。透视投影 ndcZ = m32 / 轴距 - m22。 */
+    /** 与 viewfinder.fsh 的四个 std140 vec4 同序。 */
     static void parameters(ByteBuffer data, PhotoProfile profile, double correction, double target, boolean peak,
                            int width, Matrix4f projection, boolean zeroToOne) {
-        if (projection.m23() != -1 || projection.m33() != 0 || !(projection.m32() > 0))
-            throw new IllegalArgumentException("不支持的取景投影");
+        var depth = DepthProjection.from(projection, zeroToOne);
         Optics lens = profile.optics();
         boolean known = target > 0;
         double focus = known ? Math.max(lens.minimumDistance(), target) : Double.POSITIVE_INFINITY;
         data.putFloat((float) profile.exposureGain(correction)).putFloat((float) profile.whiteBalanceRed())
                 .putFloat((float) profile.whiteBalanceBlue()).putFloat(peak && known ? 1 : 0);
-        data.putFloat((zeroToOne ? 1 : 2) / projection.m32())
-                .putFloat((projection.m22() - (zeroToOne ? 0 : 1)) / projection.m32())
+        data.putFloat(depth.scale()).putFloat(depth.offset())
                 .putFloat((float) (1 / lens.minimumDistance())).putFloat((float) (1 / focus));
         data.putFloat((float) lens.blurScale(focus, width)).putFloat(known && lens.depthOfField(profile.settings())
                 ? Optics.MAX_BLUR_RADIUS : 0).putFloat(profile.lens().ordinal()).putFloat(profile.stock().ordinal());

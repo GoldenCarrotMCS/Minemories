@@ -90,9 +90,8 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
         if (w < 3 || h < 3 || depth == null || depth.length < w * h) return;
         double target = settings.meters();
         if (settings.focus() == CaptureSettings.Focus.AFC) {
+            // 中心没有有效表面时按无穷远处理，不能让画面边缘的近物夺焦。
             target = centerDepth(depth, w, h);
-            if (!Double.isFinite(target) || target <= 0) target = nearestDepth(depth);
-            if (!Double.isFinite(target) || target <= 0) return;
         }
         double focus = Math.max(minimumDistance(), target);
         double scale = blurScale(focus, w);
@@ -201,16 +200,11 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
         return center[count / 2];
     }
 
-    private static double nearestDepth(double[] depth) {
-        double nearest = Double.POSITIVE_INFINITY;
-        for (double value : depth) if (Double.isFinite(value) && value > 0) nearest = Math.min(nearest, value);
-        return nearest;
-    }
-
     private static boolean acceptsNeighbor(double distance, double neighbor, double focus) {
         if (!Double.isFinite(distance) || distance <= 0 || !Double.isFinite(neighbor) || neighbor <= 0) return false;
-        if (distance < focus) return neighbor >= distance * 0.78;
-        return !(neighbor < focus && neighbor < distance * 0.90);
+        // 与取景着色器一致：屈光度差不超过 18%，且采样不能越过焦平面。
+        if (Math.abs(neighbor - distance) > 0.18 * neighbor) return false;
+        return !((distance < focus && neighbor > focus) || (distance > focus && neighbor < focus));
     }
 
     private record SampleDirection(double cos, double sin, double bladeWeight) { }

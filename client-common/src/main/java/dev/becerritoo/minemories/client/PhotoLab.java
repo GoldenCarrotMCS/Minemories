@@ -18,16 +18,38 @@ final class PhotoLab {
         try {
             BufferedImage image = ImageIO.read(new ByteArrayInputStream(source.pngBytes()));
             if (image == null) throw new IOException("PNG inválido");
-            var profile = PhotoProfile.fromToken(source.cameraCaptureToken());
-            if (source.plane() != null) source.plane().apply(image, profile);
             return image;
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }
     }
 
-    static BufferedImage proof(PhotoData source) {
-        BufferedImage image = decode(source);
+    /** A 保留未虚化原片，B 以同一原片的测光值处理；每次调参都从干净副本开始。 */
+    record Proof(BufferedImage original, BufferedImage focused, double correction) {
+        BufferedImage render(PhotoProfile profile) {
+            var copy = new BufferedImage(focused.getWidth(), focused.getHeight(), BufferedImage.TYPE_INT_RGB);
+            copy.setData(focused.getRaster());
+            profile.developCapture(copy, correction);
+            return copy;
+        }
+    }
+
+    static Proof proof(PhotoData source) {
+        var image = decode(source);
+        var profile = PhotoProfile.fromToken(source.cameraCaptureToken());
+        var original = thumbnail(image);
+        double correction = prepare(source, image, profile);
+        return new Proof(original, source.plane() == null ? original : thumbnail(image), correction);
+    }
+
+    // 不能用虚化、畸变后的图或缩略图反推曝光。导出也从原 PNG 以相同顺序计算。
+    private static double prepare(PhotoData source, BufferedImage image, PhotoProfile profile) {
+        double correction = profile.settings().correction(image);
+        if (source.plane() != null) source.plane().apply(image, profile);
+        return correction;
+    }
+
+    private static BufferedImage thumbnail(BufferedImage image) {
         double scale = Math.min(1, Math.min(480.0 / image.getWidth(), 320.0 / image.getHeight()));
         BufferedImage proof = new BufferedImage(Math.max(1, (int) (image.getWidth() * scale)),
                 Math.max(1, (int) (image.getHeight() * scale)), BufferedImage.TYPE_INT_RGB);
@@ -44,7 +66,8 @@ final class PhotoLab {
     static PhotoData develop(PhotoData source, PhotoProfile profile) {
         if (profile.equals(PhotoProfile.CLEAR)) return source;
         BufferedImage image = decode(source);
-        profile.developCapture(image);
+        double correction = prepare(source, image, profile);
+        profile.developCapture(image, correction);
         try (var bytes = new ByteArrayOutputStream()) {
             if (!ImageIO.write(image, "png", bytes)) throw new IOException("PNG no disponible");
             return new PhotoData(bytes.toByteArray(), image.getWidth(), image.getHeight(),

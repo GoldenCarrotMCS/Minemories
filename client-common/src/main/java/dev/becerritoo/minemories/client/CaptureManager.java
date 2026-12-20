@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.network.chat.Component;
+import org.joml.Matrix4f;
 
 /** 协调截图、隐藏和恢复 HUD，并把原图交给预览界面。 */
 public final class CaptureManager {
@@ -41,7 +42,7 @@ public final class CaptureManager {
             }
             waitingForCleanFrame = true;
         } else {
-            captureFramebuffer(client, sequence);
+            captureFramebuffer(client, sequence, null);
         }
         return true;
     }
@@ -54,25 +55,25 @@ public final class CaptureManager {
     }
 
     /** 相机令牌只从世界帧采集。等待普通干净 F2 时也跳过 EVF，但保留帧尾截图时机。 */
-    public static boolean captureWorld(Minecraft client) {
+    public static boolean captureWorld(Minecraft client, Matrix4f projection) {
         if (!waitingForCleanFrame) return false;
-        if (!captureToken.isEmpty()) finishWaiting(client);
+        if (!captureToken.isEmpty()) finishWaiting(client, projection);
         return true;
     }
 
     public static void afterFrameRendered(Minecraft client) {
         if (!waitingForCleanFrame) return;
-        if (captureToken.isEmpty()) finishWaiting(client);
+        if (captureToken.isEmpty()) finishWaiting(client, null);
         else if (client.level == null || client.player == null || client.gui.screen() != null) cancelWaiting(client);
     }
 
-    private static void finishWaiting(Minecraft client) {
+    private static void finishWaiting(Minecraft client, Matrix4f projection) {
         if (client.level == null || client.player == null || client.gui.screen() != null) {
             cancelWaiting(client);
             return;
         }
         restoreHud(client);
-        captureFramebuffer(client, captureSequence);
+        captureFramebuffer(client, captureSequence, projection);
     }
 
     public static void cancelWaiting(Minecraft client) {
@@ -87,16 +88,17 @@ public final class CaptureManager {
         if (client.gui.hud.isHidden() != previousHudHidden) client.gui.hud.toggle();
     }
 
-    private static void captureFramebuffer(Minecraft client, long sequence) {
+    private static void captureFramebuffer(Minecraft client, long sequence, Matrix4f projection) {
         String token = captureToken;
         PhotoProfile profile = token.isEmpty() ? PhotoProfile.CLEAR : PhotoProfile.fromToken(token);
         PendingCapture pending = null;
         try {
             // 在提交 GPU 回读前保存同一快门时刻的稀疏回退，异步失败时不得读取新的机位或世界。
-            DepthPlane fallback = token.isEmpty() ? null : FocusPlane.capture(client, profile);
+            boolean needsDepth = projection != null && profile.optics().depthOfField(profile.settings());
+            DepthPlane fallback = needsDepth ? FocusPlane.capture(client) : null;
             pending = new PendingCapture(client, token, sequence, fallback);
-            boolean depthScheduled = !token.isEmpty() && GpuDepthPlane.capture(client.gameRenderer.mainRenderTarget(),
-                    client.gameRenderer.mainCamera(), pending::depthReady);
+            boolean depthScheduled = needsDepth && GpuDepthPlane.capture(client.gameRenderer.mainRenderTarget(),
+                    projection, pending::depthReady);
             if (!depthScheduled) {
                 pending.depthReady(fallback);
             }

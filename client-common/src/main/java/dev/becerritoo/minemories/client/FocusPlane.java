@@ -1,6 +1,5 @@
 package dev.becerritoo.minemories.client;
 
-import dev.becerritoo.minemories.common.CaptureSettings;
 import dev.becerritoo.minemories.common.Optics;
 import dev.becerritoo.minemories.common.PhotoProfile;
 import java.awt.image.BufferedImage;
@@ -16,10 +15,7 @@ final class FocusPlane implements DepthPlane {
 
     private FocusPlane() { }
 
-    static FocusPlane capture(Minecraft client, PhotoProfile profile) {
-        var lens = profile.optics();
-        if (lens.aperture() >= 5 || (lens.mm() == 35 && lens.mode() == Optics.Mode.AUTO
-                && profile.settings().focus() == CaptureSettings.Focus.AFC)) return null;
+    static FocusPlane capture(Minecraft client) {
         var camera = client.gameRenderer.mainCamera();
         var target = client.gameRenderer.mainRenderTarget();
         Vec3 eye = camera.position(), forward = new Vec3(camera.forwardVector());

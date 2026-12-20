@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.18]
+
+Versión de desarrollo, no publicada. Visor y disparo comparten la conversión de profundidad invertida. El cielo ya no se interpreta como un objeto en el plano lejano y el AF-C sin sujeto central no enfoca un objeto lateral. Se evita la lectura de profundidad cuando no hay desenfoque. En el laboratorio, A muestra el original sin desenfoque; B y la exportación miden el PNG original antes de aplicar la óptica y el revelado. Pendiente de pruebas en el juego.
+
 ## [2.2.0-review.1.dev.17]
 
 Versión de desarrollo, no publicada. El visor Java procesa color y profundidad en la GPU para previsualizar exposición, balance de blancos, filtros, película y desenfoque. La vista profesional resalta los bordes enfocados; la vista simple conserva la medición. El disparo toma el fotograma original antes de que el HUD 3D pueda borrar la profundidad. F2 conserva su ruta. Si falla el visor se mantiene la imagen original. Pendientes las pruebas visuales y de rendimiento en el juego.

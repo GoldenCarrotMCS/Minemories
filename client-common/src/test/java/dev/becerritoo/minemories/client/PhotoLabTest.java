@@ -45,7 +45,7 @@ class PhotoLabTest {
         var profile = new PhotoProfile(PhotoProfile.Lens.CLEAR, 0, 0, 0, false,
                 Optics.dial(85, Optics.Mode.AUTO, 2, 2, 0));
         var source = new PhotoData(out.toByteArray(), 170, 136, 1L, profile.captureToken("nonce"));
-        assertEquals(170, PhotoLab.proof(source).getWidth());
+        assertEquals(170, PhotoLab.proof(source).original().getWidth());
         var developed = PhotoLab.develop(source, profile);
         assertEquals(170, developed.width());
         assertEquals(136, developed.height());
@@ -59,7 +59,7 @@ class PhotoLabTest {
         var bytes = new ByteArrayOutputStream();
         ImageIO.write(image, "png", bytes);
         var original = new PhotoData(bytes.toByteArray(), 640, 320, 123L, "session");
-        assertEquals(480, PhotoLab.proof(original).getWidth());
+        assertEquals(480, PhotoLab.proof(original).original().getWidth());
         var result = PhotoLab.develop(original, new PhotoProfile(PhotoProfile.Lens.SILVER, 0, 0, 0, false));
         assertEquals("session", result.cameraCaptureToken());
         assertEquals(123L, result.capturedAtEpochMillis());
@@ -69,6 +69,28 @@ class PhotoLabTest {
         assertEquals((pixel >> 16) & 255, pixel & 255);
         assertArrayEquals(bytes.toByteArray(), original.pngBytes());
         assertSame(original, PhotoLab.develop(original, PhotoProfile.CLEAR));
+    }
+
+    @Test void darkroomAndExportMeterRawNegativeBeforeDepthAndPreserveOriginal() throws Exception {
+        var raw = new BufferedImage(640, 320, BufferedImage.TYPE_INT_RGB);
+        var bytes = new ByteArrayOutputStream();
+        ImageIO.write(raw, "png", bytes);
+        var settings = new CaptureSettings(CaptureSettings.Meter.SPOT, 5500, CaptureSettings.Focus.MF, 20);
+        var profile = new PhotoProfile(PhotoProfile.Lens.CLEAR, 0, 0, 0, false,
+                new Optics(85, Optics.Mode.A, 0, 4, 0), FilmStock.INSTANT, settings);
+        // 刻意让景深处理改变测光区亮度，能区分先测光与处理后重新测光。
+        DepthPlane plane = (image, look) -> {
+            for (int y = 0; y < image.getHeight(); y++) for (int x = 0; x < image.getWidth(); x++)
+                image.setRGB(x, y, 0x606060);
+        };
+        var source = new PhotoData(bytes.toByteArray(), 640, 320, 42, profile.captureToken("session"), plane);
+        var proof = PhotoLab.proof(source);
+        assertEquals(2, proof.correction());
+        int preview = proof.render(profile).getRGB(240, 120);
+        assertTrue((preview & 255) > 160);
+        assertEquals(0xff000000, proof.original().getRGB(240, 120));
+        var output = ImageIO.read(new ByteArrayInputStream(PhotoLab.develop(source, profile).pngBytes()));
+        assertEquals(preview, output.getRGB(320, 160));
     }
 
     @Test void viewfinderUploadsLinearExposureAndRgbInsteadOfHudTint() {

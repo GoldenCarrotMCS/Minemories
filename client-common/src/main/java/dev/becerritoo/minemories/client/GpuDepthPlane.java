@@ -4,18 +4,13 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.GpuFormat;
-import dev.becerritoo.minemories.common.Optics;
 import dev.becerritoo.minemories.common.PhotoProfile;
 import java.awt.image.BufferedImage;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
-import net.minecraft.client.Camera;
 import org.joml.Matrix4f;
-import org.joml.Vector3f;
-import org.joml.Vector3fc;
-import org.joml.Vector4f;
 
 /** 从同一主 RenderTarget 异步读取高质量深度，失败时由 CaptureManager 使用同帧射线回退。 */
 final class GpuDepthPlane implements DepthPlane {
@@ -31,7 +26,7 @@ final class GpuDepthPlane implements DepthPlane {
         this.depth = depth;
     }
 
-    static boolean capture(RenderTarget source, Camera camera, Consumer<DepthPlane> callback) {
+    static boolean capture(RenderTarget source, Matrix4f projection, Consumer<DepthPlane> callback) {
         if (READING.get() || source.getDepthTexture() == null || RenderSystem.tryGetDevice() == null) return false;
         if (!READING.compareAndSet(false, true)) return false;
         final GpuFormat format;
@@ -40,9 +35,7 @@ final class GpuDepthPlane implements DepthPlane {
         final int sampleWidth;
         final int sampleHeight;
         final int bytes;
-        final Matrix4f inverse;
-        final Vector3fc forward;
-        final boolean zeroToOne;
+        final DepthProjection transform;
         try {
             format = source.getDepthTexture().getFormat();
             if (!isSupported(format)) {
@@ -59,12 +52,7 @@ final class GpuDepthPlane implements DepthPlane {
             sampleHeight = Math.max(1, Math.min(sourceHeight,
                     (int) Math.round(sourceHeight * sampleWidth / (double) sourceWidth)));
             bytes = Math.multiplyExact(Math.multiplyExact(sourceWidth, sourceHeight), format.blockSize());
-            inverse = camera.getViewRotationProjectionMatrix(new Matrix4f()).invert();
-            // Camera.forwardVector() is backed by the live camera object. Copy the values
-            // before scheduling the asynchronous readback so a later camera move cannot
-            // change the projection used for this shutter moment.
-            forward = new Vector3f(camera.forwardVector());
-            zeroToOne = RenderSystem.getDevice().getDeviceInfo().isZZeroToOne();
+            transform = DepthProjection.from(projection, RenderSystem.getDevice().getDeviceInfo().isZZeroToOne());
         } catch (RuntimeException failure) {
             READING.set(false);
             System.getLogger("Minemories").log(System.Logger.Level.WARNING,
@@ -82,8 +70,7 @@ final class GpuDepthPlane implements DepthPlane {
                         DepthPlane plane = null;
                         try (var mapped = submittedBuffer.map(true, false)) {
                             ByteBuffer data = mapped.data().order(ByteOrder.nativeOrder());
-                            plane = decode(data, sourceWidth, sourceHeight, sampleWidth, sampleHeight, format,
-                                    inverse, forward, zeroToOne);
+                            plane = decode(data, sourceWidth, sourceHeight, sampleWidth, sampleHeight, format, transform);
                         } catch (RuntimeException failure) {
                             System.getLogger("Minemories").log(System.Logger.Level.WARNING,
                                     "无法读取客户端深度，回退到同帧稀疏射线", failure);
@@ -133,9 +120,8 @@ final class GpuDepthPlane implements DepthPlane {
         };
     }
 
-    private static DepthPlane decode(ByteBuffer data, int sourceWidth, int sourceHeight,
-                                     int sampleWidth, int sampleHeight, GpuFormat format, Matrix4f inverse,
-                                     Vector3fc forward, boolean zeroToOne) {
+    static GpuDepthPlane decode(ByteBuffer data, int sourceWidth, int sourceHeight,
+                                int sampleWidth, int sampleHeight, GpuFormat format, DepthProjection transform) {
         int block = format.blockSize();
         long required = (long) sourceWidth * sourceHeight * block;
         if (required > data.capacity()) throw new IllegalArgumentException("深度缓冲区长度不足");
@@ -148,53 +134,31 @@ final class GpuDepthPlane implements DepthPlane {
             int centerY = Math.min(sourceHeight - 1, Math.max(0,
                     (int) ((y + 0.5) * sourceHeight / sampleHeight)));
             depth[y * sampleWidth + x] = chooseDepth(
-                    project(data, sourceWidth, sourceHeight, centerX, centerY, block, format.name(),
-                            inverse, forward, zeroToOne),
+                    project(data, sourceWidth, sourceHeight, centerX, centerY, block, format.name(), transform),
                     project(data, sourceWidth, sourceHeight, centerX - probeX, centerY - probeY, block,
-                            format.name(), inverse, forward, zeroToOne),
+                            format.name(), transform),
                     project(data, sourceWidth, sourceHeight, centerX + probeX, centerY - probeY, block,
-                            format.name(), inverse, forward, zeroToOne),
+                            format.name(), transform),
                     project(data, sourceWidth, sourceHeight, centerX - probeX, centerY + probeY, block,
-                            format.name(), inverse, forward, zeroToOne),
+                            format.name(), transform),
                     project(data, sourceWidth, sourceHeight, centerX + probeX, centerY + probeY, block,
-                            format.name(), inverse, forward, zeroToOne));
+                            format.name(), transform));
         }
         return new GpuDepthPlane(sampleWidth, sampleHeight, depth);
     }
 
     private static double project(ByteBuffer data, int sourceWidth, int sourceHeight, int x, int y, int block,
-                                  String format, Matrix4f inverse, Vector3fc forward, boolean zeroToOne) {
+                                  String format, DepthProjection transform) {
         x = Math.clamp(x, 0, sourceWidth - 1);
         y = Math.clamp(y, 0, sourceHeight - 1);
         int row = sourceHeight - 1 - y;
         double normalized = readDepth(data, (row * sourceWidth + x) * block, format);
-        float ndc = (float) (zeroToOne ? normalized : normalized * 2 - 1);
-        Vector4f point = new Vector4f((float) ((x + 0.5) / sourceWidth * 2 - 1),
-                (float) (1 - (y + 0.5) / sourceHeight * 2), ndc, 1).mul(inverse);
-        if (!Float.isFinite(point.w) || Math.abs(point.w) < 1e-7f) return Double.POSITIVE_INFINITY;
-        point.div(point.w);
-        double distance = point.x * forward.x() + point.y * forward.y() + point.z * forward.z();
-        return Optics.viewDistance(distance, 1);
-    }
-
-    static double chooseDepth(double[] values) {
-        int finite = 0;
-        double nearest = Double.POSITIVE_INFINITY;
-        double farthest = 0;
-        double sum = 0;
-        for (double value : values) {
-            if (!Double.isFinite(value) || value <= 0) continue;
-            finite++;
-            nearest = Math.min(nearest, value);
-            farthest = Math.max(farthest, value);
-            sum += value;
-        }
-        if (finite == 0) return Double.POSITIVE_INFINITY;
-        if (farthest > nearest * 1.18) return nearest;
-        return sum / finite;
+        return transform.meters(normalized);
     }
 
     static double chooseDepth(double first, double second, double third, double fourth, double fifth) {
+        // 中心是清空的天空时，不把角落里的树梢扩张到天空上。
+        if (first == Double.POSITIVE_INFINITY) return first;
         double nearest = Double.POSITIVE_INFINITY;
         double farthest = 0;
         double sum = 0;
@@ -210,16 +174,12 @@ final class GpuDepthPlane implements DepthPlane {
     }
 
     private static double readDepth(ByteBuffer data, int offset, String format) {
-        double value = switch (format) {
+        return switch (format) {
             case "D32_FLOAT", "R32_FLOAT" -> data.getFloat(offset);
             case "D16_UNORM" -> Short.toUnsignedInt(data.getShort(offset)) / 65535.0;
             case "D24_UNORM_S8_UINT" -> (data.getInt(offset) & 0x00ffffff) / 16777215.0;
             default -> throw new IllegalArgumentException("不支持的 GPU 深度格式: " + format);
         };
-        if (!Double.isFinite(value) || value < 0 || value > 1) {
-            throw new IllegalArgumentException("异常 GPU 深度值: " + value);
-        }
-        return value;
     }
 
     @Override
@@ -233,7 +193,7 @@ final class GpuDepthPlane implements DepthPlane {
         profile.optics().focus(image, field, profile.settings());
     }
 
-    private double reconstruct(int x, int y, int outputWidth, int outputHeight) {
+    double reconstruct(int x, int y, int outputWidth, int outputHeight) {
         double gx = (x + 0.5) * width / outputWidth - 0.5;
         double gy = (y + 0.5) * height / outputHeight - 0.5;
         int x0 = Math.clamp((int) Math.floor(gx), 0, width - 1);
@@ -246,27 +206,24 @@ final class GpuDepthPlane implements DepthPlane {
         double v10 = depth[y0 * width + x1];
         double v01 = depth[y1 * width + x0];
         double v11 = depth[y1 * width + x1];
-        return edgeAwareBlend(v00, (1 - tx) * (1 - ty), v10, tx * (1 - ty),
+        // 先确定最近网格所属的表面；断层两侧不能因邻点权重为零仍被近景覆盖。
+        double anchor = ty < 0.5 ? (tx < 0.5 ? v00 : v10) : (tx < 0.5 ? v01 : v11);
+        if (!Double.isFinite(anchor)) return Double.POSITIVE_INFINITY;
+        return edgeAwareBlend(anchor, v00, (1 - tx) * (1 - ty), v10, tx * (1 - ty),
                 v01, (1 - tx) * ty, v11, tx * ty);
     }
 
-    private static double edgeAwareBlend(double v00, double w00, double v10, double w10,
+    private static double edgeAwareBlend(double anchor, double v00, double w00, double v10, double w10,
                                          double v01, double w01, double v11, double w11) {
-        double nearest = Double.POSITIVE_INFINITY;
-        double farthest = 0;
-        if (Double.isFinite(v00) && v00 > 0) { nearest = Math.min(nearest, v00); farthest = Math.max(farthest, v00); }
-        if (Double.isFinite(v10) && v10 > 0) { nearest = Math.min(nearest, v10); farthest = Math.max(farthest, v10); }
-        if (Double.isFinite(v01) && v01 > 0) { nearest = Math.min(nearest, v01); farthest = Math.max(farthest, v01); }
-        if (Double.isFinite(v11) && v11 > 0) { nearest = Math.min(nearest, v11); farthest = Math.max(farthest, v11); }
-        if (!Double.isFinite(nearest)) return Double.POSITIVE_INFINITY;
-        if (farthest > nearest * 1.18) return nearest;
-        double sum = 0;
-        double total = 0;
-        if (Double.isFinite(v00) && v00 > 0) { sum += v00 * w00; total += w00; }
-        if (Double.isFinite(v10) && v10 > 0) { sum += v10 * w10; total += w10; }
-        if (Double.isFinite(v01) && v01 > 0) { sum += v01 * w01; total += w01; }
-        if (Double.isFinite(v11) && v11 > 0) { sum += v11 * w11; total += w11; }
-        return total > 0 ? sum / total : nearest;
+        double sum = 0, total = 0;
+        if (sameSurface(anchor, v00)) { sum += v00 * w00; total += w00; }
+        if (sameSurface(anchor, v10)) { sum += v10 * w10; total += w10; }
+        if (sameSurface(anchor, v01)) { sum += v01 * w01; total += w01; }
+        if (sameSurface(anchor, v11)) { sum += v11 * w11; total += w11; }
+        return total > 0 ? sum / total : anchor;
+    }
+
+    private static boolean sameSurface(double anchor, double neighbor) {
+        return neighbor >= anchor / 1.18 && neighbor <= anchor * 1.18;
     }
 }
-

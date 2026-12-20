@@ -180,9 +180,14 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
      * 缩略图测光只调用 developPreview，不会重复处理原始捕获源。
      */
     public void developCapture(BufferedImage image) {
+        developCapture(image, settings.correction(image));
+    }
+
+    /** 客户端暗房与全尺寸导出传入同一原始世界帧的测光补偿。 */
+    public void developCapture(BufferedImage image, double meteringCorrection) {
         if (equals(CLEAR)) return;
         optics.applyLensEffects(image);
-        develop(image);
+        develop(image, meteringCorrection, true);
     }
 
     private static int channel(double value) {
