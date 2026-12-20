@@ -86,4 +86,13 @@ class PhotoLabTest {
         assertTrue(warmTint.balanceAlpha() > 0);
         assertTrue(coolTint.balanceAlpha() > 0);
     }
+
+    @Test void meterPreviewUsesTheProductionPreviewPathForExposure() {
+        int[] pixels = new int[160 * 96];
+        java.util.Arrays.fill(pixels, 0xc0c0c0);
+        var profile = new PhotoProfile(PhotoProfile.Lens.CLEAR, 2, 0, 0, false);
+        var sample = ViewfinderMeter.measure(pixels, profile);
+        assertTrue(sample.bins()[31] > 0);
+        assertTrue(sample.clipped() > 0);
+    }
 }
