@@ -6,6 +6,7 @@ import net.minecraft.util.Util;
 import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.StandardOpenOption;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -27,7 +28,11 @@ final class PhotoStorage {
             try {
                 Files.createDirectories(directory);
                 String base = NAME.format(Instant.ofEpochMilli(photo.capturedAtEpochMillis()));
-                return writeUnique(directory, base, photo.pngBytes());
+                Path image = writeUnique(directory, base, photo.pngBytes());
+                Path metadata = image.resolveSibling(image.getFileName().toString().replaceFirst("\\.png$", ".json"));
+                Files.writeString(metadata, metadataJson(photo), StandardCharsets.UTF_8,
+                        StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+                return image;
             } catch (IOException exception) {
                 throw new IllegalStateException(exception.getMessage(), exception);
             }
@@ -43,5 +48,14 @@ final class PhotoStorage {
                 // 同秒保存的另一个任务已经占用该名称。
             }
         }
+    }
+
+    static String metadataJson(PhotoData photo) {
+        return "{\n"
+                + "  \"format\": \"PNG\",\n"
+                + "  \"width\": " + photo.width() + ",\n"
+                + "  \"height\": " + photo.height() + ",\n"
+                + "  \"capturedAtEpochMillis\": " + photo.capturedAtEpochMillis() + ",\n"
+                + "  \"cameraCapture\": " + photo.cameraCapture() + "\n}";
     }
 }

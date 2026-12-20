@@ -18,4 +18,13 @@ class PhotoStorageTest {
             assertTrue(Files.exists(directory.resolve("same_2.png")));
         }
     }
+
+    @Test void metadataOmitsCaptureTokenAndLocation(@TempDir Path directory) {
+        var photo = new PhotoData(new byte[] {1, 2}, 2, 1, 1234L, "secret-token");
+        String metadata = PhotoStorage.metadataJson(photo);
+        assertTrue(metadata.contains("\"width\": 2"));
+        assertTrue(metadata.contains("\"cameraCapture\": true"));
+        assertFalse(metadata.contains("secret-token"));
+        assertFalse(metadata.contains("location"));
+    }
 }
