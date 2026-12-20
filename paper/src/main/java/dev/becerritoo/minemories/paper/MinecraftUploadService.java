@@ -22,18 +22,20 @@ final class MinecraftUploadService implements AutoCloseable {
     private final TicketService tickets;
     private final UploadRateLimiter rateLimiter;
     private final DiscordDelivery discord;
+    private final PhotoAssetStore assets;
     /** 从接收首包到主线程交付结束期间占用的并发名额。 */
     private final Semaphore activeSlots;
     private final Map<UUID, IncomingUpload> incoming = new HashMap<>();
     private volatile boolean closed;
 
     MinecraftUploadService(MinemoriesPlugin plugin, Settings settings, TicketService tickets,
-                           UploadRateLimiter rateLimiter, DiscordDelivery discord) {
+                           UploadRateLimiter rateLimiter, DiscordDelivery discord, PhotoAssetStore assets) {
         this.plugin = plugin;
         this.settings = settings;
         this.tickets = tickets;
         this.rateLimiter = rateLimiter;
         this.discord = discord;
+        this.assets = assets;
         this.activeSlots = new Semaphore(settings.maxConcurrentUploads());
     }
 
@@ -174,6 +176,10 @@ final class MinecraftUploadService implements AutoCloseable {
             try {
                 ImageSanitizer.SanitizedImage image = ImageSanitizer.sanitize(
                         upload.imageBytes(), "image/jpeg", settings);
+                if (closed) return;
+                if (upload.photoId != null) {
+                    assets.persist(upload.photoId, image);
+                }
                 if (closed) return;
                 if (print) {
                     byte[] mural = upload.muralPixels();
@@ -337,3 +343,4 @@ final class MinecraftUploadService implements AutoCloseable {
         }
     }
 }
+

@@ -31,6 +31,7 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
     private Settings settings;
     private CameraItems items;
     private MinecraftUploadService uploadService;
+    private PhotoAssetStore assets;
     private DiscordSrvBridge discordSrv;
     private DiscordDelivery discordDelivery;
     private AuthMeBridge authMe;
@@ -80,6 +81,7 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
     @Override
     public void onDisable() {
         stopUploadService();
+        if (assets != null) { assets.close(); assets = null; }
         stopCameraService();
         tickets.clear();
         onlinePlayers.clear();
@@ -105,6 +107,7 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
             return false;
         }
         stopUploadService();
+        if (assets != null) { assets.close(); assets = null; }
         stopCameraService();
         tickets.clear();
         settings = candidate;
@@ -133,7 +136,8 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
         if (settings.requireDiscordLink() && !discordSrv.available()) {
             getLogger().warning("Se exige vinculación con DiscordSRV, pero DiscordSRV no está disponible; no se emitirán tickets.");
         }
-        uploadService = new MinecraftUploadService(this, settings, tickets, rateLimiter, discordDelivery);
+        if (assets == null) assets = new PhotoAssetStore(getDataFolder().toPath());
+        uploadService = new MinecraftUploadService(this, settings, tickets, rateLimiter, discordDelivery, assets);
         getLogger().info("Transporte de fotografías activo mediante la conexión de Minecraft; destino: "
                 + (discordDelivery == null ? "solo impresiones Instax" : discordDelivery.description()) + ".");
     }
@@ -365,3 +369,4 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
         return discordSrv == null ? null : discordSrv.discordId(player.getUniqueId());
     }
 }
+
