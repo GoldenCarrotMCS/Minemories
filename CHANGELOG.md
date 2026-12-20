@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.13]
+
+Versión de desarrollo, no publicada. El visor reutiliza PhotoProfile para la exposición, el balance de blancos, la curva de lente y la película en su muestra de 160×96, omite grano y viñeta en esa ruta ligera y deriva el tinte HUD de las mismas ganancias de balance de blancos. Las respuestas obsoletas del medidor se descartan y los fallos vuelven a intentarse tras una breve espera. Amplía las pruebas de previsualización y del almacén de activos Paper, incluidos los tres tamaños de miniatura y la revisión SHA-256. Esta ruta sigue siendo una previsualización de baja frecuencia, no un postprocesado GPU completo, y requiere validación visual en Minecraft 26.3.
+
 ## [2.2.0-review.1.dev.9]
 
 Versión de desarrollo, no publicada. Aunque falle el cierre del búfer de profundidad GPU, la captura restablece el estado de lectura y notifica la ruta de profundidad alternativa para que una excepción de recursos no bloquee las siguientes fotografías.

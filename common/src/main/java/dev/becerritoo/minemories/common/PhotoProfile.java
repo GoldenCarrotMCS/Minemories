@@ -100,11 +100,24 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
 
     /** 在相纸边框与地图量化前冲洗。仅修改调用方提供的工作副本。 */
     public void develop(BufferedImage image) {
+        develop(image, settings.correction(image), true);
+    }
+
+    /**
+     * 取景器使用的低成本共享成像路径。它复用正式冲洗的曝光、白平衡、镜片和胶片曲线，
+     * 省略颗粒与暗角，避免在 160×96 的低频取样上制造额外噪声。该方法不读取世界，
+     * 也不会修改正式快门的原始捕获源。
+     */
+    public void developPreview(BufferedImage image, double meteringCorrection) {
+        develop(image, meteringCorrection, false);
+    }
+
+    private void develop(BufferedImage image, double meteringCorrection, boolean finishing) {
         if (equals(CLEAR)) return;
         int width = image.getWidth(), height = image.getHeight();
         // sRGB -> 线性曝光 -> sRGB，查表避免逐像素 pow。
-        double compensation = settings.correction(image);
-        double gain = Math.pow(2, Math.clamp(exposureStops(compensation), -6.0, 6.0));
+        double correction = Double.isFinite(meteringCorrection) ? meteringCorrection : 0;
+        double gain = Math.pow(2, Math.clamp(exposureStops(correction), -6.0, 6.0));
         double[] tone = new double[256];
         for (int i = 0; i < tone.length; i++) {
             double s = i / 255.0;
@@ -145,11 +158,11 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
                 }
                 double dx = (x + 0.5) * 2 / width - 1;
                 double radius = dx * dx + dy * dy;
-                double light = vignette ? 1 - 0.115 * radius * radius : 1;
+                double light = finishing && vignette ? 1 - 0.115 * radius * radius : 1;
                 // 同一位置的颗粒固定，不因 A/B 切换或重复冲洗而闪烁。
                 int hash = (x * 0x1f123bb5 ^ y * 0x5f356495);
                 hash = (hash ^ (hash >>> 16)) * 0x45d9f3b;
-                double noise = (grain + optics.iso() * 0.38) * ((hash >>> 24) - 127.5) / 16;
+                double noise = finishing ? (grain + optics.iso() * 0.38) * ((hash >>> 24) - 127.5) / 16 : 0;
                 row[x] = (pixel & 0xff000000) | channel(r * light + noise) << 16
                         | channel(g * light + noise) << 8 | channel(b * light + noise);
             }

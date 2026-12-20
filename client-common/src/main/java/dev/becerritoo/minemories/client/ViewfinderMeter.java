@@ -4,6 +4,7 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.renderpearl.api.GpuFormat;
 import dev.becerritoo.minemories.common.PhotoProfile;
+import dev.becerritoo.minemories.common.Protocol;
 import java.awt.image.BufferedImage;
 import net.minecraft.client.Screenshot;
 
@@ -15,7 +16,8 @@ public final class ViewfinderMeter {
     private static volatile Sample sample;
     private static volatile boolean reading;
     private static long next;
-    private static boolean failed;
+    private static volatile long retryAfter;
+    private static volatile long generation;
 
     private ViewfinderMeter() { }
     static Sample sample() { return sample; }
@@ -26,7 +28,7 @@ public final class ViewfinderMeter {
             return;
         }
         long now = System.nanoTime();
-        if (failed || reading || now < next) return;
+        if (reading || now < next || now < retryAfter) return;
         next = now + 200_000_000L;
         var status = CameraAimController.status();
         if (status == null) return;
@@ -35,15 +37,16 @@ public final class ViewfinderMeter {
                     source.hasDepth() ? source.getDepthTexture().getFormat() : null);
             source.blitAndBlendToTexture(target.getColorTextureView(), target.getDepthTextureView());
             reading = true;
+            long requestGeneration = generation;
             Screenshot.takeScreenshot(target, image -> {
                 try (image) {
-                    if (status == CameraAimController.status()) {
+                    if (acceptsSample(requestGeneration, generation, CameraAimController.metering(),
+                            status, CameraAimController.status())) {
                         sample = measure(image.getPixels(), status.profile());
-                        failed = false;
                     }
                 } catch (RuntimeException failure) {
-                    failed = true;
                     sample = null;
+                    retryAfter = System.nanoTime() + 1_000_000_000L;
                     System.getLogger("Minemories").log(System.Logger.Level.WARNING, "无法读取取景亮度", failure);
                 } finally {
                     reading = false;
@@ -51,14 +54,15 @@ public final class ViewfinderMeter {
             });
         } catch (RuntimeException failure) {
             reading = false;
-            failed = true;
+            retryAfter = now + 1_000_000_000L;
             System.getLogger("Minemories").log(System.Logger.Level.WARNING, "取景亮度采样不可用", failure);
         }
     }
 
     public static void release() {
         sample = null;
-        failed = false;
+        retryAfter = 0;
+        generation++;
         if (target != null && !reading) {
             next = 0;
             target.destroyBuffers();
@@ -71,7 +75,7 @@ public final class ViewfinderMeter {
         BufferedImage frame = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
         frame.setRGB(0, 0, w, h, rgb, 0, W);
         double correction = profile.settings().correction(frame);
-        profile.develop(frame);
+        profile.developPreview(frame, correction);
         int[] bins = new int[32];
         boolean[] highlights = new boolean[32 * 18];
         int clipped = 0, peak = 1;
@@ -85,5 +89,10 @@ public final class ViewfinderMeter {
             }
         }
         return new Sample(bins, peak, Math.round(100f * clipped / (w * h)), correction, highlights);
+    }
+
+    static boolean acceptsSample(long requestGeneration, long currentGeneration, boolean metering,
+                                 Protocol.CameraStatus requestedStatus, Protocol.CameraStatus currentStatus) {
+        return requestGeneration == currentGeneration && metering && requestedStatus == currentStatus;
     }
 }

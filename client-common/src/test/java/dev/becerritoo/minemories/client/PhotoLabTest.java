@@ -67,4 +67,41 @@ class PhotoLabTest {
         assertArrayEquals(bytes.toByteArray(), original.pngBytes());
         assertSame(original, PhotoLab.develop(original, PhotoProfile.CLEAR));
     }
+
+    @Test void viewfinderTintUsesSharedWhiteBalanceGains() {
+        var warm = new PhotoProfile(PhotoProfile.Lens.CLEAR, 0, 1, 0, false,
+                Optics.STANDARD, FilmStock.INSTANT,
+                new dev.becerritoo.minemories.common.CaptureSettings(
+                        dev.becerritoo.minemories.common.CaptureSettings.Meter.OFF, 6500,
+                        dev.becerritoo.minemories.common.CaptureSettings.Focus.AFC, 0));
+        var cool = new PhotoProfile(PhotoProfile.Lens.CLEAR, 0, -1, 0, false,
+                Optics.STANDARD, FilmStock.INSTANT,
+                new dev.becerritoo.minemories.common.CaptureSettings(
+                        dev.becerritoo.minemories.common.CaptureSettings.Meter.OFF, 4500,
+                        dev.becerritoo.minemories.common.CaptureSettings.Focus.AFC, 0));
+        var warmTint = Viewfinder.previewTint(warm, 0);
+        var coolTint = Viewfinder.previewTint(cool, 0);
+        assertEquals(0xff9b38, warmTint.balanceColor());
+        assertEquals(0x38b8ff, coolTint.balanceColor());
+        assertTrue(warmTint.balanceAlpha() > 0);
+        assertTrue(coolTint.balanceAlpha() > 0);
+    }
+
+    @Test void meterPreviewUsesTheProductionPreviewPathForExposure() {
+        int[] pixels = new int[160 * 96];
+        java.util.Arrays.fill(pixels, 0xc0c0c0);
+        var profile = new PhotoProfile(PhotoProfile.Lens.CLEAR, 2, 0, 0, false);
+        var sample = ViewfinderMeter.measure(pixels, profile);
+        assertTrue(sample.bins()[31] > 0);
+        assertTrue(sample.clipped() > 0);
+    }
+
+    @Test void staleMeterCallbacksCannotRestoreExitedPreviewState() {
+        var status = new Protocol.CameraStatus(PhotoProfile.CLEAR, 1, 1, 1);
+        assertTrue(ViewfinderMeter.acceptsSample(4, 4, true, status, status));
+        assertFalse(ViewfinderMeter.acceptsSample(3, 4, true, status, status));
+        assertFalse(ViewfinderMeter.acceptsSample(4, 4, false, status, status));
+        assertFalse(ViewfinderMeter.acceptsSample(4, 4, true, status,
+                new Protocol.CameraStatus(PhotoProfile.CLEAR, 1, 1, 1)));
+    }
 }
