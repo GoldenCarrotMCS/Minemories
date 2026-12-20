@@ -36,7 +36,7 @@ final class PhotoLab {
 
     static Proof proof(PhotoData source) {
         var image = decode(source);
-        var profile = PhotoProfile.fromToken(source.cameraCaptureToken());
+        var profile = source.profile();
         var original = thumbnail(image);
         double correction = prepare(source, image, profile);
         return new Proof(original, source.plane() == null ? original : thumbnail(image), correction);
@@ -44,8 +44,8 @@ final class PhotoLab {
 
     // 不能用虚化、畸变后的图或缩略图反推曝光。导出也从原 PNG 以相同顺序计算。
     private static double prepare(PhotoData source, BufferedImage image, PhotoProfile profile) {
-        double correction = profile.settings().correction(image);
-        if (source.plane() != null) source.plane().apply(image, profile);
+        double correction = profile.settings().correction(image, source.shot().u(), source.shot().v());
+        if (source.plane() != null) source.plane().apply(image, profile, source.shot().u(), source.shot().v());
         return correction;
     }
 
@@ -71,7 +71,7 @@ final class PhotoLab {
         try (var bytes = new ByteArrayOutputStream()) {
             if (!ImageIO.write(image, "png", bytes)) throw new IOException("PNG no disponible");
             return new PhotoData(bytes.toByteArray(), image.getWidth(), image.getHeight(),
-                    source.capturedAtEpochMillis(), source.cameraCaptureToken());
+                    source.capturedAtEpochMillis(), source.cameraCaptureToken(), null, source.exposure());
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }

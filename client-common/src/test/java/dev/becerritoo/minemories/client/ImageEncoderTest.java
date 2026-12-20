@@ -13,6 +13,17 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ImageEncoderTest {
+    @Test void cameraKeepsPortraitResolutionPastSoftTarget() throws Exception {
+        var source = new BufferedImage(1080, 1920, BufferedImage.TYPE_INT_RGB);
+        var bytes = new ByteArrayOutputStream();
+        ImageIO.write(source, "png", bytes);
+        var encoded = ImageEncoder.prepare(new PhotoData(bytes.toByteArray(), 1080, 1920, 1, "camera"),
+                new ImageEncoder.Limits(500 * 1024, 1024, 1920, 1080, .95f));
+        assertEquals(1080, encoded.width());
+        assertEquals(1920, encoded.height());
+        assertTrue(encoded.bytes().length <= 500 * 1024);
+    }
+
     @Test
     void constrainsAHighEntropyCapture() throws Exception {
         int width = 1280;

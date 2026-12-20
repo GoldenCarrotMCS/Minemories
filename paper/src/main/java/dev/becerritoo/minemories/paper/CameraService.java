@@ -820,7 +820,7 @@ final class CameraService implements Listener, AutoCloseable {
         if (action == Protocol.RearAction.SHOOT) {
             rear.remove(id);
             if (player.isSneaking() || !cameraReady(player, camera)) return;
-            startTimer(player, camera, true, null, false, session.aim().distance());
+            startTimer(player, camera, true, null, false, session.aim().distance(), session.session());
             return;
         }
         PhotoProfile look;
@@ -1106,11 +1106,16 @@ final class CameraService implements Listener, AutoCloseable {
 
     private void startTimer(Player player, CameraStore.CameraRecord camera, boolean clientShutter,
                             Location anchor, boolean fromMenu, int locked) {
+        startTimer(player, camera, clientShutter, anchor, fromMenu, locked, 0);
+    }
+
+    private void startTimer(Player player, CameraStore.CameraRecord camera, boolean clientShutter,
+                            Location anchor, boolean fromMenu, int locked, int rearId) {
         UUID id = player.getUniqueId();
         if (timers.containsKey(id)) return;
         int delay = anchor == null ? panel.delay(player) : 10;
         if (delay == 0) {
-            expose(player, camera, clientShutter, locked);
+            expose(player, camera, clientShutter, locked, rearId);
             return;
         }
         // 倒计时不申请票据或扣片。倒计时结束时校验同一相机，再按当时的视角拍摄。
@@ -1132,7 +1137,7 @@ final class CameraService implements Listener, AutoCloseable {
                     var check = validateCamera(player.getInventory().getItemInMainHand());
                     if (check.valid() && check.record().id().equals(camera.id())
                             && check.record().revision() == camera.revision()) {
-                        if (anchor == null) expose(player, check.record(), clientShutter, locked);
+                        if (anchor == null) expose(player, check.record(), clientShutter, locked, rearId);
                         else plugin.requestServerCapture(player, check.record(), focus(player, panel.profile(player, items,
                                 store.nextStock(camera.id())), anchor, -1), anchor, null);
                     } else player.sendMessage("§e相机已更换，倒计时取消。");
@@ -1152,7 +1157,7 @@ final class CameraService implements Listener, AutoCloseable {
     }
 
     /** 依照拍摄模式和客户端监听的通道，在代拍与客户端取景之间选择。 */
-    private void expose(Player player, CameraStore.CameraRecord camera, boolean clientShutter, int locked) {
+    private void expose(Player player, CameraStore.CameraRecord camera, boolean clientShutter, int locked, int rearId) {
         PhotoProfile profile = focus(player, panel.profile(player, items, store.nextStock(camera.id())), player.getEyeLocation(), locked);
         if (!cameraReady(player, camera)) {
             return;
@@ -1174,7 +1179,7 @@ final class CameraService implements Listener, AutoCloseable {
             return;
         }
         purgeExpiredCaptures();
-        String token = profile.captureToken(token());
+        String token = profile.captureToken(token() + (rearId == 0 ? "" : ".rear" + rearId));
         CaptureSession session = new CaptureSession(player.getUniqueId(), camera.id(), camera.revision(),
                 System.currentTimeMillis() + plugin.settings().cameraCaptureSessionSeconds() * 1_000L, shotInfo(player, player.getEyeLocation(), profile));
         String previous = captureByPlayer.put(player.getUniqueId(), token);

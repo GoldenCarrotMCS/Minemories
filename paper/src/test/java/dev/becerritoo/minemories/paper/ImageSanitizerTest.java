@@ -16,6 +16,16 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ImageSanitizerTest {
+    @Test void onlyCameraCanRotateLimitsAndPixelCapStillApplies() throws Exception {
+        byte[] portrait = png(360, 640);
+        var limits = settings(640, 360, 230400);
+        assertThrows(IOException.class, () -> ImageSanitizer.sanitize(portrait, "image/png", limits));
+        assertThrows(IOException.class, () -> ImageSanitizer.sanitize(portrait, "image/png", settings(640, 360, 230399), true));
+        var result = ImageSanitizer.sanitize(portrait, "image/png", limits, true);
+        assertEquals(360, result.width());
+        assertEquals(640, result.height());
+    }
+
     @Test
     void reencodesAndDropsTrailingPayload() throws Exception {
         byte[] marker = "NOT_A_REAL_DOCUMENT_PAYLOAD".getBytes(StandardCharsets.UTF_8);

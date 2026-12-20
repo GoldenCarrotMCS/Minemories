@@ -44,7 +44,8 @@ public final class Viewfinder {
         int mm = CameraAimController.focalLength();
         int cw = w, ch = h;
         int aspect = CameraAimController.aspect();
-        double ratio = switch (aspect) {
+        var shot = client.gui.screen() instanceof RearScreen rear ? rear.shot() : null;
+        double ratio = shot != null ? shot.ratio() : switch (aspect) {
             case 0 -> MapPaletteCodec.PHOTO_WIDTH / (double) MapPaletteCodec.PHOTO_HEIGHT;
             case 1 -> 1;
             default -> cw / (double) ch;
@@ -66,7 +67,7 @@ public final class Viewfinder {
                         Math.max(1, cw / 96), 1, 0xbaff653c);
             }
         }
-        mask(fw, fh, 0x39030810);
+        mask(fw, fh, shot == null ? 0x39030810 : 0xcb030810);
         if (profile != null && GpuViewfinder.unavailable()) label("GPU 预览不可用", 6, h - 17, WARN);
         if (display != 2) grid(x, y, fw, fh);
         corners(x, y, fw, fh, Math.min(13, fh / 5), GOLD);
@@ -77,9 +78,11 @@ public final class Viewfinder {
         boolean tooClose = focus.measured() > 0 && focus.measured() < near;
         boolean sharp = focus.sharp(settings, near);
         int size = Math.clamp(fh / 16, 4, 11);
-        corners(cx - size, cy - size, size * 2 + 1, size * 2 + 1, size / 2,
+        int fx = shot == null ? cx : x + (int) Math.round((fw - 1) * shot.u());
+        int fy = shot == null ? cy : y + (int) Math.round((fh - 1) * shot.v());
+        corners(fx - size, fy - size, size * 2 + 1, size * 2 + 1, size / 2,
                 focus.measured() == 0 ? WHITE : sharp ? MINT : GOLD);
-        rect(cx, cy, 1, 1, WHITE);
+        rect(fx, fy, 1, 1, WHITE);
         var state = CameraAimController.dialState();
         boolean editing = CameraAimController.editing() && profile != null && state != null;
         if (editing) dialPanel(profile, state);

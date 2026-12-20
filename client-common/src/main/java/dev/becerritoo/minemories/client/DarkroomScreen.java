@@ -45,6 +45,8 @@ final class DarkroomScreen extends Screen {
         top = (height - h) / 2;
         controls = left + w - 134;
         int y = top + 36;
+        button("−", left + 8, top + 5, 18, () -> balance(-500));
+        button("+", controls - 28, top + 5, 18, () -> balance(500));
         dial(y, step -> change(profile.ev() + step, profile.warmth(), profile.grain(), profile.vignette()));
         dial(y + 25, step -> change(profile.ev(), profile.warmth() + step, profile.grain(), profile.vignette()));
         grain = button("", controls, y + 50, 124, () -> change(profile.ev(), profile.warmth(),
@@ -53,7 +55,7 @@ final class DarkroomScreen extends Screen {
                 profile.grain(), !profile.vignette()));
         compare = button("", controls, y + 96, 124, () -> { original = !original; update(); });
         button("重置参数", controls, y + 119, 124, () -> {
-            profile = PhotoProfile.fromToken(negative.cameraCaptureToken());
+            profile = negative.profile();
             original = false;
             update();
         });
@@ -84,8 +86,18 @@ final class DarkroomScreen extends Screen {
         button("+", controls + 102, y, 22, () -> turn.accept(1));
     }
 
+    private void balance(int step) {
+        var s = profile.settings();
+        var wb = new dev.becerritoo.minemories.common.CaptureSettings(s.meter(),
+                Math.clamp(s.kelvin() + step, 2000, 10000), s.focus(), s.distance());
+        profile = new PhotoProfile(profile.lens(), profile.ev(), profile.warmth(), profile.grain(), profile.vignette(),
+                profile.optics(), profile.stock(), wb);
+        original = false;
+        update();
+    }
+
     private void change(int ev, int warmth, int amount, boolean corners) {
-        profile = new PhotoProfile(initial.lens(), Math.clamp(ev, -4, 4), Math.clamp(warmth, -2, 2), amount, corners, initial.optics(), initial.stock(), initial.settings());
+        profile = new PhotoProfile(initial.lens(), Math.clamp(ev, -4, 4), Math.clamp(warmth, -2, 2), amount, corners, initial.optics(), initial.stock(), profile.settings());
         original = false;
         update();
     }
@@ -149,7 +161,7 @@ final class DarkroomScreen extends Screen {
 
     @Override public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float delta) {
         int center = controls + 62;
-        g.text(font, title, left + 10, top + 11, GOLD);
+        g.centeredText(font, "白平衡  " + profile.settings().kelvin() + " K", (left + controls) / 2, top + 11, GOLD);
         g.centeredText(font, Component.literal(original ? "A   /   原片" : "B  /  " + profile.stock().title + " · " + profile.lens().title),
                 center, top + 11, 0xffa5dddc);
         g.centeredText(font, Component.literal(profile.exposure()), center, top + 42, GOLD);

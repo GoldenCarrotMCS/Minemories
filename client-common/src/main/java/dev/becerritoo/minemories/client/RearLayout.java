@@ -45,6 +45,8 @@ record RearLayout(int width, int height, int side, int row, Box live) {
 
     Box viewSwitch() { return new Box(6, 4, side, 16); }
     Box shutter() { return new Box(width / 2 - 32, height - 22, 64, 18); }
+    Box drive() { return new Box(side + 9, height - 22, width / 2 - side - 44, 18); }
+    Box size() { return new Box(width / 2 + 35, height - 22, width / 2 - side - 44, 18); }
     Box gear() { return new Box(6, height - 22, side, 18); }
     Box exit() { return new Box(width - side - 6, height - 22, side, 18); }
     Box aid(int index) { return new Box(width / 2 - 57 + index * 39, 4, 36, 16); }

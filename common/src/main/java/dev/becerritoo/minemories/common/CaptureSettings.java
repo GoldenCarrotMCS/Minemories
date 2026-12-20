@@ -28,12 +28,17 @@ public record CaptureSettings(Meter meter, int kelvin, Focus focus, int distance
 
     /** 对裁切后画面进行稀疏线性亮度测量。限于两档，保留昼夜差别。 */
     public double correction(BufferedImage image) {
+        return correction(image, .5, .5);
+    }
+
+    public double correction(BufferedImage image, double u, double v) {
         if (meter == Meter.OFF) return 0;
+        if (meter != Meter.SPOT) { u = .5; v = .5; }
         int w = image.getWidth(), h = image.getHeight();
         int sx = Math.max(1, w / 96), sy = Math.max(1, h / 64);
         double sum = 0, weights = 0;
         for (int y = sy / 2; y < h; y += sy) for (int x = sx / 2; x < w; x += sx) {
-            double dx = (x + 0.5) / w - 0.5, dy = (y + 0.5) / h - 0.5;
+            double dx = (x + 0.5) / w - u, dy = (y + 0.5) / h - v;
             double r2 = dx * dx + dy * dy;
             if (meter == Meter.SPOT && r2 > 0.01) continue;
             double weight = meter == Meter.CENTER ? 1 + 10 * Math.exp(-32 * r2) : 1;

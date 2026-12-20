@@ -52,6 +52,20 @@ public final class PreviewScreen extends Screen {
     private int panelWidth;
     private int panelHeight;
     private int controlsTop;
+    private int zoom = 1;
+    private int imageX, imageY, imageW, imageH;
+    private double zoomX = .5, zoomY = .5;
+
+    @Override public boolean mouseScrolled(double x, double y, double dx, double dy) {
+        if (!photo.cameraCapture() || showInstax || dy == 0 || x < imageX || x >= imageX + imageW
+                || y < imageY || y >= imageY + imageH) return super.mouseScrolled(x, y, dx, dy);
+        int next = Math.clamp(dy > 0 ? zoom * 2 : zoom / 2, 1, 16);
+        double shift = 1.0 / zoom - 1.0 / next;
+        zoomX = Math.clamp(zoomX + ((x - imageX) / imageW - .5) * shift, .5 / next, 1 - .5 / next);
+        zoomY = Math.clamp(zoomY + ((y - imageY) / imageH - .5) * shift, .5 / next, 1 - .5 / next);
+        zoom = next;
+        return true;
+    }
 
     public PreviewScreen(PhotoData photo, NativeImage image) {
         this(photo, image, photo, PhotoProfile.CLEAR, "");
@@ -63,6 +77,11 @@ public final class PreviewScreen extends Screen {
         this.profile = profile;
         this.captionDraft = caption;
         this.photo = photo;
+        if (photo.exposure() != null) {
+            var data = photo.exposure();
+            status = Component.literal(photo.width() + "×" + photo.height() + " · " + data.shot().drive().title
+                    + " · " + data.frames() + " 帧 / " + data.millis() + " ms · 滚轮放大");
+        }
         this.image = image;
     }
 
@@ -245,7 +264,7 @@ public final class PreviewScreen extends Screen {
             return;
         }
         status = Component.literal("§e正在保存照片…");
-        PhotoStorage.save(photo).whenComplete((path, error) -> minecraft.execute(() -> {
+        PhotoStorage.save(photo, negative).whenComplete((path, error) -> minecraft.execute(() -> {
             if (error != null) {
                 status = Component.literal("§c无法保存照片，请检查存储空间及目录权限。");
                 return;
@@ -374,8 +393,13 @@ public final class PreviewScreen extends Screen {
             int drawHeight = Math.max(1, (int) Math.round(photo.height() * scale));
             int x = (width - drawWidth) / 2;
             int y = panelTop + 24 + (availableHeight - drawHeight) / 2;
-            context.blit(RenderPipelines.GUI_TEXTURED, PREVIEW_ID, x, y, 0, 0,
-                    drawWidth, drawHeight, photo.width(), photo.height(), photo.width(), photo.height());
+            imageX = x; imageY = y; imageW = drawWidth; imageH = drawHeight;
+            int sw = Math.max(1, photo.width() / zoom), sh = Math.max(1, photo.height() / zoom);
+            int sx = Math.clamp((int) (zoomX * photo.width()) - sw / 2, 0, photo.width() - sw);
+            int sy = Math.clamp((int) (zoomY * photo.height()) - sh / 2, 0, photo.height() - sh);
+            context.blit(RenderPipelines.GUI_TEXTURED, PREVIEW_ID, x, y, sx, sy,
+                    drawWidth, drawHeight, sw, sh, photo.width(), photo.height());
+            if (zoom > 1) context.text(font, zoom + "×", x + 3, y + 3, 0xffffffff);
         }
         context.fill(panelLeft, controlsTop - 4, panelLeft + panelWidth, panelTop + panelHeight, 0xf01b1b22);
         context.text(font, Component.literal("照片说明"),

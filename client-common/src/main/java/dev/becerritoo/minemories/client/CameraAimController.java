@@ -170,12 +170,13 @@ public final class CameraAimController {
         metering = active; // 简洁显示只隐藏辅助，不改变自动曝光。
         if (active && System.nanoTime() >= nextFocusSample) {
             nextFocusSample = System.nanoTime() + 100_000_000L;
-            var hit = ProjectileUtil.getHitResultOnViewVector(client.player,
-                    e -> e.canBeHitByProjectile() && !e.isInvisibleTo(client.player), 64);
-            boolean miss = hit == null || hit.getType() == HitResult.Type.MISS;
-            double candidate = miss ? Double.POSITIVE_INFINITY
-                    : hit.getLocation().distanceTo(client.player.getEyePosition());
-            focus = focus.update(candidate);
+            if (client.gui.screen() instanceof RearScreen rear) focus = focus.update(FocusPlane.measure(client, rear.shot()));
+            else {
+                var hit = ProjectileUtil.getHitResultOnViewVector(client.player,
+                        e -> e.canBeHitByProjectile() && !e.isInvisibleTo(client.player), 64);
+                boolean miss = hit == null || hit.getType() == HitResult.Type.MISS;
+                focus = focus.update(miss ? Double.POSITIVE_INFINITY : hit.getLocation().distanceTo(client.player.getEyePosition()));
+            }
         }
         if (client.gui.screen() != null) {
             return;

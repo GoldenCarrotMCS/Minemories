@@ -19,6 +19,29 @@ public final class CaptureManager {
     private static volatile String captureToken = "";
     private static volatile long captureSequence;
 
+    private static volatile Exposure exposure;
+    private static Shot armed;
+    private static int session;
+    private static net.minecraft.world.item.ItemStack camera;
+    private static int slot;
+    private static net.minecraft.client.multiplayer.ClientLevel world;
+
+    static void arm(int id, Shot shot) { session = id; armed = shot; }
+    public static void disconnect(Minecraft client) {
+        armed = null;
+        cancelWaiting(client);
+    }
+
+    static Exposure ready() {
+        var current = exposure;
+        return waitingForCleanFrame && current != null && current.due(System.nanoTime()) ? current : null;
+    }
+    static void fail(RuntimeException failure) {
+        var client = Minecraft.getInstance();
+        cancelWaiting(client);
+        notifyFailure(client, failure);
+    }
+
     private CaptureManager() {
     }
 
@@ -37,6 +60,14 @@ public final class CaptureManager {
         }
         long sequence = ++captureSequence;
         captureToken = cameraCaptureToken == null ? "" : cameraCaptureToken;
+        if (!captureToken.isEmpty()) {
+            boolean rear = armed != null && captureToken.endsWith(".rear" + session);
+            exposure = rear ? new Exposure(armed) : null;
+            armed = null;
+            camera = client.player.getMainHandItem().copy();
+            slot = client.player.getInventory().getSelectedSlot();
+            world = client.level;
+        }
         if (!captureToken.isEmpty() || CameraAimController.isAimingCamera(client) || MinemoriesClient.config().cleanHud) {
             previousHudHidden = client.gui.hud.isHidden();
             if (!previousHudHidden) {
@@ -60,14 +91,21 @@ public final class CaptureManager {
     /** 相机令牌只从世界帧采集。等待普通干净 F2 时也跳过 EVF，但保留帧尾截图时机。 */
     public static boolean captureWorld(Minecraft client, Matrix4f projection) {
         if (!waitingForCleanFrame) return false;
-        if (!captureToken.isEmpty()) finishWaiting(client, projection);
+        if (!captureToken.isEmpty() && (exposure == null || PhotoTarget.current() != null)) finishWaiting(client, projection);
         return true;
     }
 
     public static void afterFrameRendered(Minecraft client) {
         if (!waitingForCleanFrame) return;
         if (captureToken.isEmpty()) finishWaiting(client, null);
-        else if (client.level == null || client.player == null || client.gui.screen() != null) cancelWaiting(client);
+        else if (!valid(client)) cancelWaiting(client);
+    }
+
+    private static boolean valid(Minecraft client) {
+        return client.level == world && client.player != null && client.player.isAlive() && client.gui.screen() == null
+                && client.isWindowActive() && (exposure == null || System.nanoTime() - exposure.created < 20_000_000_000L)
+                && client.player.getInventory().getSelectedSlot() == slot
+                && net.minecraft.world.item.ItemStack.matches(camera, client.player.getMainHandItem());
     }
 
     private static void finishWaiting(Minecraft client, Matrix4f projection) {
@@ -75,12 +113,14 @@ public final class CaptureManager {
             cancelWaiting(client);
             return;
         }
-        restoreHud(client);
+        if (projection != null && !valid(client)) { cancelWaiting(client); return; }
+        if (exposure == null) restoreHud(client);
         captureFramebuffer(client, captureSequence, projection);
     }
 
     public static void cancelWaiting(Minecraft client) {
         if (!waitingForCleanFrame) return;
+        ++captureSequence;
         restoreHud(client);
         captureToken = "";
         CAPTURING.set(false);
@@ -88,6 +128,9 @@ public final class CaptureManager {
 
     private static void restoreHud(Minecraft client) {
         waitingForCleanFrame = false;
+        exposure = null;
+        world = null;
+        camera = null;
         if (client.gui.hud.isHidden() != previousHudHidden) client.gui.hud.toggle();
     }
 
@@ -97,9 +140,13 @@ public final class CaptureManager {
         PendingCapture pending = null;
         try {
             // 在提交 GPU 回读前保存同一快门时刻的稀疏回退，异步失败时不得读取新的机位或世界。
-            boolean needsDepth = projection != null && profile.optics().depthOfField(profile.settings());
-            DepthPlane fallback = needsDepth ? FocusPlane.capture(client) : null;
-            pending = new PendingCapture(client, token, sequence, fallback);
+            var run = exposure;
+            long now = System.nanoTime();
+            boolean last = run == null || run.finalFrame(now);
+            if (run != null) run.reading = true;
+            boolean needsDepth = last && projection != null && profile.optics().depthOfField(profile.settings());
+            DepthPlane fallback = needsDepth ? FocusPlane.capture(client, projection) : null;
+            pending = new PendingCapture(client, token, sequence, fallback, run, now, last);
             boolean depthScheduled = needsDepth && GpuDepthPlane.capture(client.gameRenderer.mainRenderTarget(),
                     projection, pending::depthReady);
             if (!depthScheduled) {
@@ -108,6 +155,7 @@ public final class CaptureManager {
             Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget(), pending::imageReady);
         } catch (RuntimeException exception) {
             if (pending != null) pending.cancel();
+            if (waitingForCleanFrame) restoreHud(client);
             CAPTURING.set(false);
             if (sequence == captureSequence) captureToken = "";
             notifyFailure(client, exception);
@@ -125,7 +173,13 @@ public final class CaptureManager {
         private boolean depthReady;
         private boolean finished;
 
-        private PendingCapture(Minecraft client, String token, long sequence, DepthPlane fallback) {
+        private final Exposure run;
+        private final long now;
+        private final boolean last;
+        private PendingCapture(Minecraft client, String token, long sequence, DepthPlane fallback, Exposure run, long now, boolean last) {
+            this.run = run;
+            this.now = now;
+            this.last = last;
             this.client = client;
             this.token = token;
             this.sequence = sequence;
@@ -163,12 +217,30 @@ public final class CaptureManager {
             NativeImage result = image;
             DepthPlane resultPlane = plane;
             image = null;
-            onImage(client, result, resultPlane, token, sequence);
+            if (sequence != captureSequence) { result.close(); return; }
+            if (run == null) { onImage(client, result, resultPlane, token, sequence, null); return; }
+            java.util.concurrent.CompletableFuture.runAsync(() -> {
+                try {
+                    Exposure.Result data = null;
+                    if (run.shot.drive() != Shot.Drive.SINGLE) {
+                        int[] pixels = result.getPixels();
+                        run.add(pixels, now);
+                        if (!last) { result.close(); run.reading = false; return; }
+                        data = run.finish(pixels);
+                        for (int y = 0, i = 0; y < result.getHeight(); y++)
+                            for (int x = 0; x < result.getWidth(); x++) result.setPixel(x, y, pixels[i++]);
+                    } else data = new Exposure.Result(run.shot, 1, 0, null, 0);
+                    onImage(client, result, resultPlane, token, sequence, data);
+                } catch (RuntimeException error) {
+                    result.close();
+                    client.execute(() -> { if (sequence == captureSequence) fail(error); });
+                }
+            });
         }
     }
 
     /** 通过临时文件取得 PNG 字节；成功打开预览后由界面负责释放原图。 */
-    private static void onImage(Minecraft client, NativeImage image, DepthPlane plane, String token, long sequence) {
+    private static void onImage(Minecraft client, NativeImage image, DepthPlane plane, String token, long sequence, Exposure.Result data) {
         if (sequence != captureSequence) {
             image.close();
             return;
@@ -178,20 +250,22 @@ public final class CaptureManager {
             temporary = Files.createTempFile("minemories-preview-", ".png");
             image.writeToFile(temporary);
             byte[] bytes = Files.readAllBytes(temporary);
-            if (sequence == captureSequence) captureToken = "";
             PhotoData photo = new PhotoData(bytes, image.getWidth(), image.getHeight(),
-                    System.currentTimeMillis(), token, plane);
+                    System.currentTimeMillis(), token, plane, data);
             client.execute(() -> {
-                CAPTURING.set(false);
                 if (sequence != captureSequence) {
                     image.close();
                     return;
                 }
+                if (data != null && !valid(client)) { image.close(); cancelWaiting(client); return; }
+                if (waitingForCleanFrame) restoreHud(client);
+                captureToken = "";
+                CAPTURING.set(false);
                 if (client.player == null || client.level == null) {
                     image.close();
                     return;
                 }
-                PhotoProfile profile = PhotoProfile.fromToken(token);
+                PhotoProfile profile = photo.profile();
                 if (profile.equals(PhotoProfile.CLEAR)) {
                     client.gui.setScreen(new PreviewScreen(photo, image));
                 } else {
@@ -201,9 +275,12 @@ public final class CaptureManager {
             });
         } catch (IOException exception) {
             image.close();
-            CAPTURING.set(false);
-            if (sequence == captureSequence) captureToken = "";
-            notifyFailure(client, exception);
+            client.execute(() -> {
+                if (sequence != captureSequence) return;
+                if (waitingForCleanFrame) cancelWaiting(client);
+                else CAPTURING.set(false);
+                notifyFailure(client, exception);
+            });
         } finally {
             if (temporary != null) {
                 try {

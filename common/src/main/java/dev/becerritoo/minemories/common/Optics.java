@@ -96,13 +96,17 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
     }
 
     public void focus(BufferedImage image, double[] depth, CaptureSettings settings) {
+        focus(image, depth, settings, .5, .5);
+    }
+
+    public void focus(BufferedImage image, double[] depth, CaptureSettings settings, double u, double v) {
         if (!depthOfField(settings)) return;
         int w = image.getWidth(), h = image.getHeight();
         if (w < 3 || h < 3 || depth == null || depth.length < w * h) return;
         double target = settings.meters();
         if (settings.focus() == CaptureSettings.Focus.AFC) {
             // 中心没有有效表面时按无穷远处理，不能让画面边缘的近物夺焦。
-            target = centerDepth(depth, w, h);
+            target = pointDepth(depth, w, h, Math.min(w - 1, (int) (w * u)), Math.min(h - 1, (int) (h * v)));
         }
         double focus = Math.max(minimumDistance(), target);
         double scale = blurScale(focus, w);
@@ -210,11 +214,11 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
         image.setRGB(0, 0, w, h, dst, 0, w);
     }
 
-    private static double centerDepth(double[] depth, int w, int h) {
+    private static double pointDepth(double[] depth, int w, int h, int cx, int cy) {
         double[] center = new double[25];
         int count = 0;
-        for (int y = Math.max(0, h / 2 - 2); y <= Math.min(h - 1, h / 2 + 2); y++) {
-            for (int x = Math.max(0, w / 2 - 2); x <= Math.min(w - 1, w / 2 + 2); x++) {
+        for (int y = Math.max(0, cy - 2); y <= Math.min(h - 1, cy + 2); y++) {
+            for (int x = Math.max(0, cx - 2); x <= Math.min(w - 1, cx + 2); x++) {
                 double value = depth[y * w + x];
                 if (Double.isFinite(value) && value > 0) center[count++] = value;
             }

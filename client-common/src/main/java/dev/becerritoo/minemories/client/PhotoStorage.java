@@ -22,13 +22,18 @@ final class PhotoStorage {
 
     private PhotoStorage() { }
 
-    static CompletableFuture<Path> save(PhotoData photo) {
+    static CompletableFuture<Path> save(PhotoData photo, PhotoData negative) {
         return CompletableFuture.supplyAsync(() -> {
             Path directory = Minecraft.getInstance().gameDirectory.toPath().resolve("screenshots").resolve("minemories");
             try {
                 Files.createDirectories(directory);
                 String base = NAME.format(Instant.ofEpochMilli(photo.capturedAtEpochMillis()));
                 Path image = writeUnique(directory, base, photo.pngBytes());
+                String stem = image.getFileName().toString().replaceFirst("\\.png$", "");
+                if (negative != photo && negative.cameraCapture()) writeUnique(directory, stem + "-original", negative.pngBytes());
+                if (negative.exposure() != null && negative.exposure().linear() != null) {
+                    LinearNegative.save(directory, stem, negative.width(), negative.height(), negative.exposure());
+                }
                 Path metadata = image.resolveSibling(image.getFileName().toString().replaceFirst("\\.png$", ".json"));
                 Files.writeString(metadata, metadataJson(photo), StandardCharsets.UTF_8,
                         StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
@@ -54,11 +59,16 @@ final class PhotoStorage {
                 + "  \"height\": " + photo.height() + ",\n"
                 + "  \"capturedAtEpochMillis\": " + photo.capturedAtEpochMillis() + ",\n"
                 + "  \"cameraCapture\": " + photo.cameraCapture() + ",\n"
+                + (photo.exposure() == null ? "" : "  \"frames\": " + photo.exposure().frames() + ",\n"
+                    + "  \"durationMs\": " + photo.exposure().millis() + ",\n"
+                    + "  \"drive\": \"" + photo.shot().drive() + "\",\n"
+                    + "  \"linearUnity\": " + photo.exposure().white() + ",\n"
+                    + "  \"focusUV\": [" + photo.shot().u() + "," + photo.shot().v() + "],\n")
                 + "  \"profile\": " + profileJson(photo) + "\n}";
     }
 
     private static String profileJson(PhotoData photo) {
-        PhotoProfile profile = PhotoProfile.fromToken(photo.cameraCaptureToken());
+        PhotoProfile profile = photo.profile();
         var optics = profile.optics();
         return "{\"lens\":\"" + profile.lens().name() + "\",\"mm\":" + optics.mm()
                 + ",\"mode\":\"" + optics.mode() + "\",\"aperture\":" + optics.aperture()

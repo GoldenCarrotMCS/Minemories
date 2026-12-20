@@ -44,15 +44,18 @@ public final class ImageEncoder {
                     : new byte[0];
             byte[] muralPixels = photo.cameraCapture()
                     ? InstaxEncoder.createMural(source, instaxSettings) : new byte[0];
-            BufferedImage current = resizeIfNeeded(source, limits.maximumWidth(), limits.maximumHeight());
-            byte[] encoded = encodeForTarget(current, limits.maximumQuality(), limits.targetBytes());
-            int minimumWidth = Math.min(640, limits.maximumWidth());
-            int minimumHeight = Math.min(360, limits.maximumHeight());
+            boolean rotate = photo.cameraCapture() && source.getHeight() > source.getWidth() && limits.maximumWidth() > limits.maximumHeight();
+            BufferedImage current = resizeIfNeeded(source, rotate ? limits.maximumHeight() : limits.maximumWidth(),
+                    rotate ? limits.maximumWidth() : limits.maximumHeight());
+            int budget = photo.cameraCapture() ? limits.maximumBytes() : Math.min(limits.maximumBytes(), limits.targetBytes());
+            byte[] encoded = encodeForTarget(current, limits.maximumQuality(), budget);
+            int minimumWidth = rotate ? 360 : 640;
+            int minimumHeight = rotate ? 640 : 360;
             while (encoded == null && current.getWidth() > minimumWidth && current.getHeight() > minimumHeight) {
-                int width = Math.max(minimumWidth, (int) (current.getWidth() * 0.88));
-                int height = Math.max(minimumHeight, (int) (current.getHeight() * 0.88));
-                current = resize(current, width, height);
-                encoded = encodeForTarget(current, limits.maximumQuality(), limits.targetBytes());
+                int width = (int) (current.getWidth() * 0.88);
+                int height = (int) Math.round(source.getHeight() * (double) width / source.getWidth());
+                current = resize(source, width, height);
+                encoded = encodeForTarget(current, limits.maximumQuality(), budget);
             }
             if (encoded == null) {
                 encoded = encodeJpeg(current, 0.55f);

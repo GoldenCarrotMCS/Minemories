@@ -1,6 +1,11 @@
 package dev.becerritoo.minemories.client.mixin;
 
 import dev.becerritoo.minemories.client.GpuViewfinder;
+import dev.becerritoo.minemories.client.PhotoTarget;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import net.minecraft.client.renderer.Lightmap;
+import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import dev.becerritoo.minemories.client.CameraAimController;
 import dev.becerritoo.minemories.client.CaptureManager;
 import dev.becerritoo.minemories.client.WallPhotos;
@@ -23,6 +28,21 @@ abstract class GameRendererMixin {
     @Final
     private Minecraft minecraft;
 
+    @Shadow @Final private Lightmap lightmap;
+
+    @Redirect(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;renderLevel()V"))
+    private void minemories$renderSensor(GameRenderer renderer) { PhotoTarget.render(renderer, lightmap); }
+
+    @Inject(method = "mainRenderTarget", at = @At("HEAD"), cancellable = true)
+    private void minemories$target(CallbackInfoReturnable<RenderTarget> result) {
+        if (PhotoTarget.current() != null) result.setReturnValue(PhotoTarget.current());
+    }
+
+    @Inject(method = "shouldRenderBlockOutline", at = @At("HEAD"), cancellable = true)
+    private void minemories$outline(CallbackInfoReturnable<Boolean> result) {
+        if (PhotoTarget.current() != null || CameraAimController.rearActive(minecraft)) result.setReturnValue(false);
+    }
+
     @Inject(method = "render", at = @At("HEAD"))
     private void minemories$wallFrame(CallbackInfo callback) { WallPhotos.frame(minecraft); }
 
@@ -30,13 +50,15 @@ abstract class GameRendererMixin {
     private void minemories$reload(CallbackInfo callback) {
         WallPhotos.invalidate();
         CaptureManager.cancelWaiting(minecraft);
+        PhotoTarget.release();
         GpuViewfinder.release();
     }
 
     // render3dHud 可能清空主目标深度；原始快门帧与显示后处理不能同时运行。
-    @Inject(method = "render3dHud", at = @At("HEAD"))
+    @Inject(method = "render3dHud", at = @At("HEAD"), cancellable = true)
     private void minemories$world(CameraRenderState camera, PlayerRenderState player, OptionsRenderState options,
                                   boolean postEffects, CallbackInfo callback) {
+        if (PhotoTarget.current() != null) callback.cancel();
         if (!CaptureManager.captureWorld(minecraft, camera.projectionMatrix)) {
             GpuViewfinder.render(minecraft, camera.projectionMatrix);
         }
@@ -51,12 +73,13 @@ abstract class GameRendererMixin {
     private void minemories$release(CallbackInfo callback) {
         WallPhotos.clear(minecraft);
         CaptureManager.cancelWaiting(minecraft);
+        PhotoTarget.release();
         GpuViewfinder.release();
     }
 
     @Inject(method = "render", at = @At("RETURN"))
     private void minemories$captureCleanFrame(CallbackInfo callback) {
-        if (minecraft.level == null) GpuViewfinder.release();
+        if (minecraft.level == null) { GpuViewfinder.release(); PhotoTarget.release(); }
         CaptureManager.afterFrameRendered(minecraft);
     }
 }

@@ -49,6 +49,7 @@ void main() {
         return;
     }
     vec4 scene = textureLod(Scene, center, 0.0);
+    if (Exposure.x < 0.0) { fragColor = vec4(scene.rgb, 1.0); return; }
     vec2 pixel = 1.0 / vec2(textureSize(Scene, 0));
     float object = diopters(center);
     float delta = abs(object - Depth.w);

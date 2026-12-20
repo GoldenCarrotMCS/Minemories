@@ -54,7 +54,7 @@ public final class ViewfinderMeter {
     private ViewfinderMeter() { }
     static Sample sample() { return sampledStatus == CameraAimController.status() ? sample : null; }
 
-    public static void render(RenderTarget source) {
+    static void render(RenderTarget source, Shot shot) {
         if (!CameraAimController.metering()) {
             release();
             return;
@@ -74,11 +74,12 @@ public final class ViewfinderMeter {
             if (target == null) target = new TextureTarget("Minemories EVF", W, H, GpuFormat.RGBA8_UNORM,
                     source.hasDepth() ? source.getDepthTexture().getFormat() : null);
             source.blitAndBlendToTexture(target.getColorTextureView(), target.getDepthTextureView());
+            double aspect = source.width / (double) source.height;
             Screenshot.takeScreenshot(target, image -> {
                 try (image) {
                     if (acceptsSample(requestGeneration, lifecycle.generation(), CameraAimController.metering(),
                             status, CameraAimController.status())) {
-                        Sample measured = measure(image.getPixels(), status.profile());
+                        Sample measured = measure(image.getPixels(), status.profile(), shot, aspect);
                         synchronized (ViewfinderMeter.class) {
                             if (acceptsSample(requestGeneration, lifecycle.generation(), CameraAimController.metering(),
                                     status, CameraAimController.status())) {
@@ -132,15 +133,23 @@ public final class ViewfinderMeter {
     }
 
     static Sample measure(int[] rgb, PhotoProfile profile) {
+        return measure(rgb, profile, null, W / (double) H);
+    }
+
+    static Sample measure(int[] rgb, PhotoProfile profile, Shot shot, double aspect) {
         int w = W, h = H;
         BufferedImage frame = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
         frame.setRGB(0, 0, w, h, rgb, 0, W);
-        double correction = profile.settings().correction(frame);
+        int cw = shot == null ? w : Math.max(1, (int) Math.round(w * shot.spanX(aspect)));
+        int ch = shot == null ? h : Math.max(1, (int) Math.round(h * shot.spanY(aspect)));
+        int x0 = (w - cw) / 2, y0 = (h - ch) / 2;
+        double correction = shot == null ? profile.settings().correction(frame)
+                : profile.settings().correction(frame.getSubimage(x0, y0, cw, ch), shot.u(), shot.v());
         profile.developPreview(frame, correction);
         int[] bins = new int[32];
         boolean[] highlights = new boolean[32 * 18];
         int clipped = 0, peak = 1;
-        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+        for (int y = y0; y < y0 + ch; y++) for (int x = x0; x < x0 + cw; x++) {
             int pixel = frame.getRGB(x, y);
             int luma = (54 * (pixel >> 16 & 255) + 183 * (pixel >> 8 & 255) + 19 * (pixel & 255)) >> 8;
             peak = Math.max(peak, ++bins[luma >> 3]);
@@ -149,7 +158,7 @@ public final class ViewfinderMeter {
                 highlights[y * 18 / h * 32 + x * 32 / w] = true;
             }
         }
-        return new Sample(bins, peak, Math.round(100f * clipped / (w * h)), correction, highlights);
+        return new Sample(bins, peak, Math.round(100f * clipped / (cw * ch)), correction, highlights);
     }
 
     static boolean acceptsSample(long requestGeneration, long currentGeneration, boolean metering,

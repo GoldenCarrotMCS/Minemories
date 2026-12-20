@@ -176,7 +176,7 @@ final class MinecraftUploadService implements AutoCloseable {
             DiscordDelivery.Result result;
             try {
                 ImageSanitizer.SanitizedImage image = ImageSanitizer.sanitize(
-                        upload.imageBytes(), "image/jpeg", settings);
+                        upload.imageBytes(), "image/jpeg", settings, upload.ticket.capture() != null);
                 if (closed) return;
                 archiveFailed = upload.photoId != null && !assets.tryPersist(upload.photoId, image, plugin.getLogger());
                 if (closed) return;

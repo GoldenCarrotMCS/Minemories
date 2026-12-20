@@ -50,11 +50,11 @@ public final class GpuViewfinder {
     public static void render(Minecraft client, Matrix4f projection) {
         var status = CameraAimController.status();
         if (status == null || !CameraAimController.visible(client)) {
-            if (output != null || unavailable) release();
+            if (output != null || uniforms != null || unavailable) release();
             return;
         }
         var source = client.gameRenderer.mainRenderTarget();
-        ViewfinderMeter.render(source);
+        ViewfinderMeter.render(source, client.gui.screen() instanceof RearScreen screen ? screen.shot() : null);
         if (unavailable) return;
         try {
             var sample = ViewfinderMeter.sample();
@@ -81,17 +81,38 @@ public final class GpuViewfinder {
         if (output != null && (output.width != source.width || output.height != source.height)) freeBuffers();
         if (output == null) {
             output = new TextureTarget("Minemories EVF color", source.width, source.height, GpuFormat.RGBA8_UNORM, null);
-            uniforms = device.createBuffer(() -> "Minemories EVF parameters",
+            if (uniforms == null) uniforms = device.createBuffer(() -> "Minemories EVF parameters",
                     GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, DATA.capacity());
         }
         parameters(DATA.clear(), profile, correction, focus, peak, source.width, projection,
                 device.getDeviceInfo().isZZeroToOne());
         if (rear == null) DATA.putFloat(0).putFloat(0).putFloat(1).putFloat(1);
         else rear.writeViewport(DATA);
-        var encoder = device.createCommandEncoder();
+        pass(source, output, compiled);
+        source.copyColorFrom(output);
+    }
+
+    static void feedback(RenderTarget source, RenderTarget window, Shot shot) {
+        double aspect = window.width / (double) window.height;
+        float w = (float) shot.spanX(aspect), h = (float) shot.spanY(aspect);
+        if (w == 1 && h == 1) {
+            source.blitAndBlendToTexture(window.getColorTextureView(), window.getDepthTextureView());
+            return;
+        }
+        var compiled = RenderSystem.getCompiledPipelineNullable(pipeline());
+        if (compiled == null) return;
+        if (uniforms == null) uniforms = RenderSystem.getDevice().createBuffer(() -> "Minemories feedback",
+                GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, DATA.capacity());
+        DATA.clear().putFloat(-1).position(64);
+        DATA.putFloat((1-w)/2).putFloat((1-h)/2).putFloat(w).putFloat(h);
+        pass(source, window, compiled);
+    }
+
+    private static void pass(RenderTarget source, RenderTarget destination, com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline compiled) {
+        var encoder = RenderSystem.getDevice().createCommandEncoder();
         encoder.writeToBuffer(uniforms.slice(), DATA.flip());
         var nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-        try (var pass = encoder.createRenderPass(() -> "Minemories EVF", output.getColorTextureView(), Optional.empty())) {
+        try (var pass = encoder.createRenderPass(() -> "Minemories EVF", destination.getColorTextureView(), Optional.empty())) {
             pass.setPipeline(compiled);
             RenderSystem.bindDefaultUniforms(pass);
             pass.setUniform("Scene", source.getColorTextureView(), nearest);
@@ -99,7 +120,6 @@ public final class GpuViewfinder {
             pass.setUniform("ViewfinderConfig", uniforms);
             pass.draw(3, 1, 0, 0);
         }
-        source.copyColorFrom(output);
     }
 
     /** 与 viewfinder.fsh 的前四个 std140 vec4 同序。 */

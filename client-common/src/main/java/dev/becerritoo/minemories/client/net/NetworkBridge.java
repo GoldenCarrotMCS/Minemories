@@ -116,7 +116,7 @@ public final class NetworkBridge {
                 config.maxUploadHeight,
                 config.jpegQuality
         );
-        QueuedUpload upload = new QueuedUpload(photo, caption, coordinates, callback,
+        QueuedUpload upload = new QueuedUpload(photo.uploadCopy(), caption, coordinates, callback,
                 sendServer, publishToServer, personal, personalLimits, config.personalCooldownSeconds,
                 personalContext(caption, coordinates), config.instaxSettings(), exactInstaxPixels);
         int position;
@@ -216,6 +216,7 @@ public final class NetworkBridge {
         WallPhotos.invalidate();
         VIEW.clear();
         CameraAimController.reset();
+        CaptureManager.disconnect(Minecraft.getInstance());
         clearQueue("与服务器的连接已断开。");
     }
 

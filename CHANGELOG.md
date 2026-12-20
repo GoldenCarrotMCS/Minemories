@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.21]
+
+Versión de desarrollo, no publicada. El disparo desde la pantalla trasera usa un destino independiente HD/UHD, siete formatos y punto AF/medición seleccionable. Exposición lenta, estelas, reducción temporal, doble exposición y horquillado del mapa de luz usan fotogramas distintos. Ampliación de la vista previa, ajuste de temperatura y exportación local de composiciones en PNG lineal de 16 bits y DNG simulado. No es HDR universal ni RAW de sensor. Pendiente de validación en juego, editores externos y mediciones comparativas.
+
 ## [2.2.0-review.1.dev.20]
 
 Versión de desarrollo, no publicada. La pantalla trasera 2D se abre en primera persona al confirmar Paper la cámara en la mano principal. El visor central muestra la escena en directo. El ratón ajusta los 16 controles, gira la vista lentamente y permite alternar con el visor a pantalla completa. El disparador y el acceso al equipo son independientes del gesto de arrastre. Mensajes opcionales 19/20 del protocolo 6. Sin renderizado independiente a 1080p todavía. Pendientes las pruebas en el juego.

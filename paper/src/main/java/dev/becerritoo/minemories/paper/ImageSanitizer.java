@@ -22,6 +22,10 @@ final class ImageSanitizer {
     }
 
     static SanitizedImage sanitize(byte[] source, String declaredType, Settings settings) throws IOException {
+        return sanitize(source, declaredType, settings, false);
+    }
+
+    static SanitizedImage sanitize(byte[] source, String declaredType, Settings settings, boolean camera) throws IOException {
         requireMagic(source, declaredType);
         BufferedImage decoded;
         int width;
@@ -36,7 +40,7 @@ final class ImageSanitizer {
                 reader.setInput(input, true, true);
                 width = reader.getWidth(0);
                 height = reader.getHeight(0);
-                validateDimensions(width, height, settings);
+                validateDimensions(width, height, settings, camera);
                 decoded = reader.read(0);
             } finally {
                 reader.dispose();
@@ -53,17 +57,18 @@ final class ImageSanitizer {
         graphics.drawImage(decoded, 0, 0, null);
         graphics.dispose();
 
-        byte[] encoded = encodeForTarget(rgb, settings.jpegQuality(), settings.targetFileBytes());
-        while (encoded == null && rgb.getWidth() > 640 && rgb.getHeight() > 360) {
-            int nextWidth = Math.max(640, (int) Math.floor(rgb.getWidth() * 0.88));
-            int nextHeight = Math.max(360, (int) Math.floor(rgb.getHeight() * 0.88));
+        int budget = camera ? settings.maxFileBytes() : settings.targetFileBytes();
+        byte[] encoded = encodeForTarget(rgb, settings.jpegQuality(), budget);
+        while (encoded == null && Math.max(rgb.getWidth(), rgb.getHeight()) > 640 && Math.min(rgb.getWidth(), rgb.getHeight()) > 360) {
+            int nextWidth = (int) Math.floor(rgb.getWidth() * 0.88);
+            int nextHeight = (int) Math.round(height * (double) nextWidth / width);
             BufferedImage resized = new BufferedImage(nextWidth, nextHeight, BufferedImage.TYPE_INT_RGB);
             Graphics2D resizeGraphics = resized.createGraphics();
             resizeGraphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-            resizeGraphics.drawImage(rgb, 0, 0, nextWidth, nextHeight, null);
+            resizeGraphics.drawImage(decoded, 0, 0, nextWidth, nextHeight, null);
             resizeGraphics.dispose();
             rgb = resized;
-            encoded = encodeForTarget(rgb, settings.jpegQuality(), settings.targetFileBytes());
+            encoded = encodeForTarget(rgb, settings.jpegQuality(), budget);
         }
         if (encoded == null) {
             encoded = encodeJpeg(rgb, 0.55f);
@@ -86,9 +91,10 @@ final class ImageSanitizer {
         }
     }
 
-    private static void validateDimensions(int width, int height, Settings settings) throws IOException {
+    private static void validateDimensions(int width, int height, Settings settings, boolean camera) throws IOException {
         long pixels = (long) width * height;
-        if (width <= 0 || height <= 0 || width > settings.maxWidth() || height > settings.maxHeight()
+        boolean rotated = camera && height > width && width <= settings.maxHeight() && height <= settings.maxWidth();
+        if (width <= 0 || height <= 0 || !rotated && (width > settings.maxWidth() || height > settings.maxHeight())
                 || pixels > settings.maxPixels()) {
             throw new IOException("las dimensiones de la imagen exceden el límite del servidor");
         }

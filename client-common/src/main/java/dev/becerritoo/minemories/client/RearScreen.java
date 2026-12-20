@@ -2,6 +2,7 @@ package dev.becerritoo.minemories.client;
 
 import dev.becerritoo.minemories.client.net.NetworkBridge;
 import dev.becerritoo.minemories.common.Protocol;
+import dev.becerritoo.minemories.common.CaptureSettings;
 import dev.becerritoo.minemories.common.Protocol.Dial;
 import dev.becerritoo.minemories.common.Protocol.RearAction;
 import dev.becerritoo.minemories.client.RearLayout.Box;
@@ -19,6 +20,31 @@ final class RearScreen extends Screen {
     private static final int[] AIDS = {'V', 'G', 'B'};
     private final int session, slot;
     private RearLayout layout;
+    private Shot shot = Shot.DEFAULT;
+    Shot shot() { return shot; }
+
+    private void configure(Shot value) {
+        shot = value;
+        if (state != null) {
+            var profile = state.camera().profile();
+            if (profile.settings().focus() == CaptureSettings.Focus.AFS) {
+                if (shot.lock() < 0 && (shot.u() != .5 || shot.v() != .5)) lockPoint();
+            } else if (shot.lock() >= 0) shot = shot.locked(-1);
+            CameraAimController.setStatus(new Protocol.CameraStatus(shot.focused(profile), state.camera().frames(),
+                    state.camera().durability(), state.camera().maximum()));
+        }
+    }
+
+    private void lockPoint() {
+        double range = FocusPlane.measure(minecraft, shot);
+        shot = shot.locked(Double.isFinite(range) ? Math.clamp(Math.round(range * 10), 1, 640) : 0);
+    }
+
+    private void aid(int key) {
+        if (key != 'B') { CameraAimController.aid(key); return; }
+        var formats = Shot.Format.values();
+        configure(new Shot(formats[(shot.format().ordinal() + 1) % formats.length], shot.scale(), shot.drive(), .5, .5, -1));
+    }
     private Protocol.RearState state;
     private boolean dragging, turned, finished;
     private long nextStep, lastReply, nextRefresh;
@@ -42,7 +68,7 @@ final class RearScreen extends Screen {
         state = value;
         lastReply = System.nanoTime();
         nextRefresh = lastReply + 30_000_000_000L;
-        CameraAimController.setStatus(value.camera());
+        configure(shot);
         CameraAimController.setDialState(value.dials());
     }
 
@@ -83,6 +109,7 @@ final class RearScreen extends Screen {
     private void finish(RearAction action) {
         if (finished || !CameraAimController.sameCamera(minecraft)) return;
         if (send(action, null)) {
+            if (action == RearAction.SHOOT) CaptureManager.arm(session, shot);
             finished = true;
             onClose(); // 释放 GUI，让快门令牌采集不含机背的世界帧。
         }
@@ -90,6 +117,7 @@ final class RearScreen extends Screen {
 
     @Override public boolean keyPressed(KeyEvent event) {
         if (event.key() == 'R') { equipment(); return true; }
+        if (event.key() == 'B') { aid('B'); return true; }
         return CameraAimController.aid(event.key()) || super.keyPressed(event);
     }
 
@@ -101,17 +129,32 @@ final class RearScreen extends Screen {
             change(dial, e.button() == 0 ? 1 : -1);
             return true;
         }
+        var live = layout.live();
+        if (e.button() == 1 && live.contains(x, y)) {
+            var point = shot.point((x - live.x()) / live.w(), (y - live.y()) / live.h(), live.w() / (double) live.h());
+            if (point != shot) {
+                shot = point;
+                if (state.camera().profile().settings().focus() == CaptureSettings.Focus.AFS) lockPoint();
+                configure(shot);
+            }
+            return true;
+        }
         if (e.button() != 0) return false;
         if (layout.viewSwitch().contains(x, y)) {
             layout = layout.full() ? RearLayout.fit(width, height) : layout.fullScreen();
         } else if (layout.exit().contains(x, y)) onClose();
         else if (!layout.full() && layout.gear().contains(x, y)) equipment();
-        else if (layout.shutter().contains(x, y)) {
+        else if (!layout.full() && layout.drive().contains(x, y)) {
+            var values = Shot.Drive.values();
+            configure(new Shot(shot.format(), shot.scale(), values[(shot.drive().ordinal() + 1) % values.length], shot.u(), shot.v(), shot.lock()));
+        } else if (!layout.full() && layout.size().contains(x, y)) {
+            configure(new Shot(shot.format(), 3 - shot.scale(), shot.drive(), shot.u(), shot.v(), shot.lock()));
+        } else if (layout.shutter().contains(x, y)) {
             if (state.camera().frames() == 0) equipment();
             else finish(RearAction.SHOOT);
         } else if (layout.live().contains(x, y)) dragging = true;
         else if (!layout.full()) {
-            for (int i = 0; i < AIDS.length; i++) if (layout.aid(i).contains(x, y)) CameraAimController.aid(AIDS[i]);
+            for (int i = 0; i < AIDS.length; i++) if (layout.aid(i).contains(x, y)) aid(AIDS[i]);
         }
         return true;
     }
@@ -176,14 +219,14 @@ final class RearScreen extends Screen {
             case 0 -> "峰值"; case 1 -> "高光"; default -> "简洁";
         }, mx, my, PANEL);
         button(g, layout.aid(1), "构图", mx, my, PANEL);
-        button(g, layout.aid(2), switch (CameraAimController.aspect()) {
-            case 0 -> "相纸"; case 1 -> "1:1"; default -> "全幅";
-        }, mx, my, PANEL);
+        button(g, layout.aid(2), shot.format().title, mx, my, PANEL);
+        button(g, layout.drive(), shot.drive().title, mx, my, PANEL);
+        button(g, layout.size(), shot.scale() == 1 ? "HD" : "UHD", mx, my, PANEL);
         for (int i = 0; i < 8; i++) {
             dial(g, layout.dial(false, i), RearLayout.LEFT[i], hover);
             dial(g, layout.dial(true, i), RearLayout.RIGHT[i], hover);
         }
-        String info = hover == null ? camera.profile().stock().title + "  ·  拖动取景" : hover.label + "  左＋ 右－ / 滚轮";
+        String info = hover == null ? shot.width() + "×" + shot.height() + " · 右键选焦" : hover.label + "  左＋ 右－ / 滚轮";
         if (y >= 36) g.centeredText(font, info, width / 2, y - 13, hover == null ? DIM : GOLD);
         var optics = camera.profile().optics();
         String summary = optics.summary();

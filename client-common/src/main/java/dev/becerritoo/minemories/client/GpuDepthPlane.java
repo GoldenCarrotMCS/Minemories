@@ -183,14 +183,16 @@ final class GpuDepthPlane implements DepthPlane {
     }
 
     @Override
-    public void apply(BufferedImage image, PhotoProfile profile) {
+    public void apply(BufferedImage image, PhotoProfile profile) { apply(image, profile, .5, .5); }
+
+    @Override public void apply(BufferedImage image, PhotoProfile profile, double u, double v) {
         int w = image.getWidth(), h = image.getHeight();
         if (w < 5 || h < 5) return;
         double[] field = new double[w * h];
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
             field[y * w + x] = reconstruct(x, y, w, h);
         }
-        profile.optics().focus(image, field, profile.settings());
+        profile.optics().focus(image, field, profile.settings(), u, v);
     }
 
     double reconstruct(int x, int y, int outputWidth, int outputHeight) {
