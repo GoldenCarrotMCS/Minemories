@@ -72,25 +72,59 @@ class PhotoLabTest {
     }
 
     @Test void darkroomAndExportMeterRawNegativeBeforeDepthAndPreserveOriginal() throws Exception {
-        var raw = new BufferedImage(640, 320, BufferedImage.TYPE_INT_RGB);
+        var raw = new BufferedImage(101, 101, BufferedImage.TYPE_INT_RGB);
+        // 点测光圈内全黑，圈外亮灰。远处同一平面的散景会把亮灰带入测光圈。
+        for (int y = 0; y < 101; y++) for (int x = 0; x < 101; x++)
+            if (Math.hypot(x - 50, y - 50) > 10.1) raw.setRGB(x, y, 0xc0c0c0);
         var bytes = new ByteArrayOutputStream();
         ImageIO.write(raw, "png", bytes);
         var settings = new CaptureSettings(CaptureSettings.Meter.SPOT, 5500, CaptureSettings.Focus.MF, 20);
         var profile = new PhotoProfile(PhotoProfile.Lens.CLEAR, 0, 0, 0, false,
                 new Optics(85, Optics.Mode.A, 0, 4, 0), FilmStock.INSTANT, settings);
-        // 刻意让景深处理改变测光区亮度，能区分先测光与处理后重新测光。
-        DepthPlane plane = (image, look) -> {
-            for (int y = 0; y < image.getHeight(); y++) for (int x = 0; x < image.getWidth(); x++)
-                image.setRGB(x, y, 0x606060);
+        DepthPlane plane = (w, h) -> {
+            double[] field = new double[w * h];
+            java.util.Arrays.fill(field, 100);
+            return field;
         };
-        var source = new PhotoData(bytes.toByteArray(), 640, 320, 42, profile.captureToken("session"), plane);
+        var source = new PhotoData(bytes.toByteArray(), 101, 101, 42, profile.captureToken("session"), plane);
         var proof = PhotoLab.proof(source);
         assertEquals(2, proof.correction());
-        int preview = proof.render(profile).getRGB(240, 120);
-        assertTrue((preview & 255) > 160);
-        assertEquals(0xff000000, proof.original().getRGB(240, 120));
+        assertTrue(settings.correction(proof.focused()) < proof.correction());
+        int preview = proof.render(profile).getRGB(50, 50);
+        assertTrue((preview & 255) > 100);
+        assertEquals(0xff000000, proof.original().getRGB(50, 50));
         var output = ImageIO.read(new ByteArrayInputStream(PhotoLab.develop(source, profile).pngBytes()));
-        assertEquals(preview, output.getRGB(320, 160));
+        assertEquals(preview, output.getRGB(50, 50));
+    }
+
+    @Test void depthAndLensSamplingPreserveUnsignedLinearHeadroomAndLeaveTheNegativeAlone() throws Exception {
+        var settings = new CaptureSettings(CaptureSettings.Meter.OFF, 6500, CaptureSettings.Focus.MF, 20);
+        var profile = new PhotoProfile(PhotoProfile.Lens.CLEAR, -4, 0, 0, false,
+                new Optics(85, Optics.Mode.A, 0, 4, 0), FilmStock.INSTANT, settings);
+        int center = 50 * 101 + 50;
+        short[] values = new short[101 * 101 * 3];
+        java.util.Arrays.fill(values, (short) 40000);
+        java.util.Arrays.fill(values, center * 3, center * 3 + 3, (short) 0);
+        java.util.Arrays.fill(values, 0, 3, (short) 0);
+        var original = values.clone();
+        var shot = new Shot(Shot.Format.SQUARE, 1, Shot.Drive.BRACKET, .5, .5, -1);
+        var data = new Exposure.Result(shot, 3, 100, values, 12288);
+        DepthPlane plane = (w, h) -> {
+            double[] field = new double[w * h];
+            java.util.Arrays.fill(field, 100);
+            field[0] = 2; // 角落合焦，只会受离轴重采样影响。
+            return field;
+        };
+        var source = new PhotoData(new byte[0], 101, 101, 42, profile.captureToken("session"), plane, data);
+        var proof = PhotoLab.proof(source);
+        assertTrue(proof.linear().sample(center, 1) > 32767);
+        assertTrue(proof.linear().sample(0, 1) > data.white());
+        assertNotEquals(proof.linear().sample(0, 0), proof.linear().sample(0, 2));
+        var output = ImageIO.read(new ByteArrayInputStream(PhotoLab.develop(source, profile).pngBytes()));
+        int pixel = output.getRGB(50, 50);
+        assertEquals(proof.render(profile).getRGB(50, 50), pixel);
+        assertTrue((pixel >> 16 & 255) > (pixel & 255));
+        assertArrayEquals(original, values);
     }
 
     @Test void viewfinderUploadsLinearExposureAndRgbInsteadOfHudTint() {

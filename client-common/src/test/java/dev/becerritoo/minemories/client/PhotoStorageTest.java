@@ -1,5 +1,9 @@
 package dev.becerritoo.minemories.client;
 
+import dev.becerritoo.minemories.common.CaptureSettings;
+import dev.becerritoo.minemories.common.FilmStock;
+import dev.becerritoo.minemories.common.Optics;
+import dev.becerritoo.minemories.common.PhotoProfile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
@@ -19,9 +23,15 @@ class PhotoStorageTest {
         }
     }
 
-    @Test void metadataOmitsCaptureTokenAndLocation(@TempDir Path directory) {
+    @Test void metadataSeparatesCaptureAndDevelopmentWithoutTokenOrLocation() {
         var photo = new PhotoData(new byte[] {1, 2}, 2, 1, 1234L, "secret-token");
-        String metadata = PhotoStorage.metadataJson(photo);
+        var selected = new PhotoProfile(PhotoProfile.Lens.CLEAR, -3, 0, 0, false, Optics.STANDARD, FilmStock.INSTANT,
+                new CaptureSettings(CaptureSettings.Meter.OFF, 7000, CaptureSettings.Focus.AFC, 0));
+        String metadata = PhotoStorage.metadataJson(photo, selected);
+        int split = metadata.indexOf("\"developed\":");
+        assertTrue(metadata.indexOf("\"profile\":") >= 0 && split > metadata.indexOf("\"profile\":"));
+        assertTrue(metadata.substring(0, split).contains("\"kelvin\":5500,\"evStops\":0.0"));
+        assertTrue(metadata.substring(split).contains("\"kelvin\":7000,\"evStops\":-1.5"));
         assertTrue(metadata.contains("\"width\": 2"));
         assertTrue(metadata.contains("\"cameraCapture\": true"));
         assertFalse(metadata.contains("secret-token"));

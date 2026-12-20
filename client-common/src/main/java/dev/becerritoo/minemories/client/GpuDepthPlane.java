@@ -4,8 +4,6 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.GpuFormat;
-import dev.becerritoo.minemories.common.PhotoProfile;
-import java.awt.image.BufferedImage;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -183,16 +181,12 @@ final class GpuDepthPlane implements DepthPlane {
     }
 
     @Override
-    public void apply(BufferedImage image, PhotoProfile profile) { apply(image, profile, .5, .5); }
-
-    @Override public void apply(BufferedImage image, PhotoProfile profile, double u, double v) {
-        int w = image.getWidth(), h = image.getHeight();
-        if (w < 5 || h < 5) return;
+    public double[] field(int w, int h) {
         double[] field = new double[w * h];
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
             field[y * w + x] = reconstruct(x, y, w, h);
         }
-        profile.optics().focus(image, field, profile.settings(), u, v);
+        return field;
     }
 
     double reconstruct(int x, int y, int outputWidth, int outputHeight) {

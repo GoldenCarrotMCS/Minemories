@@ -139,41 +139,79 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
                 double r = tone[(pixel >> 16) & 255] * whiteBalanceRed();
                 double g = tone[(pixel >> 8) & 255];
                 double b = tone[pixel & 255] * whiteBalanceBlue();
-                double luma = 0.213 * r + 0.715 * g + 0.072 * b;
-                switch (lens) {
-                    case CLEAR -> { }
-                    case AMBER -> { r = r * 1.06 + 9; g = g * 0.99 + 4; b = b * 0.80 + 6; }
-                    case SILVER -> r = g = b = (luma - 115) * 1.22 + 115;
-                    case POLAR -> { r = r * 0.91 - 5; g = g * 1.06; b = b * 1.05 + 9; }
-                    case FADE -> {
-                        r = r * 0.61 + luma * 0.20 + 36;
-                        g = g * 0.62 + luma * 0.18 + 27;
-                        b = b * 0.56 + luma * 0.15 + 33;
-                    }
-                }
-                switch (stock) {
-                    case INSTANT -> { }
-                    case DAYLIGHT -> {
-                        double gray = (r + g + b) / 3;
-                        r += (r - gray) * 0.14;
-                        g += (g - gray) * 0.18;
-                        b += (b - gray) * 0.22 + 4;
-                    }
-                    case PORTRAIT -> { r = r * 0.95 + 16; g = g * 0.93 + 12; b = b * 0.88 + 11; }
-                    case MONO -> r = g = b = (r * 0.28 + g * 0.62 + b * 0.10 - 112) * 1.15 + 112;
-                }
-                double dx = (x + 0.5) * 2 / width - 1;
-                double radius = dx * dx + dy * dy;
-                double light = 1 - falloff * radius * radius;
-                // 同一位置的颗粒固定，不因 A/B 切换或重复冲洗而闪烁。
-                int hash = (x * 0x1f123bb5 ^ y * 0x5f356495);
-                hash = (hash ^ (hash >>> 16)) * 0x45d9f3b;
-                double noise = finishing ? (grain + optics.iso() * 0.38) * ((hash >>> 24) - 127.5) / 16 : 0;
-                row[x] = (pixel & 0xff000000) | channel(r * light + noise) << 16
-                        | channel(g * light + noise) << 8 | channel(b * light + noise);
+                row[x] = (pixel & 0xff000000) | finish(r, g, b, x, y, width, dy, falloff, finishing);
             }
             image.setRGB(0, y, width, 1, row, 0, width);
         }
+    }
+
+    /** 输入是已经过光学处理、尚未压缩高光的线性底片。最后一步才量化为显示 RGB。 */
+    public BufferedImage developLinear(LinearRgb image, double correction) {
+        var result = new BufferedImage(image.width(), image.height(), BufferedImage.TYPE_INT_RGB);
+        int[] out = ((java.awt.image.DataBufferInt) result.getRaster().getDataBuffer()).getData();
+        renderLinear(image, correction, out);
+        return result;
+    }
+
+    public void renderLinear(LinearRgb image, double correction, int[] out) {
+        int w = image.width(), h = image.height();
+        if (out.length != w * h) throw new IllegalArgumentException("输出尺寸不符");
+        double gain = exposureGain(correction) / image.unity();
+        double red = gain * whiteBalanceRed(), blue = gain * whiteBalanceBlue();
+        double falloff = vignette ? optics.vignetteStrength() : 0;
+        boolean bracket = image.unity() < 65535;
+        for (int y = 0, i = 0; y < h; y++) {
+            double dy = (y + .5) * 2 / h - 1;
+            for (int x = 0; x < w; x++, i++) {
+                double r = image.sample(i, 0) * red, g = image.sample(i, 1) * gain, b = image.sample(i, 2) * blue;
+                double peak = Math.max(r, Math.max(g, b));
+                if (bracket && peak > .65) {
+                    // 一个像素共享肩部曲线的缩放系数，防止高光各通道分别饱和而偏色。
+                    double scale = (.65 + .35 * (peak - .65) / (peak - .30)) / peak;
+                    r *= scale; g *= scale; b *= scale;
+                }
+                out[i] = 0xff000000 | finish(display(r), display(g), display(b), x, y, w, dy, falloff, true);
+            }
+        }
+    }
+
+    private static double display(double value) {
+        return 255 * (value <= .0031308 ? value * 12.92 : 1.055 * Math.pow(value, 1 / 2.4) - .055);
+    }
+
+    private int finish(double r, double g, double b, int x, int y, int width, double dy, double falloff, boolean finishing) {
+        double luma = 0.213 * r + 0.715 * g + 0.072 * b;
+        switch (lens) {
+            case CLEAR -> { }
+            case AMBER -> { r = r * 1.06 + 9; g = g * 0.99 + 4; b = b * 0.80 + 6; }
+            case SILVER -> r = g = b = (luma - 115) * 1.22 + 115;
+            case POLAR -> { r = r * 0.91 - 5; g = g * 1.06; b = b * 1.05 + 9; }
+            case FADE -> {
+                r = r * 0.61 + luma * 0.20 + 36;
+                g = g * 0.62 + luma * 0.18 + 27;
+                b = b * 0.56 + luma * 0.15 + 33;
+            }
+        }
+        switch (stock) {
+            case INSTANT -> { }
+            case DAYLIGHT -> {
+                double gray = (r + g + b) / 3;
+                r += (r - gray) * 0.14;
+                g += (g - gray) * 0.18;
+                b += (b - gray) * 0.22 + 4;
+            }
+            case PORTRAIT -> { r = r * 0.95 + 16; g = g * 0.93 + 12; b = b * 0.88 + 11; }
+            case MONO -> r = g = b = (r * 0.28 + g * 0.62 + b * 0.10 - 112) * 1.15 + 112;
+        }
+        double dx = (x + 0.5) * 2 / width - 1;
+        double radius = dx * dx + dy * dy;
+        double light = 1 - falloff * radius * radius;
+        // 同一位置的颗粒固定，不因 A/B 切换或重复冲洗而闪烁。
+        int hash = (x * 0x1f123bb5 ^ y * 0x5f356495);
+        hash = (hash ^ (hash >>> 16)) * 0x45d9f3b;
+        double noise = finishing ? (grain + optics.iso() * 0.38) * ((hash >>> 24) - 127.5) / 16 : 0;
+        return channel(r * light + noise) << 16
+                | channel(g * light + noise) << 8 | channel(b * light + noise);
     }
 
     /**

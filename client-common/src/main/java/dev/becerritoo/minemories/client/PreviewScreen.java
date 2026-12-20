@@ -264,7 +264,7 @@ public final class PreviewScreen extends Screen {
             return;
         }
         status = Component.literal("§e正在保存照片…");
-        PhotoStorage.save(photo, negative).whenComplete((path, error) -> minecraft.execute(() -> {
+        PhotoStorage.save(photo, negative, profile).whenComplete((path, error) -> minecraft.execute(() -> {
             if (error != null) {
                 status = Component.literal("§c无法保存照片，请检查存储空间及目录权限。");
                 return;

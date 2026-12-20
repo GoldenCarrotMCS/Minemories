@@ -44,6 +44,18 @@ class CaptureSettingsTest {
         assertTrue((rgb >> 16 & 255) > (rgb & 255));
     }
 
+    @Test void linearMeterAndThumbnailUseSceneWhiteBeforeDisplayCompression() {
+        short[] pixels = new short[16 * 3];
+        Arrays.fill(pixels, 0, 3, (short) 35392);
+        var raw = new LinearRgb(4, 4, 12288, pixels);
+        var meter = profile(Optics.Mode.AUTO, CaptureSettings.Meter.MATRIX, 5500).settings();
+        assertEquals(0, meter.correction(raw, .5, .5), .001);
+        var reduced = raw.reduce(1, 1);
+        assertEquals(12288, reduced.unity());
+        assertEquals(2212, reduced.sample(0, 0));
+        assertEquals(0xff767676, PhotoProfile.CLEAR.developLinear(reduced, 0).getRGB(0, 0));
+    }
+
     @Test void manualFocusOverridesCenterAndKeepsAlpha() {
         var frame = new BufferedImage(15, 15, BufferedImage.TYPE_INT_ARGB);
         var p = profile(Optics.Mode.A, CaptureSettings.Meter.OFF, 5500);

@@ -1,10 +1,6 @@
 package dev.becerritoo.minemories.client;
 
-import dev.becerritoo.minemories.common.PhotoProfile;
-import java.awt.image.BufferedImage;
-
-/** 一次快门对应的不可变稀疏深度平面。 */
+/** 同一次快门的深度快照。按成片尺寸重建，供普通与线性底片共用。 */
 interface DepthPlane {
-    void apply(BufferedImage image, PhotoProfile profile);
-    default void apply(BufferedImage image, PhotoProfile profile, double u, double v) { apply(image, profile); }
+    double[] field(int width, int height);
 }

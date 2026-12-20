@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.23]
+
+Versión de desarrollo, no publicada. El cuarto oscuro y el PNG final de las composiciones parten del RGB lineal de 16 bits. La medición, el desenfoque, la óptica, la exposición y el balance de blancos preceden a la compresión de altas luces del horquillado. El JSON local separa la toma de los ajustes finales. No recupera información recortada en todas las tomas. Pendientes la validación en juego y las mediciones de rendimiento.
+
 ## [2.2.0-review.1.dev.22]
 
 Versión de desarrollo, no publicada. La reducción de ruido y el horquillado del mapa de luz reproyectan cada muestra sobre la primera toma con la proyección de renderizado y la profundidad de cada fotograma. Se descartan las zonas ocultas o incompatibles y se cancela la captura si hay menos de un 50 % de coincidencias. Las estelas, la exposición lenta y la doble exposición conservan el movimiento. Pendientes las pruebas en juego y las mediciones de coste.

@@ -32,9 +32,24 @@ public record CaptureSettings(Meter meter, int kelvin, Focus focus, int distance
     }
 
     public double correction(BufferedImage image, double u, double v) {
+        return correction(image.getWidth(), image.getHeight(), u, v, (x, y) -> {
+            int rgb = image.getRGB(x, y);
+            return 0.213 * linear(rgb >> 16) + 0.715 * linear(rgb >> 8) + 0.072 * linear(rgb);
+        });
+    }
+
+    public double correction(LinearRgb image, double u, double v) {
+        return correction(image.width(), image.height(), u, v, (x, y) -> {
+            int i = y * image.width() + x;
+            return (0.213 * image.sample(i, 0) + 0.715 * image.sample(i, 1) + 0.072 * image.sample(i, 2)) / image.unity();
+        });
+    }
+
+    private interface Luminance { double at(int x, int y); }
+
+    private double correction(int w, int h, double u, double v, Luminance luma) {
         if (meter == Meter.OFF) return 0;
         if (meter != Meter.SPOT) { u = .5; v = .5; }
-        int w = image.getWidth(), h = image.getHeight();
         int sx = Math.max(1, w / 96), sy = Math.max(1, h / 64);
         double sum = 0, weights = 0;
         for (int y = sy / 2; y < h; y += sy) for (int x = sx / 2; x < w; x += sx) {
@@ -42,8 +57,7 @@ public record CaptureSettings(Meter meter, int kelvin, Focus focus, int distance
             double r2 = dx * dx + dy * dy;
             if (meter == Meter.SPOT && r2 > 0.01) continue;
             double weight = meter == Meter.CENTER ? 1 + 10 * Math.exp(-32 * r2) : 1;
-            int rgb = image.getRGB(x, y);
-            sum += weight * (0.213 * linear(rgb >> 16) + 0.715 * linear(rgb >> 8) + 0.072 * linear(rgb));
+            sum += weight * luma.at(x, y);
             weights += weight;
         }
         return weights == 0 ? 0 : Math.clamp(Math.log(0.18 / Math.max(0.001, sum / weights)) / Math.log(2), -2, 2);

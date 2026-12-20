@@ -1,6 +1,9 @@
 package dev.becerritoo.minemories.client;
 
 import dev.becerritoo.minemories.common.CaptureSettings;
+import dev.becerritoo.minemories.common.PhotoProfile;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import com.mojang.renderpearl.api.GpuFormat;
 import java.awt.image.BufferedImage;
 import java.nio.*;
@@ -92,7 +95,7 @@ class ExposureTest {
             e.add(new int[]{0x555555, 0xff0000, 0x404040, 0x8c8c8c, 0}, i, pose(5, 4), plane(10));
         }
         int[] output = new int[5];
-        var result = e.finish(output);
+        var result = e.finish(output, 5, 1);
         assertSame(surface, e.reference());
         for (int x = 0; x < 4; x++) assertEquals(origin[x], output[x] & 0xffffff);
         double expected = (.2158605 + 3 * .2622507) / 4;
@@ -113,7 +116,7 @@ class ExposureTest {
         e.add(new int[]{0}, 200_000_000, null, null);
         assertTrue(e.finalFrame(1_000_000_000));
         e.add(new int[]{0}, 1_000_000_000, null, null);
-        var result = e.finish(new int[1]);
+        var result = e.finish(new int[1], 1, 1);
         assertEquals(3, result.frames());
         assertEquals(1000, result.millis());
         assertEquals(6554, Short.toUnsignedInt(result.linear()[0]), 1);
@@ -125,9 +128,39 @@ class ExposureTest {
             e.add(new int[]{0xff0000}, 1, null, null);
             e.add(new int[]{0x00ff00}, 2, null, null);
             int[] rgb = new int[1];
-            e.finish(rgb);
+            e.finish(rgb, 1, 1);
             assertEquals(mode == Shot.Drive.TRAIL ? 0xffffff00 : 0xffbcbc00, rgb[0]);
         }
+    }
+
+    @Test void darkroomSeparatesHighlightsThatQuantizedToTheSamePreviewValue() throws Exception {
+        var e = exposure(Shot.Drive.BRACKET);
+        int[] clipped = {0xffffff, 0xffffff};
+        e.add(clipped, 1, pose(2, 0), plane(10));
+        e.add(new int[]{0xb4b4b4, 0xbbbbbb}, 2, pose(2, 0), plane(10));
+        e.add(clipped, 3, pose(2, 0), plane(10));
+        int[] preview = new int[2];
+        var data = e.finish(preview, 2, 1);
+        assertEquals(0xfff8f8f8, preview[0]);
+        assertEquals(preview[0], preview[1]);
+        var image = new BufferedImage(2, 1, BufferedImage.TYPE_INT_RGB);
+        image.setRGB(0, 0, 2, 1, preview, 0, 2);
+        var bytes = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", bytes);
+        var source = new PhotoData(bytes.toByteArray(), 2, 1, 42, "session", null, data);
+        var proof = PhotoLab.proof(source);
+        var lower = new PhotoProfile(PhotoProfile.Lens.CLEAR, -4, 0, 0, false);
+        var adjusted = proof.render(lower);
+        var result = PhotoLab.develop(source, lower);
+        var output = ImageIO.read(new ByteArrayInputStream(result.pngBytes()));
+        assertEquals(0xffc4c4c4, adjusted.getRGB(0, 0));
+        assertEquals(0xffcccccc, adjusted.getRGB(1, 0));
+        for (int x = 0; x < 2; x++) {
+            assertEquals(preview[x], proof.original().getRGB(x, 0));
+            assertEquals(adjusted.getRGB(x, 0), output.getRGB(x, 0));
+        }
+        assertSame(data, result.exposure());
+        assertEquals("session", result.cameraCaptureToken());
     }
 
     @Test void bracketPreservesHeadroomAndWritesLinearRgb(@TempDir Path dir) throws Exception {
@@ -137,7 +170,7 @@ class ExposureTest {
         e.add(new int[]{0xffffff,0xff0000}, 1, pose(2, 0), plane(10));
         e.add(new int[]{0xba0000,0}, 2, pose(2, 10), plane(10));
         e.add(new int[]{0xffffff,0xff0000}, 3, pose(2, 0), plane(10));
-        var data = e.finish(new int[2]);
+        var data = e.finish(new int[2], 2, 1);
         assertEquals(data.white(), Short.toUnsignedInt(data.linear()[0]));
         assertTrue(Short.toUnsignedInt(data.linear()[3]) > data.white());
         LinearNegative.save(dir, "test", 2, 1, data);

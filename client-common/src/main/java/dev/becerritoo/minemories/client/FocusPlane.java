@@ -1,8 +1,6 @@
 package dev.becerritoo.minemories.client;
 
 import dev.becerritoo.minemories.common.Optics;
-import dev.becerritoo.minemories.common.PhotoProfile;
-import java.awt.image.BufferedImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.HitResult;
@@ -61,15 +59,12 @@ final class FocusPlane implements DepthPlane {
         return plane;
     }
 
-    public void apply(BufferedImage image, PhotoProfile profile) { apply(image, profile, .5, .5); }
-
-    @Override public void apply(BufferedImage image, PhotoProfile profile, double u, double v) {
-        int w = image.getWidth(), h = image.getHeight();
-        if (w < 5 || h < 5) return;
+    @Override
+    public double[] field(int w, int h) {
         double[] field = new double[w * h];
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
             field[y * w + x] = depth[(y * H / h) * W + x * W / w];
         }
-        profile.optics().focus(image, field, profile.settings(), u, v);
+        return field;
     }
 }

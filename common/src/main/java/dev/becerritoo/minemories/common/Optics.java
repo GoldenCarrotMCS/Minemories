@@ -103,9 +103,22 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
         if (!depthOfField(settings)) return;
         int w = image.getWidth(), h = image.getHeight();
         if (w < 3 || h < 3 || depth == null || depth.length < w * h) return;
+        var raster = new Packed(image.getRGB(0, 0, w, h, null, 0, w));
+        focus(raster, w, h, depth, settings, u, v);
+        image.setRGB(0, 0, w, h, raster.out, 0, w);
+    }
+
+    public LinearRgb focus(LinearRgb image, double[] depth, CaptureSettings settings, double u, double v) {
+        if (!depthOfField(settings) || image.width() < 3 || image.height() < 3) return image;
+        if (depth == null || depth.length < image.width() * image.height()) return image;
+        var raster = new Linear(image);
+        focus(raster, image.width(), image.height(), depth, settings, u, v);
+        return raster.out;
+    }
+
+    private void focus(Raster raster, int w, int h, double[] depth, CaptureSettings settings, double u, double v) {
         double target = settings.meters();
         if (settings.focus() == CaptureSettings.Focus.AFC) {
-            // 中心没有有效表面时按无穷远处理，不能让画面边缘的近物夺焦。
             target = pointDepth(depth, w, h, Math.min(w - 1, (int) (w * u)), Math.min(h - 1, (int) (h * v)));
         }
         double focus = Math.max(minimumDistance(), target);
@@ -115,8 +128,7 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
             case 9 -> NINE;
             default -> SIX;
         };
-        int[] src = image.getRGB(0, 0, w, h, null, 0, w);
-        int[] dst = src.clone();
+        double highlight = raster.highlight();
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
             int index = y * w + x;
             double distance = depth[index];
@@ -125,9 +137,8 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
             int samples = radius <= 3 ? 8 : radius <= 8 ? 12 : 16;
             int rings = radius > 8 ? 3 : radius > 3 ? 2 : 1;
             SampleDirection[] directions;
-            double red = (src[index] >> 16) & 255;
-            double green = (src[index] >> 8) & 255;
-            double blue = src[index] & 255;
+            int r0 = raster.read(index, 0), g0 = raster.read(index, 1), b0 = raster.read(index, 2);
+            double red = r0, green = g0, blue = b0;
             double total = 1.0;
             for (int ring = 1; ring <= rings; ring++) {
                 double ringRadius = radius * ring / (double) rings;
@@ -140,26 +151,21 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
                     int other = sy * w + sx;
                     double neighbor = depth[other];
                     if (!acceptsNeighbor(distance, neighbor, focus)) continue;
-                    int pixel = src[other];
+                    int r = raster.read(other, 0), g = raster.read(other, 1), b = raster.read(other, 2);
                     double weight = direction.bladeWeight() * (ring == rings ? 1.0 : 0.82);
-                    double luminance = (((pixel >> 16) & 255) * 0.2126
-                            + ((pixel >> 8) & 255) * 0.7152 + (pixel & 255) * 0.0722) / 255.0;
-                    if (luminance > 0.82) weight *= 1.18;
-                    red += ((pixel >> 16) & 255) * weight;
-                    green += ((pixel >> 8) & 255) * weight;
-                    blue += (pixel & 255) * weight;
+                    if (r * 0.2126 + g * 0.7152 + b * 0.0722 > highlight) weight *= 1.18;
+                    red += r * weight;
+                    green += g * weight;
+                    blue += b * weight;
                     total += weight;
                 }
             }
             if (total > 1.0) {
                 double mix = Math.min(1, radius / 3.0);
-                int r = channel((red / total) * mix + ((src[index] >> 16) & 255) * (1 - mix));
-                int g = channel((green / total) * mix + ((src[index] >> 8) & 255) * (1 - mix));
-                int b = channel((blue / total) * mix + (src[index] & 255) * (1 - mix));
-                dst[index] = (src[index] & 0xff000000) | r << 16 | g << 8 | b;
+                raster.write(index, (red / total) * mix + r0 * (1 - mix),
+                        (green / total) * mix + g0 * (1 - mix), (blue / total) * mix + b0 * (1 - mix));
             }
         }
-        image.setRGB(0, 0, w, h, dst, 0, w);
     }
 
     public double minimumDistance() { return spec().nearDm / 10.0; }
@@ -194,24 +200,33 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
     public void applyLensEffects(BufferedImage image) {
         if (image == null || image.getWidth() < 2 || image.getHeight() < 2 || mm == 35) return;
         int w = image.getWidth(), h = image.getHeight();
+        var raster = new Packed(image.getRGB(0, 0, w, h, null, 0, w));
+        warp(raster, w, h);
+        image.setRGB(0, 0, w, h, raster.out, 0, w);
+    }
+
+    public LinearRgb applyLensEffects(LinearRgb image) {
+        if (image.width() < 2 || image.height() < 2 || mm == 35) return image;
+        var raster = new Linear(image);
+        warp(raster, image.width(), image.height());
+        return raster.out;
+    }
+
+    private void warp(Raster raster, int w, int h) {
         var lens = spec();
         double distortion = lens.distortion;
         double chromatic = lens.chromatic;
-        if (Math.abs(distortion) < 1e-8 && chromatic < 1e-8) return;
-        int[] src = image.getRGB(0, 0, w, h, null, 0, w);
-        int[] dst = new int[src.length];
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
             double nx = (x + 0.5) * 2 / w - 1;
             double ny = (y + 0.5) * 2 / h - 1;
             double r2 = nx * nx + ny * ny;
             double radial = 1 + distortion * r2;
             double shift = chromatic * r2;
-            int red = sampleChannel(src, w, h, nx * (radial + shift), ny * (radial + shift), 16);
-            int green = sampleChannel(src, w, h, nx * radial, ny * radial, 8);
-            int blue = sampleChannel(src, w, h, nx * (radial - shift), ny * (radial - shift), 0);
-            dst[y * w + x] = (src[y * w + x] & 0xff000000) | red << 16 | green << 8 | blue;
+            raster.write(y * w + x,
+                    sampleChannel(raster, w, h, nx * (radial + shift), ny * (radial + shift), 0),
+                    sampleChannel(raster, w, h, nx * radial, ny * radial, 1),
+                    sampleChannel(raster, w, h, nx * (radial - shift), ny * (radial - shift), 2));
         }
-        image.setRGB(0, 0, w, h, dst, 0, w);
     }
 
     private static double pointDepth(double[] depth, int w, int h, int cx, int cy) {
@@ -237,20 +252,42 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
 
     private record SampleDirection(double x, double y, double bladeWeight) { }
 
-    private static int sampleChannel(int[] source, int width, int height, double nx, double ny, int shift) {
+    private static double sampleChannel(Raster source, int width, int height, double nx, double ny, int c) {
         double px = Math.clamp((nx + 1) * 0.5 * width - 0.5, 0, width - 1);
         double py = Math.clamp((ny + 1) * 0.5 * height - 0.5, 0, height - 1);
         int x0 = (int) Math.floor(px), y0 = (int) Math.floor(py);
         int x1 = Math.min(width - 1, x0 + 1), y1 = Math.min(height - 1, y0 + 1);
         double tx = px - x0, ty = py - y0;
-        double a = ((source[y0 * width + x0] >> shift) & 255) * (1 - tx)
-                + ((source[y0 * width + x1] >> shift) & 255) * tx;
-        double b = ((source[y1 * width + x0] >> shift) & 255) * (1 - tx)
-                + ((source[y1 * width + x1] >> shift) & 255) * tx;
-        return channel(a * (1 - ty) + b * ty);
+        double a = source.read(y0 * width + x0, c) * (1 - tx) + source.read(y0 * width + x1, c) * tx;
+        double b = source.read(y1 * width + x0, c) * (1 - tx) + source.read(y1 * width + x1, c) * tx;
+        return a * (1 - ty) + b * ty;
     }
 
-    private static int channel(double value) {
-        return Math.max(0, Math.min(255, (int) (value + 0.5)));
+    // 两种像素格式走同一套光圈、边缘拒绝与色差采样；输入永远只读。
+    private interface Raster {
+        int read(int i, int c);
+        void write(int i, double r, double g, double b);
+        double highlight();
+    }
+
+    private record Packed(int[] src, int[] out) implements Raster {
+        Packed(int[] src) { this(src, src.clone()); }
+        public int read(int i, int c) { return src[i] >> (16 - 8 * c) & 255; }
+        public double highlight() { return 255 * .82; }
+        public void write(int i, double r, double g, double b) {
+            out[i] = (src[i] & 0xff000000) | (int) (r + .5) << 16 | (int) (g + .5) << 8 | (int) (b + .5);
+        }
+    }
+
+    private record Linear(LinearRgb src, LinearRgb out) implements Raster {
+        Linear(LinearRgb src) { this(src, src.copy()); }
+        public int read(int i, int c) { return src.sample(i, c); }
+        public double highlight() { return src.unity() * Math.pow((.82 + .055) / 1.055, 2.4); }
+        public void write(int i, double r, double g, double b) {
+            short[] pixels = out.pixels();
+            pixels[3*i] = (short) (r + .5);
+            pixels[3*i+1] = (short) (g + .5);
+            pixels[3*i+2] = (short) (b + .5);
+        }
     }
 }

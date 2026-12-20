@@ -1,5 +1,8 @@
 package dev.becerritoo.minemories.client;
 
+import dev.becerritoo.minemories.common.LinearRgb;
+import dev.becerritoo.minemories.common.PhotoProfile;
+
 /** 单个在途帧，固定大小的线性 RGB 累积器。慢门使用实际采样间隔的梯形积分。 */
 final class Exposure {
     private static final float[] LINEAR = new float[256];
@@ -93,24 +96,27 @@ final class Exposure {
     private static float valueOf(float code) {
         return code <= 10.31475f ? code / (255 * 12.92f) : (float) Math.pow((code / 255.0 + .055) / 1.055, 2.4);
     }
-    record Result(Shot shot, int frames, long millis, short[] linear, int white) { }
-    Result finish(int[] pixels) {
+    record Result(Shot shot, int frames, long millis, short[] linear, int white) {
+        LinearRgb negative(int width, int height) {
+            return linear == null ? null : new LinearRgb(width, height, white, linear);
+        }
+    }
+    Result finish(int[] pixels, int width, int height) {
         if (count < 2 || weight <= 0) throw new IllegalStateException("有效采样不足");
         int white = shot.drive() == Shot.Drive.BRACKET ? 12288 : 65535;
         short[] linear = new short[sum.length];
         for (int i = 0, j = 0; i < pixels.length; i++) {
-            int rgb = 255;
+            double divisor = samples == null ? weight : samples[i];
             for (int k = 0; k < 3; k++, j++) {
-                double x = sum[j] / (samples == null ? weight : samples[i]);
-                linear[j] = (short) Math.min(65535, Math.round(x * white));
-                if (white != 65535 && x > .65) x = .65 + .35 * (x - .65) / (x - .30);
-                rgb = rgb << 8 | Math.clamp(Math.round(255 * (x <= .0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1/2.4) - .055)), 0, 255);
+                linear[j] = (short) Math.min(65535, Math.round(sum[j] / divisor * white));
             }
-            pixels[i] = rgb;
         }
         sum = null;
         previous = null;
         samples = null;
-        return new Result(shot, count, (last - first) / 1_000_000L, linear, white);
+        var data = new Result(shot, count, (last - first) / 1_000_000L, linear, white);
+        // 仅生成 A 图与初次回放，暗房后续始终使用未压缩的 linear。
+        PhotoProfile.CLEAR.renderLinear(data.negative(width, height), 0, pixels);
+        return data;
     }
 }

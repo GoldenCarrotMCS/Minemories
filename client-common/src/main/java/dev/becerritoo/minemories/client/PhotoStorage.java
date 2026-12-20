@@ -22,7 +22,7 @@ final class PhotoStorage {
 
     private PhotoStorage() { }
 
-    static CompletableFuture<Path> save(PhotoData photo, PhotoData negative) {
+    static CompletableFuture<Path> save(PhotoData photo, PhotoData negative, PhotoProfile selected) {
         return CompletableFuture.supplyAsync(() -> {
             Path directory = Minecraft.getInstance().gameDirectory.toPath().resolve("screenshots").resolve("minemories");
             try {
@@ -35,7 +35,7 @@ final class PhotoStorage {
                     LinearNegative.save(directory, stem, negative.width(), negative.height(), negative.exposure());
                 }
                 Path metadata = image.resolveSibling(image.getFileName().toString().replaceFirst("\\.png$", ".json"));
-                Files.writeString(metadata, metadataJson(photo), StandardCharsets.UTF_8,
+                Files.writeString(metadata, metadataJson(photo, selected), StandardCharsets.UTF_8,
                         StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
                 return image;
             } catch (IOException exception) {
@@ -52,7 +52,7 @@ final class PhotoStorage {
         }
     }
 
-    static String metadataJson(PhotoData photo) {
+    static String metadataJson(PhotoData photo, PhotoProfile selected) {
         return "{\n"
                 + "  \"format\": \"PNG\",\n"
                 + "  \"width\": " + photo.width() + ",\n"
@@ -64,16 +64,18 @@ final class PhotoStorage {
                     + "  \"drive\": \"" + photo.shot().drive() + "\",\n"
                     + "  \"linearUnity\": " + photo.exposure().white() + ",\n"
                     + "  \"focusUV\": [" + photo.shot().u() + "," + photo.shot().v() + "],\n")
-                + "  \"profile\": " + profileJson(photo) + "\n}";
+                + "  \"profile\": " + profileJson(photo.profile()) + ",\n"
+                + "  \"developed\": " + profileJson(selected) + "\n}";
     }
 
-    private static String profileJson(PhotoData photo) {
-        PhotoProfile profile = photo.profile();
+    private static String profileJson(PhotoProfile profile) {
         var optics = profile.optics();
         return "{\"lens\":\"" + profile.lens().name() + "\",\"mm\":" + optics.mm()
                 + ",\"mode\":\"" + optics.mode() + "\",\"aperture\":" + optics.aperture()
                 + ",\"shutter\":" + optics.shutter() + ",\"iso\":" + optics.iso()
                 + ",\"focus\":\"" + profile.settings().focus() + "\",\"kelvin\":"
-                + profile.settings().kelvin() + "}";
+                + profile.settings().kelvin() + ",\"evStops\":" + profile.ev() / 2.0
+                + ",\"warmth\":" + profile.warmth() + ",\"grain\":" + profile.grain()
+                + ",\"vignette\":" + profile.vignette() + "}";
     }
 }

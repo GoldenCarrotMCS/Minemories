@@ -233,7 +233,7 @@ public final class CaptureManager {
                         int[] pixels = result.getPixels();
                         run.add(pixels, now, pose, resultPlane instanceof GpuDepthPlane gpu ? gpu : null);
                         if (!last) { result.close(); run.reading = false; return; }
-                        data = run.finish(pixels);
+                        data = run.finish(pixels, result.getWidth(), result.getHeight());
                         for (int y = 0, i = 0; y < result.getHeight(); y++)
                             for (int x = 0; x < result.getWidth(); x++) result.setPixel(x, y, pixels[i++]);
                     } else data = new Exposure.Result(run.shot, 1, 0, null, 0);
