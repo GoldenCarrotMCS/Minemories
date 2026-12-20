@@ -208,6 +208,13 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
             }
             Protocol.TicketResponse response = issueTicket(player, request);
             player.sendPluginMessage(this, Protocol.CHANNEL, Protocol.encodeResponse(response));
+        } else if (opcode == Protocol.REAR_CONTROL) {
+            if (cameras == null) return;
+            try {
+                cameras.rearControl(player, Protocol.decodeRearControl(payload));
+            } catch (Protocol.ProtocolException ignored) {
+                return;
+            }
         } else if (opcode == Protocol.CAMERA_PANEL) {
             if (cameras != null && payload.length == 2) cameras.requestPanel(player);
         } else if (opcode == Protocol.DIAL_EDIT || opcode == Protocol.CAMERA_DIAL) {

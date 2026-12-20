@@ -230,6 +230,13 @@ public final class NetworkBridge {
             handleTicketResponse(data);
         } else if (opcode == Protocol.UPLOAD_RESULT) {
             handleUploadResult(data);
+        } else if (opcode == Protocol.REAR_STATE) {
+            try {
+                CameraAimController.receiveRear(Protocol.decodeRearState(data));
+            } catch (Protocol.ProtocolException ignored) { }
+        } else if (CameraAimController.rearActive(Minecraft.getInstance()) && (opcode == Protocol.VIEWFINDER
+                || opcode == Protocol.CAMERA_STATUS || opcode == Protocol.DIAL_STATE)) {
+            return; // 旧举机响应不能覆盖背屏会话。
         } else if (opcode == Protocol.VIEWFINDER) {
             CameraAimController.setFocalLength(Protocol.viewfinderMm(data));
         } else if (opcode == Protocol.CAMERA_STATUS) {

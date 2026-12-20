@@ -22,6 +22,8 @@ public final class CaptureManager {
     private CaptureManager() {
     }
 
+    static boolean busy() { return CAPTURING.get(); }
+
     public static boolean start(Minecraft client) {
         return start(client, "");
     }
@@ -50,7 +52,8 @@ public final class CaptureManager {
     // 面板和定时快门触发时，玩家可能已放下相机。以拍摄令牌确定这一帧的视场。
     public static int renderingLens(Minecraft client) {
         if (waitingForCleanFrame && !captureToken.isEmpty()) return PhotoProfile.fromToken(captureToken).optics().mm();
-        return CameraAimController.isAimingCamera(client) && client.options.getCameraType().isFirstPerson()
+        return (CameraAimController.isAimingCamera(client) || CameraAimController.rearActive(client))
+                && client.options.getCameraType().isFirstPerson()
                 ? CameraAimController.focalLength() : 35;
     }
 

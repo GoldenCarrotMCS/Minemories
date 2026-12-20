@@ -15,6 +15,10 @@ import net.minecraft.world.item.Items;
 public final class CameraAimController {
     private static final Identifier CAMERA_MODEL = Identifier.fromNamespaceAndPath("minemories", "camera");
     private static boolean shutterSent;
+    private static int heldSlot = -1, heldTicks, rearSequence, pendingRear;
+    private static ItemStack heldCamera;
+    private static boolean offered;
+    private static long openingUntil;
     private static int focalLength = 35;
 
     private static volatile Protocol.CameraStatus status;
@@ -48,12 +52,18 @@ public final class CameraAimController {
     static int grid() { return grid; }
     static int aspect() { return aspect; }
 
+    public static boolean rearActive(Minecraft client) {
+        return client.gui.screen() instanceof RearScreen;
+    }
+
     public static boolean visible(Minecraft client) {
+        if (rearActive(client)) return true;
         return isAimingCamera(client) && client.options.getCameraType().isFirstPerson()
                 && client.gui.screen() == null && !client.gui.hud.isHidden();
     }
 
     public static boolean key(Minecraft client, int key) {
+        if (rearActive(client)) return false;
         if (key == 'R' && client.player != null && client.gui.screen() == null && !client.player.isUsingItem()
                 && isCamera(client.player.getMainHandItem())) {
             return NetworkBridge.cameraControl(new byte[]{Protocol.VERSION, Protocol.CAMERA_PANEL});
@@ -77,6 +87,10 @@ public final class CameraAimController {
             }
             return true;
         }
+        return aid(key);
+    }
+
+    static boolean aid(int key) {
         switch (key) {
             case 'V' -> display = (display + 1) % 3;
             case 'G' -> grid = (grid + 1) % 4;
@@ -90,9 +104,66 @@ public final class CameraAimController {
     private CameraAimController() {
     }
 
+    private static boolean eligible(Minecraft client) {
+        return client.level != null && client.player != null && client.player.isAlive() && !client.player.isSpectator()
+                && client.options.getCameraType().isFirstPerson() && client.isWindowActive() && client.gui.overlay() == null
+                && !client.player.isUsingItem() && isCamera(client.player.getMainHandItem());
+    }
+
+    static boolean sameCamera(Minecraft client) {
+        return heldCamera != null && eligible(client) && client.player.getInventory().getSelectedSlot() == heldSlot
+                && ItemStack.matches(heldCamera, client.player.getMainHandItem());
+    }
+
+    private static void watchHand(Minecraft client) {
+        if (rearActive(client)) {
+            if (!sameCamera(client)) client.gui.setScreen(null);
+            return;
+        }
+        if (client.player == null || !isCamera(client.player.getMainHandItem())) {
+            heldCamera = null;
+            pendingRear = 0;
+            return;
+        }
+        int slot = client.player.getInventory().getSelectedSlot();
+        if (heldCamera == null || heldSlot != slot || !ItemStack.matches(heldCamera, client.player.getMainHandItem())) {
+            heldCamera = client.player.getMainHandItem().copy();
+            heldSlot = slot;
+            heldTicks = pendingRear = 0;
+            offered = false;
+        }
+        if (client.player.isUsingItem()) offered = true;
+        if (client.gui.screen() != null || !eligible(client) || CaptureManager.busy()) {
+            pendingRear = 0;
+            return;
+        }
+        // 等待快捷栏变更先同步到 Paper；同一次持有只自动申请一次。
+        if (offered || ++heldTicks < 5 || !NetworkBridge.serverAvailable()) return;
+        offered = true;
+        pendingRear = ++rearSequence;
+        openingUntil = System.nanoTime() + 3_000_000_000L;
+        NetworkBridge.cameraControl(new Protocol.RearControl(pendingRear, slot, Protocol.RearAction.OPEN, null).encode());
+    }
+
+    public static void receiveRear(Protocol.RearState state) {
+        var client = Minecraft.getInstance();
+        if (!sameCamera(client) || CaptureManager.busy()) return;
+        if (client.gui.screen() instanceof RearScreen screen) {
+            screen.confirm(state);
+        } else if (client.gui.screen() == null && pendingRear != 0 && pendingRear == state.session()
+                && System.nanoTime() <= openingUntil) {
+            pendingRear = 0;
+            clearAim();
+            var screen = new RearScreen(state.session(), heldSlot);
+            screen.confirm(state);
+            client.gui.setScreen(screen);
+        }
+    }
+
     public static void tick(Minecraft client) {
-        if (!isAimingCamera(client)) {
-            reset();
+        watchHand(client);
+        if (!rearActive(client) && !isAimingCamera(client)) {
+            clearAim();
             return;
         }
         boolean active = visible(client);
@@ -131,6 +202,12 @@ public final class CameraAimController {
     }
 
     public static void reset() {
+        heldCamera = null;
+        pendingRear = 0;
+        clearAim();
+    }
+
+    static void clearAim() {
         metering = false;
         editing = false;
         dialState = null;

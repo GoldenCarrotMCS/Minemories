@@ -18,14 +18,26 @@ public final class Viewfinder {
     private final Font font;
     private final int w, h, cx, cy;
 
-    private Viewfinder(GuiGraphicsExtractor graphics, Font font) {
+    private Viewfinder(GuiGraphicsExtractor graphics, Font font, int width, int height) {
         this.g = graphics;
         this.font = font;
-        w = g.guiWidth(); h = g.guiHeight(); cx = w / 2; cy = h / 2;
+        w = width; h = height; cx = w / 2; cy = h / 2;
     }
 
     public static void draw(Minecraft client, GuiGraphicsExtractor graphics) {
-        new Viewfinder(graphics, client.font).paint(client);
+        new Viewfinder(graphics, client.font, graphics.guiWidth(), graphics.guiHeight()).paint(client);
+    }
+
+    static void rear(Minecraft client, GuiGraphicsExtractor g, RearLayout.Box box) {
+        g.enableScissor(box.x(), box.y(), box.x() + box.w(), box.y() + box.h());
+        g.pose().pushMatrix();
+        try {
+            g.pose().translate((float) box.x(), (float) box.y());
+            new Viewfinder(g, client.font, box.w(), box.h()).paint(client);
+        } finally {
+            g.pose().popMatrix();
+            g.disableScissor();
+        }
     }
 
     private void paint(Minecraft client) {
@@ -71,6 +83,11 @@ public final class Viewfinder {
         var state = CameraAimController.dialState();
         boolean editing = CameraAimController.editing() && profile != null && state != null;
         if (editing) dialPanel(profile, state);
+        if (CameraAimController.rearActive(client)) {
+            if (tooClose) label("过近 · 最近 " + distance(near), 4, h == g.guiHeight() ? 26 : 4, WARN);
+            if (display != 2 && sample != null && w >= 240 && h >= 145) histogram(sample);
+            return;
+        }
         if (display == 2 || w < 290 || h < 180) return;
 
         var camera = client.gameRenderer.mainCamera();

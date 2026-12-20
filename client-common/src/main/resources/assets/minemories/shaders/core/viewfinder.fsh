@@ -8,6 +8,7 @@ layout(std140) uniform ViewfinderConfig {
     vec4 Depth;    // raw depth -> diopters: scale, offset, near limit, focus
     vec4 Lens;     // pixels/diopter, radius limit, filter, stock
     vec4 Peak;     // acceptable diopters and radius, contrast ramp
+    vec4 Viewport; // normalized origin and extent of the LCD, or full EVF
 };
 layout(location = 0) in vec2 texCoord;
 layout(location = 0) out vec4 fragColor;
@@ -42,9 +43,14 @@ vec3 develop(vec3 rgb) {
 }
 
 void main() {
-    vec4 scene = texture(Scene, texCoord);
+    vec2 center = (texCoord - Viewport.xy) / Viewport.zw;
+    if (any(lessThan(center, vec2(0.0))) || any(greaterThan(center, vec2(1.0)))) {
+        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
+    vec4 scene = textureLod(Scene, center, 0.0);
     vec2 pixel = 1.0 / vec2(textureSize(Scene, 0));
-    float object = diopters(texCoord);
+    float object = diopters(center);
     float delta = abs(object - Depth.w);
     float coc = delta * Lens.x;
     float radius = min(coc, Lens.y);
@@ -53,7 +59,7 @@ void main() {
         vec3 sum = color;
         float weight = 1.0;
         for (int i = 0; i < 12; ++i) {
-            vec2 uv = texCoord + DISK[i] * radius * pixel;
+            vec2 uv = center + DISK[i] * radius * pixel;
             float other = diopters(uv);
             // Reject discontinuities and samples on the opposite side of the focus plane.
             if (abs(other - object) > object * 0.18 || (other - Depth.w) * (object - Depth.w) < 0.0) continue;
@@ -64,10 +70,10 @@ void main() {
     }
     color = develop(color);
     if (Exposure.w > 0.0 && object > 0.0 && object <= Depth.z + 0.00001 && delta <= Peak.x && coc <= Peak.y) {
-        vec3 dx = textureLod(Scene, texCoord + vec2(pixel.x, 0), 0.0).rgb
-                - textureLod(Scene, texCoord - vec2(pixel.x, 0), 0.0).rgb;
-        vec3 dy = textureLod(Scene, texCoord + vec2(0, pixel.y), 0.0).rgb
-                - textureLod(Scene, texCoord - vec2(0, pixel.y), 0.0).rgb;
+        vec3 dx = textureLod(Scene, center + vec2(pixel.x, 0), 0.0).rgb
+                - textureLod(Scene, center - vec2(pixel.x, 0), 0.0).rgb;
+        vec3 dy = textureLod(Scene, center + vec2(0, pixel.y), 0.0).rgb
+                - textureLod(Scene, center - vec2(0, pixel.y), 0.0).rgb;
         float edge = length(vec2(dot(dx, LUMA), dot(dy, LUMA)));
         color = mix(color, vec3(0.24, 1.0, 0.76), 0.82 * smoothstep(Peak.z, Peak.w, edge));
     }

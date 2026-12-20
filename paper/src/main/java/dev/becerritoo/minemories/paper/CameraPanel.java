@@ -109,9 +109,9 @@ final class CameraPanel implements Listener {
                 new CaptureSettings(d.meter, d.kelvin, d.focus, d.focus == Focus.MF ? d.range : 0));
     }
 
-    byte[] dialState(Player player) {
+    Protocol.DialState state(Player player) {
         Dials d = dials(player);
-        return Protocol.encodeDialState(d.scene, d.delay);
+        return new Protocol.DialState(d.scene, d.delay);
     }
 
     int delay(Player player) { return dials(player).delay; }

@@ -80,6 +80,44 @@ public final class Protocol {
     public static final int PHOTO_STRIP = 16;
     public static final int WALL_REQUEST = 17;
     public static final int WALL_PART = 18;
+    public static final int REAR_CONTROL = 19;
+    public static final int REAR_STATE = 20;
+
+    // 背屏不模拟望远镜使用动作，独立于右键松手快门。序号只用于关联，不授予拍摄权限。
+    public enum RearAction { OPEN, CLOSE, STEP, SHOOT, REFRESH, PANEL }
+    public record RearControl(int session, int slot, RearAction action, DialStep change) {
+        public byte[] encode() {
+            var buffer = java.nio.ByteBuffer.allocate(action == RearAction.STEP ? 12 : 8);
+            buffer.put((byte) VERSION).put((byte) REAR_CONTROL).putInt(session).put((byte) slot).put((byte) action.ordinal());
+            if (action == RearAction.STEP) buffer.put(encodeDial(change.dial(), change.step()));
+            return buffer.array();
+        }
+    }
+
+    public static RearControl decodeRearControl(byte[] data) throws ProtocolException {
+        if (opcode(data) != REAR_CONTROL || data.length < 8 || data[6] < 0 || data[6] > 8
+                || data[7] < 0 || data[7] >= RearAction.values().length)
+            throw new ProtocolException("无效背屏请求", null);
+        var action = RearAction.values()[data[7]];
+        if (data.length != (action == RearAction.STEP ? 12 : 8)) throw new ProtocolException("背屏请求长度错误", null);
+        var change = action == RearAction.STEP ? decodeDial(java.util.Arrays.copyOfRange(data, 8, 12)) : null;
+        return new RearControl(java.nio.ByteBuffer.wrap(data).getInt(2), data[6], action, change);
+    }
+
+    public record RearState(int session, CameraStatus camera, DialState dials) {
+        public byte[] encode() {
+            byte[] status = encodeStatus(camera);
+            return java.nio.ByteBuffer.allocate(10 + status.length).put((byte) VERSION).put((byte) REAR_STATE)
+                    .putInt(session).put(encodeDialState(dials.scene(), dials.delay())).put(status).array();
+        }
+    }
+
+    public static RearState decodeRearState(byte[] data) throws ProtocolException {
+        if (opcode(data) != REAR_STATE || data.length < 12) throw new ProtocolException("无效背屏状态", null);
+        return new RearState(java.nio.ByteBuffer.wrap(data).getInt(2),
+                decodeStatus(java.util.Arrays.copyOfRange(data, 10, data.length)),
+                decodeDialState(java.util.Arrays.copyOfRange(data, 6, 10)));
+    }
 
     /** 一片为连续的 16 KiB 行数据。原地图一片，512 母图十六片，不是制图台的方形拼块。 */
     public static byte[] photoStrip(int map, byte[] pixels, int index) {

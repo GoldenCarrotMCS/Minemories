@@ -8,6 +8,35 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ProtocolTest {
+    @Test void rearControlsBindSlotAndSessionAndOnlyStepCarriesADial() throws Exception {
+        for (var action : Protocol.RearAction.values()) {
+            var step = action == Protocol.RearAction.STEP ? new Protocol.DialStep(Protocol.Dial.WB, -1) : null;
+            var control = new Protocol.RearControl(78456, 8, action, step);
+            assertEquals(control, Protocol.decodeRearControl(control.encode()));
+        }
+        byte[] step = new Protocol.RearControl(7, 5, Protocol.RearAction.STEP,
+                new Protocol.DialStep(Protocol.Dial.ISO, 1)).encode();
+        assertThrows(Protocol.ProtocolException.class, () -> Protocol.decodeRearControl(java.util.Arrays.copyOf(step, 8)));
+        for (int index : new int[]{6, 7, 9, 11}) {
+            byte[] bad = step.clone();
+            bad[index] = 99;
+            assertThrows(Protocol.ProtocolException.class, () -> Protocol.decodeRearControl(bad));
+        }
+        step[7] = (byte) Protocol.RearAction.SHOOT.ordinal();
+        assertThrows(Protocol.ProtocolException.class, () -> Protocol.decodeRearControl(step));
+    }
+
+    @Test void rearReplyIncludesConfirmedCameraAndDialsButNoShutterToken() throws Exception {
+        var state = new Protocol.RearState(45678, new Protocol.CameraStatus(PhotoProfile.CLEAR, 0, 62, 64),
+                new Protocol.DialState(Protocol.Scene.PORTRAIT, 3));
+        assertEquals(state, Protocol.decodeRearState(state.encode()));
+        for (int index : new int[]{7, 11}) {
+            byte[] bad = state.encode();
+            bad[index] = Protocol.CAMERA_TRIGGER;
+            assertThrows(Protocol.ProtocolException.class, () -> Protocol.decodeRearState(bad));
+        }
+    }
+
     @Test void photoViewerAcceptsOnlyCompleteOrderedPaletteImages() {
         var stream = new Protocol.PhotoStream();
         byte[] image = new byte[MapPaletteCodec.MURAL_PIXEL_COUNT];

@@ -1,6 +1,7 @@
 package dev.becerritoo.minemories.client.mixin;
 
 import dev.becerritoo.minemories.client.GpuViewfinder;
+import dev.becerritoo.minemories.client.CameraAimController;
 import dev.becerritoo.minemories.client.CaptureManager;
 import dev.becerritoo.minemories.client.WallPhotos;
 import net.minecraft.client.Minecraft;
@@ -39,6 +40,11 @@ abstract class GameRendererMixin {
         if (!CaptureManager.captureWorld(minecraft, camera.projectionMatrix)) {
             GpuViewfinder.render(minecraft, camera.projectionMatrix);
         }
+    }
+
+    @Inject(method = "renderItemInHand", at = @At("HEAD"), cancellable = true)
+    private void minemories$rearHands(CallbackInfo callback) {
+        if (CameraAimController.rearActive(minecraft)) callback.cancel();
     }
 
     @Inject(method = "close", at = @At("HEAD"))

@@ -22,7 +22,7 @@ import org.joml.Matrix4f;
 
 /** 只写显示颜色。测光在前，正式快门不经过此通道。 */
 public final class GpuViewfinder {
-    private static final ByteBuffer DATA = ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder());
+    private static final ByteBuffer DATA = ByteBuffer.allocateDirect(80).order(ByteOrder.nativeOrder());
     private static RenderPipeline pipeline;
     private static TextureTarget output;
     private static GpuBuffer uniforms;
@@ -59,7 +59,8 @@ public final class GpuViewfinder {
         try {
             var sample = ViewfinderMeter.sample();
             var profile = status.profile();
-            draw(source, projection, profile, sample == null ? 0 : sample.correction(),
+            draw(source, projection, profile, client.gui.screen() instanceof RearScreen rear ? rear.layout() : null,
+                    sample == null ? 0 : sample.correction(),
                     CameraAimController.focusSnapshot().target(profile.settings()), CameraAimController.display() == 0);
         } catch (RuntimeException failure) {
             unavailable = true;
@@ -68,7 +69,7 @@ public final class GpuViewfinder {
         }
     }
 
-    private static void draw(RenderTarget source, Matrix4f projection, PhotoProfile profile, double correction,
+    private static void draw(RenderTarget source, Matrix4f projection, PhotoProfile profile, RearLayout rear, double correction,
                              double focus, boolean peak) {
         if (!source.hasDepth() || source.getDepthTextureView() == null || source.getColorTextureView() == null
                 || source.getColorTexture().getFormat() != GpuFormat.RGBA8_UNORM)
@@ -85,6 +86,8 @@ public final class GpuViewfinder {
         }
         parameters(DATA.clear(), profile, correction, focus, peak, source.width, projection,
                 device.getDeviceInfo().isZZeroToOne());
+        if (rear == null) DATA.putFloat(0).putFloat(0).putFloat(1).putFloat(1);
+        else rear.writeViewport(DATA);
         var encoder = device.createCommandEncoder();
         encoder.writeToBuffer(uniforms.slice(), DATA.flip());
         var nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
@@ -99,7 +102,7 @@ public final class GpuViewfinder {
         source.copyColorFrom(output);
     }
 
-    /** 与 viewfinder.fsh 的四个 std140 vec4 同序。 */
+    /** 与 viewfinder.fsh 的前四个 std140 vec4 同序。 */
     static void parameters(ByteBuffer data, PhotoProfile profile, double correction, double target, boolean peak,
                            int width, Matrix4f projection, boolean zeroToOne) {
         var depth = DepthProjection.from(projection, zeroToOne);

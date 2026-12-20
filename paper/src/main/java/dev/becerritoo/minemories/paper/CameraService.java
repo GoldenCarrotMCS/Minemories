@@ -105,6 +105,12 @@ final class CameraService implements Listener, AutoCloseable {
     private final Map<String, CaptureSession> captures = new ConcurrentHashMap<>();
     private final Map<UUID, String> captureByPlayer = new ConcurrentHashMap<>();
     private final Map<UUID, Long> lastControl = new java.util.HashMap<>();
+    record RearSession(int session, int slot, AimSession aim) {
+        boolean accepts(Protocol.RearControl request) {
+            return session == request.session() && slot == request.slot();
+        }
+    }
+    private final Map<UUID, RearSession> rear = new java.util.HashMap<>();
     private final Map<UUID, AimSession> aiming = new ConcurrentHashMap<>();
 
     CameraService(MinemoriesPlugin plugin, CameraItems items) {
@@ -687,6 +693,7 @@ final class CameraService implements Listener, AutoCloseable {
                         + look.settings().focusLabel() + " " + look.settings().kelvin() + "K " + look.exposure()
                         + " / " + look.stock().title + " · " + look.lens().title + "  " + frames + " 张 · 耐久 " + life));
             }
+            rear.remove(player.getUniqueId());
             aiming.put(player.getUniqueId(), new AimSession(camera.id(), camera.revision(),
                     System.currentTimeMillis(), look.settings().distance(), false));
         } else {
@@ -741,7 +748,8 @@ final class CameraService implements Listener, AutoCloseable {
     private void sendStatus(Player player, CameraStore.CameraRecord camera, PhotoProfile look, int frames) {
         var status = new Protocol.CameraStatus(look, frames, camera.maxDamage() - camera.damage(), camera.maxDamage());
         player.sendPluginMessage(plugin, Protocol.CHANNEL, Protocol.encodeStatus(status));
-        player.sendPluginMessage(plugin, Protocol.CHANNEL, panel.dialState(player));
+        var dials = panel.state(player);
+        player.sendPluginMessage(plugin, Protocol.CHANNEL, Protocol.encodeDialState(dials.scene(), dials.delay()));
     }
 
     private boolean controlReady(Player player, long interval) {
@@ -770,14 +778,72 @@ final class CameraService implements Listener, AutoCloseable {
         var check = validateCamera(player.getInventory().getItemInMainHand());
         if (!matches(aim, check)) return;
         var camera = check.record();
-        var stock = store.nextStock(camera.id());
-        var before = panel.profile(player, items, stock);
-        if (!panel.turn(player, items, stock, request.dial().id, request.step())) return;
-        // 切入 AF-S 时测距；改变其它参数不破坏已经锁定的焦点。
-        int locked = before.settings().focus() == CaptureSettings.Focus.AFS ? aim.distance() : -1;
-        var look = focus(player, panel.profile(player, items, stock), player.getEyeLocation(), locked);
+        var look = adjustProfile(player, camera, aim, request);
+        if (look == null) return;
         aiming.put(id, new AimSession(camera.id(), camera.revision(), aim.startedAt(), look.settings().distance(), true));
         sendStatus(player, camera, look, store.remainingExposures(camera.id()));
+    }
+
+    private PhotoProfile adjustProfile(Player player, CameraStore.CameraRecord camera, AimSession aim, Protocol.DialStep request) {
+        var stock = store.nextStock(camera.id());
+        var before = panel.profile(player, items, stock);
+        if (!panel.turn(player, items, stock, request.dial().id, request.step())) return null;
+        int locked = before.settings().focus() == CaptureSettings.Focus.AFS ? aim.distance() : -1;
+        return focus(player, panel.profile(player, items, stock), player.getEyeLocation(), locked);
+    }
+
+    void rearControl(Player player, Protocol.RearControl request) {
+        UUID id = player.getUniqueId();
+        var session = rear.get(id);
+        var action = request.action();
+        boolean opening = action == Protocol.RearAction.OPEN;
+        if (!opening && (session == null || !session.accepts(request))) return;
+        if (action == Protocol.RearAction.CLOSE) {
+            rear.remove(id);
+            return;
+        }
+        if (player.getInventory().getHeldItemSlot() != request.slot() || player.hasActiveItem() || timers.containsKey(id)
+                || player.getOpenInventory().getTopInventory().getType() != org.bukkit.event.inventory.InventoryType.CRAFTING) return;
+        // 续期不占拨盘限频；装卷与快门各消费一次会话，不能被前一次调参拦下。
+        boolean refresh = action == Protocol.RearAction.REFRESH;
+        if (refresh && System.currentTimeMillis() - session.aim().startedAt() < 10_000L) return;
+        if ((opening || action == Protocol.RearAction.STEP) && !controlReady(player, opening ? 150 : 50)) return;
+        if (!canUse(player)) return;
+        var check = validateCamera(player.getInventory().getItemInMainHand());
+        if (!check.valid() || !opening && !matches(session.aim(), check)) return;
+        var camera = check.record();
+        if (action == Protocol.RearAction.PANEL) {
+            rear.remove(id);
+            showPanel(player, camera);
+            return;
+        }
+        if (action == Protocol.RearAction.SHOOT) {
+            rear.remove(id);
+            if (player.isSneaking() || !cameraReady(player, camera)) return;
+            startTimer(player, camera, true, null, false, session.aim().distance());
+            return;
+        }
+        PhotoProfile look;
+        if (opening) {
+            aiming.remove(id);
+            look = studioProfile(player, camera.id());
+        } else if (refresh) {
+            var profile = panel.profile(player, items, store.nextStock(camera.id()));
+            look = focus(player, profile, player.getEyeLocation(), session.aim().distance());
+        } else {
+            look = adjustProfile(player, camera, session.aim(), request.change());
+            if (look == null) return;
+        }
+        var aim = new AimSession(camera.id(), camera.revision(), System.currentTimeMillis(), look.settings().distance(), true);
+        rear.put(id, new RearSession(request.session(), request.slot(), aim));
+        var status = new Protocol.CameraStatus(look, store.remainingExposures(camera.id()),
+                camera.maxDamage() - camera.damage(), camera.maxDamage());
+        player.sendPluginMessage(plugin, Protocol.CHANNEL, new Protocol.RearState(request.session(), status, panel.state(player)).encode());
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void leaveRearSlot(org.bukkit.event.player.PlayerItemHeldEvent event) {
+        rear.remove(event.getPlayer().getUniqueId());
     }
 
     void openPanel(Player player) {
@@ -787,8 +853,11 @@ final class CameraService implements Listener, AutoCloseable {
             player.sendMessage(check.unavailable() ? check.message() : "§e请主手持已登记的摄影相机。");
             return;
         }
-        panel.open(player, items, check.record(), store.remainingExposures(check.record().id()),
-                store.nextStock(check.record().id()));
+        showPanel(player, check.record());
+    }
+
+    private void showPanel(Player player, CameraStore.CameraRecord camera) {
+        panel.open(player, items, camera, store.remainingExposures(camera.id()), store.nextStock(camera.id()));
     }
 
     private boolean canUse(Player player) {
@@ -997,10 +1066,7 @@ final class CameraService implements Listener, AutoCloseable {
     }
 
     private static boolean matches(AimSession aim, CameraValidation validation) {
-        return System.currentTimeMillis() - aim.startedAt() <= 60_000L
-                && validation.valid()
-                && validation.record().id().equals(aim.cameraId())
-                && validation.record().revision() == aim.cameraRevision();
+        return validation.valid() && aim.matches(validation.record().id(), validation.record().revision(), System.currentTimeMillis());
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -1488,6 +1554,7 @@ final class CameraService implements Listener, AutoCloseable {
         UUID playerId = event.getPlayer().getUniqueId();
         cancelTimer(playerId);
         aiming.remove(playerId);
+        rear.remove(playerId);
         lastControl.remove(playerId);
         viewer.quit(playerId);
         invalidateCapture(playerId);
@@ -1763,6 +1830,7 @@ final class CameraService implements Listener, AutoCloseable {
         captures.clear();
         captureByPlayer.clear();
         aiming.clear();
+        rear.clear();
         lastControl.clear();
         timers.values().forEach(org.bukkit.scheduler.BukkitTask::cancel);
         timers.clear();
@@ -1789,6 +1857,10 @@ final class CameraService implements Listener, AutoCloseable {
     }
 
     record AimSession(UUID cameraId, long cameraRevision, long startedAt, int distance, boolean editing) {
+        boolean matches(UUID id, long revision, long now) {
+            return cameraId.equals(id) && cameraRevision == revision && now - startedAt <= 60_000L;
+        }
+
         AimSession edit(boolean value) {
             return new AimSession(cameraId, cameraRevision, startedAt, distance, value);
         }

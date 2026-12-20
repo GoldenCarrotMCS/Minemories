@@ -12,6 +12,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(Hud.class)
 abstract class InGameHudMixin {
+    @Inject(method = "extractRenderState", at = @At("HEAD"), cancellable = true)
+    private void minemories$rearHud(CallbackInfo callback) {
+        if (CameraAimController.rearActive(Minecraft.getInstance())) callback.cancel();
+    }
+
     @Inject(method = "extractSpyglassOverlay", at = @At("HEAD"), cancellable = true)
     private void minemories$viewfinder(GuiGraphicsExtractor graphics, float scale, CallbackInfo callback) {
         Minecraft client = Minecraft.getInstance();

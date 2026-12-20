@@ -1,5 +1,6 @@
 package dev.becerritoo.minemories.paper;
 
+import dev.becerritoo.minemories.common.Protocol;
 import dev.becerritoo.minemories.common.Protocol.Scene;
 import dev.becerritoo.minemories.common.PhotoProfile.Lens;
 import dev.becerritoo.minemories.common.Optics;
@@ -11,6 +12,19 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class StudioTest {
+    @Test void rearSessionRejectsOldControlsChangedCamerasAndExpiredAims() {
+        UUID camera = UUID.randomUUID();
+        var aim = new CameraService.AimSession(camera, 7, 1000, 53, true);
+        var rear = new CameraService.RearSession(42, 3, aim);
+        assertTrue(rear.accepts(new Protocol.RearControl(42, 3, Protocol.RearAction.REFRESH, null)));
+        assertFalse(rear.accepts(new Protocol.RearControl(41, 3, Protocol.RearAction.SHOOT, null)));
+        assertFalse(rear.accepts(new Protocol.RearControl(42, 4, Protocol.RearAction.SHOOT, null)));
+        assertTrue(aim.matches(camera, 7, 31000));
+        assertFalse(aim.matches(camera, 7, 61001));
+        assertFalse(aim.matches(camera, 8, 31000));
+        assertFalse(aim.matches(UUID.randomUUID(), 7, 31000));
+    }
+
     @Test void releaseWhileEditingDoesNotShootOrRestartTheAimSession() {
         var aim = new CameraService.AimSession(UUID.randomUUID(), 7, 1000, 53, false);
         assertTrue(aim.shootOnRelease(false));

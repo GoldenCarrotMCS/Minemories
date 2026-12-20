@@ -2,7 +2,7 @@
 
 [开发交接报告](开发交接报告.md) · [文档索引](README.md) · [协议 6](PROTOCOL.md) · [配置与操作](GUIDE.md) · [审查记录](AUDIT.md)
 
-本文对应 `2.2.0-review.1.dev.19`。**Paper 是实体物品和地图的权威端，三个客户端模组互为替代品。Paper 端依赖 CraftEngine 26.11：`craftengine/` 定义外观模板，`craftEnginePack` 将其与 `resource-pack/assets` 合并成 CE 内容包，由 CE 托管分发。** 无模组也能由 Paper 代拍；没有 Paper 时，模组仍可本地截图或向个人目的地发送。服务器不会运行三个加载器，模组也不需要直接访问 SQLite。
+本文对应 `2.2.0-review.1.dev.20`。**Paper 是实体物品和地图的权威端，三个客户端模组互为替代品。Paper 端依赖 CraftEngine 26.11：`craftengine/` 定义外观模板，`craftEnginePack` 将其与 `resource-pack/assets` 合并成 CE 内容包，由 CE 托管分发。** 无模组也能由 Paper 代拍；没有 Paper 时，模组仍可本地截图或向个人目的地发送。服务器不会运行三个加载器，模组也不需要直接访问 SQLite。
 
 ## 仓库与构建边界
 
@@ -195,6 +195,7 @@ SQL 事务仅覆盖相应数据库操作，不包括玩家背包、世界存档�
 
 ### Golden Carrot · 光学、取景与工作室
 
+- **二维背屏（dev.20）**：`CameraAimController` 观察第一人称主手槽和物品，收到匹配的 `REAR_STATE` 才打开非暂停的 `RearScreen`。`RearLayout` 统一 GUI 命中和 GPU 归一化视口；`GpuViewfinder` 的第五组 vec4 将整幅世界画面映射到中央 LCD 或全屏。背屏隐藏原 HUD 与手部，不新增每帧 CPU 读回。拖动调用玩家转向，松手同步最终朝向。Paper 的 `RearSession` 和普通使用物品的松手快门分离；复用 `CameraPanel` 的拨盘与 `CameraService` 的相机校验、锁焦和定时。拍摄时先退出界面，随后由原消息 6 触发原始世界帧采集。见[协议](PROTOCOL.md)。
 - **器材限制（dev.19）**：`LensSpec` 按现有焦段标识镜头。`CameraPanel` 校验背包、限制手动距离与光圈循环；`Optics.dial` 在 A 档配平前和 S 档求解时应用光圈上限，M 档不自动改快门。`CameraService` 限制 AF-S 锁距和 AF-C 射线值，0 仍表示无穷远。`Optics.focus` 和 `GpuViewfinder` 限制焦平面而保留实际物距，过近时 HUD 不报合焦、着色器不描峰值。正式散焦用预计算的六、七或九边形采样环；畸变、色边和可选暗角系数按镜头取值。协议 6 不变，既有令牌仍按原光圈档解码；没有新增物品、配方或数据库字段。
 - `Optics` 统一管理焦距、曝光档位和景深；`CaptureSettings` 负责测光、白平衡与焦点设置。Phase 6A 用 `Optics.viewDistance` 统一客户端稀疏射线和 Paper 射线深度，避免把沿射线距离与相机轴向距离混用；`Optics.focus` 对天空、无效深度和没有可用邻域保持回退。Phase 6B 的 `GpuDepthPlane` 从主 `RenderTarget` 异步提交深度纹理回读，不在渲染线程等待 CPU 图像处理；颜色截图与深度回读由同一个 `PendingCapture` 配对。Phase 6C 在 `Optics.focus` 里按薄透镜弥散圈决定散焦半径，使用多级环形采样、前后景深度保护和按镜头预计算的光圈权重；`applyLensEffects` 只对非 35 mm 镜头做确定性的离轴畸变与色差取样。Phase 6D 以同帧 GPU 深度快照为正式成片路径，拒绝未知格式和异常样本，允许全天空保持无穷远，并用边缘感知重建保护前景轮廓。预计算采样方向和光圈权重只减少重复数学运算，不改变输出分辨率或光学效果。`CameraMixin` 直接调整 24–200 mm 投影视场，`PhotoLab` 和测光不再按焦距二次裁切。消息 10、11 下发焦距和取景状态，12–15 支持机背快捷键与电子拨盘。`ViewfinderMeter` 在 GUI 合成前读回 160×96 缩略图，`FocusPlane` 仅在需要虚化的快门采集 41×25 深度，冲洗线程不读取世界。
 - `CameraPanel` 不保管装备，参数点击直接调整会话设置；装卸、拍摄等菜单动作延后到下一 tick，并在 `panelAction` 复核相机身份与修订。`CameraService` 沿用胶卷签名和装卸事务，新增背包槽位、题赠和机位生命周期。`ServerCaptureService` 在出队扣片前再次验证合影机位，`ServerSceneRenderer` 按固定机位取景并允许摄影师入镜。`GroupInvitations` 仅保留在线的一次性邀请，主线程在固定机位采样时消费名单，并在复制玩家外观前过滤其他玩家。合影和工作室不调用 Discord 发送。
