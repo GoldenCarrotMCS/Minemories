@@ -123,6 +123,56 @@ class OpticsTest {
         }
     }
 
+    @Test void farPointFormsAFilledNineBladeSpotWithNoMissingRings() {
+        int w = 241, h = 111, center = 55 * w + 120;
+        var raw = new LinearRgb(w, h, 12288, new short[3 * w * h]);
+        raw.pixels()[center * 3] = (short) 60000;
+        double[] depth = new double[w * h];
+        Arrays.fill(depth, 10);
+        var settings = new CaptureSettings(CaptureSettings.Meter.OFF, 5500, CaptureSettings.Focus.MF, 20);
+        var lens = Optics.dial(85, Optics.Mode.A, 0, 2, 0);
+        assertEquals(24, lens.blurRadius(10, 2, w));
+        var spot = lens.focus(raw, depth, settings, .5, .5);
+        int value = spot.sample(center, 0);
+        assertTrue(value > 0);
+        int lit = 0, sum = 0;
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            int sample = spot.sample(y * w + x, 0);
+            double d = Math.hypot(x - 120, y - 55);
+            if (d <= 22) assertEquals(value, sample);
+            if (d > 24.5) assertEquals(0, sample);
+            if (sample > 0) lit++;
+            sum += sample;
+        }
+        assertEquals(value, spot.sample(center + 24, 0));
+        assertEquals(0, spot.sample(center - 24, 0)); // 九边形左侧是边，右侧是顶点。
+        assertEquals(60000, sum, lit * .5);
+        assertEquals(60000, raw.sample(center, 0));
+    }
+
+    @Test void backgroundAverageExcludesTheSubjectOtherSurfacesAndSkyFromColorAndWeight() {
+        int w = 101, h = 57;
+        var frame = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        var depth = new double[w * h];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            // 两层背景在同一 8 像素块相交。有效蓝色层略有深度起伏。
+            double z = x < 40 ? 2 : x < 51 ? 10 + (y & 1) : 25;
+            if (x == 47) z = Double.POSITIVE_INFINITY;
+            depth[y * w + x] = z;
+            frame.setRGB(x, y, z == 2 ? 0xff00ff00 : z == 25 ? 0xffff0000 :
+                    Double.isInfinite(z) ? 0xffffffff : 0x800000ff);
+        }
+        var settings = new CaptureSettings(CaptureSettings.Meter.OFF, 5500, CaptureSettings.Focus.MF, 20);
+        Optics.dial(85, Optics.Mode.A, 0, 2, 0).focus(frame, depth, settings);
+        for (int y : new int[]{0, 28, h - 1}) {
+            assertEquals(0xff00ff00, frame.getRGB(39, y));
+            assertEquals(0x800000ff, frame.getRGB(40, y));
+            assertEquals(0xffffffff, frame.getRGB(47, y));
+            assertEquals(0x800000ff, frame.getRGB(50, y));
+            assertEquals(0xffff0000, frame.getRGB(51, y));
+        }
+    }
+
     @Test void linearForegroundPointSpreadsWithinTheIrisWithoutLosingItsEnergy() {
         int w = 81, h = 45, center = 22 * w + 40;
         var raw = new LinearRgb(w, h, 12288, new short[w * h * 3]);

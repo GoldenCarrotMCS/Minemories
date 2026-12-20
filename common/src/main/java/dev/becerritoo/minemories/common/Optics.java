@@ -133,6 +133,7 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
         double nearLimit = 1 / (1 / focus + .5 / scale);
         int nearRadius = 0;
         boolean background = false;
+        BackgroundBlur far = null;
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
             int index = y * w + x;
             double distance = depth[index];
@@ -141,6 +142,11 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
             else if (distance >= nearLimit && Double.isFinite(distance)) background = true;
             int radius = (int) Math.ceil(blur);
             if (radius < 1) continue;
+            if (distance > focus && radius >= 4) {
+                if (far == null) far = new BackgroundBlur(raster, depth, w, h, focus, spec().blades);
+                far.apply(x, y, distance, radius);
+                continue;
+            }
             int samples = radius <= 3 ? 8 : radius <= 8 ? 12 : 16;
             int rings = radius > 8 ? 3 : radius > 3 ? 2 : 1;
             SampleDirection[] directions;
@@ -276,8 +282,8 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
     // 两种像素格式走同一套光圈、边缘拒绝与色差采样；输入永远只读。
     interface Raster {
         int read(int i, int c);
-        // 前景覆盖按线性光混合；16 位底片本身已是线性，不能套用显示曲线。
-        default int foreground(int i, int c) { return read(i, c); }
+        // 面积采样和前景覆盖按线性光混合；16 位底片本身已是线性，不能套用显示曲线。
+        default int linear(int i, int c) { return read(i, c); }
         int developed(int i, int c);
         default double encode(double value) { return value; }
         void write(int i, double r, double g, double b);
@@ -287,7 +293,7 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
     private record Packed(int[] src, int[] out) implements Raster {
         Packed(int[] src) { this(src, src.clone()); }
         public int read(int i, int c) { return src[i] >> (16 - 8 * c) & 255; }
-        public int foreground(int i, int c) { return Transfer.LINEAR[read(i, c)]; }
+        public int linear(int i, int c) { return Transfer.LINEAR[read(i, c)]; }
         public int developed(int i, int c) { return Transfer.LINEAR[out[i] >> (16 - 8 * c) & 255]; }
         public double encode(double value) { return Transfer.SRGB[Math.clamp((int) (value + .5), 0, 65535)] & 255; }
         public double highlight() { return 255 * .82; }
@@ -296,7 +302,7 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
         }
     }
 
-    // 仅在普通照片需要前后层合成时初始化。单个白点分摊到大光圈后不能按 8 位直接舍入。
+    // 仅在普通照片需要线性采样时初始化。单个白点分摊到大光圈后不能按 8 位直接舍入。
     private static final class Transfer {
         static final int[] LINEAR = new int[256];
         static final byte[] SRGB = new byte[65536];

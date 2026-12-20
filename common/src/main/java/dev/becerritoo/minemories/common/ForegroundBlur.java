@@ -6,36 +6,9 @@ import java.util.Arrays;
 final class ForegroundBlur {
     private ForegroundBlur() { }
 
-    // 与 Optics 的采样环同向。记录每条水平弦的左右端点，奇数叶片不强制左右对称。
-    private record Aperture(int[] left, int[] right, int area) { }
-    private static final Aperture[] SIX = apertures(6), SEVEN = apertures(7), NINE = apertures(9);
-
-    private static Aperture[] apertures(int blades) {
-        var shapes = new Aperture[Optics.MAX_BLUR_RADIUS + 1];
-        double sector = 2 * Math.PI / blades;
-        for (int r = 1; r < shapes.length; r++) {
-            int[] left = new int[2 * r + 1], right = new int[2 * r + 1];
-            int area = 0;
-            for (int y = -r; y <= r; y++) {
-                left[y + r] = r + 1;
-                right[y + r] = -r - 1;
-                for (int x = -r; x <= r; x++) {
-                    double angle = Math.abs(Math.atan2(y, x)) % sector;
-                    double edge = r * Math.cos(sector / 2) / Math.cos(angle - sector / 2);
-                    if (Math.hypot(x, y) > edge + .5) continue;
-                    left[y + r] = Math.min(left[y + r], x);
-                    right[y + r] = x;
-                }
-                area += Math.max(0, right[y + r] - left[y + r] + 1);
-            }
-            shapes[r] = new Aperture(left, right, area);
-        }
-        return shapes;
-    }
-
     static void compose(Optics.Raster image, int w, int h, double[] depth, double limit,
                         double focus, double scale, int radius, int blades) {
-        var shapes = switch (blades) { case 7 -> SEVEN; case 9 -> NINE; default -> SIX; };
+        var shapes = Aperture.forBlades(blades);
         // 只保留弥散圈可达的前景行。每个源点累加可见后层的像素数与 RGB 和。
         var rows = new NearRow[Math.min(h, 2 * radius + 1)];
         // 记录各列最近一次出现后层的行号，加载源行时排除整个光圈都落在前景内的点。
@@ -118,13 +91,13 @@ final class ForegroundBlur {
                 if (Math.abs(dy) > radius) continue;
                 var shape = shapes[radius];
                 int x = xs[n], line = radius + dy;
-                int start = 4 * Math.max(0, x + shape.left[line]);
-                int end = 4 * Math.min(xs.length, x + shape.right[line] + 1);
+                int start = 4 * Math.max(0, x + shape.left()[line]);
+                int end = 4 * Math.min(xs.length, x + shape.right()[line] + 1);
                 if (end <= start || prefix[end] == prefix[start]) continue;
                 // 一条弦只查两次前缀和；反向用差分把前景能量均摊给弦上的后层像素。
                 for (int c = 0; c < 4; c++) {
                     sums[4 * n + c] += prefix[end + c] - prefix[start + c];
-                    double value = (c == 0 ? 1 : image.foreground(base + x, c - 1)) / (double) shape.area;
+                    double value = (c == 0 ? 1 : image.linear(base + x, c - 1)) / (double) shape.area();
                     spread[start + c] += value;
                     spread[end + c] -= value;
                 }
@@ -135,7 +108,7 @@ final class ForegroundBlur {
             for (int n = 0; n < size; n++) {
                 int j = 4 * n, count = sums[j];
                 if (count > 0) blend(image, base + xs[n], count, sums[j + 1], sums[j + 2], sums[j + 3],
-                        (double) count / shapes[radii[n]].area);
+                        (double) count / shapes[radii[n]].area());
             }
         }
     }

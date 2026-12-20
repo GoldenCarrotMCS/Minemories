@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.25]
+
+Versión de desarrollo, no publicada. En la foto final, el desenfoque de fondo con radio de muestreo de 4 a 24 píxeles integra toda la abertura en luz lineal en lugar de muestrear anillos dispersos. La integración excluye al sujeto enfocado, el cielo y las superficies de profundidad incompatible. El visor conserva la aproximación rápida. Pendientes las pruebas en juego y las mediciones de rendimiento.
+
 ## [2.2.0-review.1.dev.24]
 
 Versión de desarrollo, no publicada. En la foto final, los primeros planos desenfocados cubren parcialmente los bordes del fondo visible según la abertura de seis, siete o nueve palas. La mezcla se realiza en luz lineal tanto en las fotos normales como en los negativos de 16 bits. No se reconstruyen las zonas ocultas ni se modifica el visor en tiempo real. Pendientes las pruebas en juego y las mediciones de coste.
