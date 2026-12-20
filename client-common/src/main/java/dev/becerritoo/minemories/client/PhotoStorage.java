@@ -1,5 +1,6 @@
 package dev.becerritoo.minemories.client;
 
+import dev.becerritoo.minemories.common.PhotoProfile;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Util;
 
@@ -19,8 +20,7 @@ final class PhotoStorage {
     private static final DateTimeFormatter NAME = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH.mm.ss")
             .withZone(ZoneId.systemDefault());
 
-    private PhotoStorage() {
-    }
+    private PhotoStorage() { }
 
     static CompletableFuture<Path> save(PhotoData photo) {
         return CompletableFuture.supplyAsync(() -> {
@@ -42,11 +42,8 @@ final class PhotoStorage {
     static Path writeUnique(Path directory, String base, byte[] bytes) throws IOException {
         for (int suffix = 1; ; suffix++) {
             Path target = directory.resolve(base + (suffix == 1 ? "" : "_" + suffix) + ".png");
-            try {
-                return Files.write(target, bytes, StandardOpenOption.CREATE_NEW);
-            } catch (FileAlreadyExistsException conflict) {
-                // 同秒保存的另一个任务已经占用该名称。
-            }
+            try { return Files.write(target, bytes, StandardOpenOption.CREATE_NEW); }
+            catch (FileAlreadyExistsException conflict) { }
         }
     }
 
@@ -56,6 +53,17 @@ final class PhotoStorage {
                 + "  \"width\": " + photo.width() + ",\n"
                 + "  \"height\": " + photo.height() + ",\n"
                 + "  \"capturedAtEpochMillis\": " + photo.capturedAtEpochMillis() + ",\n"
-                + "  \"cameraCapture\": " + photo.cameraCapture() + "\n}";
+                + "  \"cameraCapture\": " + photo.cameraCapture() + ",\n"
+                + "  \"profile\": " + profileJson(photo) + "\n}";
+    }
+
+    private static String profileJson(PhotoData photo) {
+        PhotoProfile profile = PhotoProfile.fromToken(photo.cameraCaptureToken());
+        var optics = profile.optics();
+        return "{\"lens\":\"" + profile.lens().name() + "\",\"mm\":" + optics.mm()
+                + ",\"mode\":\"" + optics.mode() + "\",\"aperture\":" + optics.aperture()
+                + ",\"shutter\":" + optics.shutter() + ",\"iso\":" + optics.iso()
+                + ",\"focus\":\"" + profile.settings().focus() + "\",\"kelvin\":"
+                + profile.settings().kelvin() + "}";
     }
 }
