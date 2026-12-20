@@ -7,6 +7,7 @@ import dev.becerritoo.minemories.common.FilmStock;
 import dev.becerritoo.minemories.common.LensSpec;
 import dev.becerritoo.minemories.common.Optics;
 import dev.becerritoo.minemories.common.Protocol;
+import dev.becerritoo.minemories.common.Protocol.RearHint;
 import dev.becerritoo.minemories.common.Protocol.Scene;
 import dev.becerritoo.minemories.common.PhotoProfile;
 import dev.becerritoo.minemories.common.PhotoProfile.Lens;
@@ -77,6 +78,23 @@ final class CameraPanel implements Listener {
         boolean vignette;
         Optics.Mode mode = Optics.Mode.AUTO;
         Lens filter = Lens.CLEAR;
+
+        boolean turnLens(int step, java.util.function.IntPredicate carries) {
+            int previous = mm;
+            do {
+                mm = FOCALS.get(Math.floorMod(FOCALS.indexOf(mm) + step, FOCALS.size()));
+            } while (mm != 35 && !carries.test(mm));
+            return mm != previous;
+        }
+
+        boolean turnFilter(int step, java.util.function.Predicate<Lens> carries) {
+            Lens previous = filter;
+            var choices = Lens.values();
+            do {
+                filter = choices[Math.floorMod(filter.ordinal() + step, choices.length)];
+            } while (filter != Lens.CLEAR && !carries.test(filter));
+            return filter != previous;
+        }
     }
 
     private static final class Panel implements InventoryHolder {
@@ -84,9 +102,11 @@ final class CameraPanel implements Listener {
         final CameraStore.CameraRecord camera;
         final CameraItems items;
         final FilmStock stock;
+        final Integer rearSession;
         boolean pending;
 
-        Panel(CameraStore.CameraRecord camera, CameraItems items, FilmStock stock) {
+        Panel(CameraStore.CameraRecord camera, CameraItems items, FilmStock stock, Integer rearSession) {
+            this.rearSession = rearSession;
             this.stock = stock;
             this.camera = camera;
             this.items = items;
@@ -116,8 +136,8 @@ final class CameraPanel implements Listener {
 
     int delay(Player player) { return dials(player).delay; }
 
-    void open(Player player, CameraItems items, CameraStore.CameraRecord camera, int exposures, FilmStock stock) {
-        Panel panel = new Panel(camera, items, stock);
+    void open(Player player, CameraItems items, CameraStore.CameraRecord camera, int exposures, FilmStock stock, Integer rearSession) {
+        Panel panel = new Panel(camera, items, stock, rearSession);
         int light = player.getEyeLocation().getBlock().getLightLevel();
         panel.menu.setItem(2, icon(Material.MAP, "余片 · " + exposures + " 张", "耐久 " + (camera.maxDamage() - camera.damage())));
         panel.menu.setItem(4, icon(items.gear(Gear.BACK), "金胡萝卜 · 器材管理", "单击切换，设置保留至离线", "镜头与滤镜只需随身携带"));
@@ -171,7 +191,7 @@ final class CameraPanel implements Listener {
         menu.setItem(24, icon(Material.SPYGLASS, "相对曝光 · " + (o.stops() + d.ev / 2.0) + " EV", "参考 F4  1/125  ISO 100", "超出 ±6 EV 按极值冲洗"));
     }
 
-    private void equipment(Player player, CameraService owner) {
+    private void equipment(Player player, CameraService owner, Integer rearSession) {
         if (!owner.allowPanel(player)) return;
         var menu = new Studio.Menu(45, "GC · 器材管理 / 选择焦段与滤镜");
         var items = owner.items();
@@ -185,7 +205,7 @@ final class CameraPanel implements Listener {
                     present ? "点击装配" : "§8未携带"), () -> {
                 if (mm == 35 || items.carries(player, lens)) dials(player).mm = mm;
                 else player.sendMessage("§e请先携带这支镜头。");
-                owner.openPanel(player);
+                owner.openPanel(player, rearSession);
             });
         }
         for (Lens filter : Lens.values()) {
@@ -194,10 +214,10 @@ final class CameraPanel implements Listener {
                     filter == Lens.CLEAR || items.carries(player, glass) ? "点击装配 · 副手优先" : "§8未携带"), () -> {
                 if (filter == Lens.CLEAR || items.carries(player, glass)) dials(player).filter = filter;
                 else player.sendMessage("§e请先携带这片滤镜。");
-                owner.openPanel(player);
+                owner.openPanel(player, rearSession);
             });
         }
-        menu.button(40, icon(items.gear(Gear.BACK), "返回机背"), () -> owner.openPanel(player));
+        menu.button(40, icon(items.gear(Gear.BACK), "返回机背"), () -> owner.openPanel(player, rearSession));
         player.openInventory(menu.inventory);
     }
 
@@ -230,10 +250,12 @@ final class CameraPanel implements Listener {
                     if (!player.isOnline() || owner == null || plugin.cameras() != owner
                             || player.getOpenInventory().getTopInventory().getHolder() != panel) return;
                     player.closeInventory();
-                    if (slot == 4) equipment(player, owner);
-                    else if (slot == 41) owner.studio.workshop(player);
+                    if (slot == 4) equipment(player, owner, panel.rearSession);
+                    else if (slot == 40) {
+                        if (panel.rearSession != null) notice(player, panel.rearSession, RearHint.RESUME);
+                    } else if (slot == 41) owner.studio.workshop(player);
                     else if (slot == 38) owner.studio.shutter(player);
-                    else if (slot != 40) owner.panelAction(player, panel.camera, switch (slot) {
+                    else owner.panelAction(player, panel.camera, switch (slot) {
                         case 36 -> Action.LOAD;
                         case 37 -> Action.UNLOAD;
                         case 42 -> Action.SHOOT;
@@ -242,28 +264,33 @@ final class CameraPanel implements Listener {
                 });
                 return;
             }
-            default -> { if (turn(player, panel.items, panel.stock, slot, step)) draw(player, panel); }
+            default -> { if (turn(player, panel.items, panel.stock, slot, step, null)) draw(player, panel); }
         }
     }
 
-    boolean turn(Player player, CameraItems items, FilmStock stock, int slot, int step) {
+    void notice(Player player, Integer session, RearHint hint) {
+        if (session == null) player.sendMessage("§e" + hint.text);
+        else player.sendPluginMessage(plugin, Protocol.CHANNEL, new Protocol.RearNotice(session, hint).encode());
+    }
+
+    boolean turn(Player player, CameraItems items, FilmStock stock, int slot, int step, Integer rearSession) {
         Dials d = dials(player);
         switch (slot) {
             case 10 -> {
-                List<Integer> choices = FOCALS;
-                do {
-                    d.mm = choices.get(Math.floorMod(choices.indexOf(d.mm) + step, choices.size()));
-                } while (d.mm != 35 && !items.carries(player, items.lensFor(d.mm)));
-                if (d.mm == 35) player.sendMessage("§7内置 35 mm · 在器材管理中查看随身镜头与可用焦段。");
+                if (!d.turnLens(step, mm -> items.carries(player, items.lensFor(mm)))) {
+                    notice(player, rearSession, RearHint.NO_LENS);
+                    return false;
+                }
             }
             case 11 -> {
                 if (items.lens(player.getInventory().getItemInOffHand()) != Lens.CLEAR) {
-                    player.sendMessage("§e请先取下副手滤镜。");
+                    notice(player, rearSession, RearHint.OFFHAND);
                     return false;
                 }
-                do {
-                    d.filter = Lens.values()[Math.floorMod(d.filter.ordinal() + step, Lens.values().length)];
-                } while (d.filter != Lens.CLEAR && !items.carries(player, items.lenses().get(d.filter)));
+                if (!d.turnFilter(step, filter -> items.carries(player, items.lenses().get(filter)))) {
+                    notice(player, rearSession, RearHint.NO_FILTER);
+                    return false;
+                }
             }
             case 12 -> {
                 var current = profile(player, items, stock).optics();
@@ -282,7 +309,7 @@ final class CameraPanel implements Listener {
             }
             case 15 -> {
                 if (stock != FilmStock.INSTANT) {
-                    player.sendMessage("§7当前使用" + stock.label() + "，感光度已固定。");
+                    notice(player, rearSession, RearHint.FIXED_ISO);
                     return false;
                 }
                 if (d.mode == Optics.Mode.AUTO) {

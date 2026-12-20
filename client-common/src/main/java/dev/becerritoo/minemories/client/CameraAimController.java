@@ -18,6 +18,7 @@ public final class CameraAimController {
     private static int heldSlot = -1, heldTicks, rearSequence, pendingRear;
     private static ItemStack heldCamera;
     private static boolean offered;
+    private static Shot panelShot;
     private static long openingUntil;
     private static int focalLength = 35;
 
@@ -93,7 +94,13 @@ public final class CameraAimController {
     static boolean aid(int key) {
         switch (key) {
             case 'V' -> display = (display + 1) % 3;
-            case 'G' -> grid = (grid + 1) % 4;
+            case 'G' -> {
+                // 简洁显示隐藏所有辅助。第一次按 G 先恢复可见网格，避免在后台空转。
+                if (display == 2) {
+                    display = 0;
+                    if (grid == 3) grid = 0;
+                } else grid = (grid + 1) % 4;
+            }
             case 'B' -> aspect = (aspect + 1) % 3;
             default -> { return false; }
         }
@@ -122,12 +129,14 @@ public final class CameraAimController {
         }
         if (client.player == null || !isCamera(client.player.getMainHandItem())) {
             heldCamera = null;
+            panelShot = null;
             pendingRear = 0;
             return;
         }
         int slot = client.player.getInventory().getSelectedSlot();
         if (heldCamera == null || heldSlot != slot || !ItemStack.matches(heldCamera, client.player.getMainHandItem())) {
             heldCamera = client.player.getMainHandItem().copy();
+            panelShot = null;
             heldSlot = slot;
             heldTicks = pendingRear = 0;
             offered = false;
@@ -145,6 +154,20 @@ public final class CameraAimController {
         NetworkBridge.cameraControl(new Protocol.RearControl(pendingRear, slot, Protocol.RearAction.OPEN, null).encode());
     }
 
+    static void leavingForPanel(Shot shot) { panelShot = shot.locked(-1); }
+
+    public static void receiveNotice(Protocol.RearNotice notice) {
+        var client = Minecraft.getInstance();
+        if (notice.session() != rearSequence || !sameCamera(client) || CaptureManager.busy()) return;
+        if (notice.hint() == Protocol.RearHint.RESUME) {
+            // 只有从背屏进入的器材菜单明确选择“返回取景”才能重新申请。Esc 不触发。
+            if (panelShot != null && client.gui.screen() == null && offered && pendingRear == 0) {
+                offered = false;
+                heldTicks = 0;
+            }
+        } else if (client.gui.screen() instanceof RearScreen screen) screen.notice(notice.hint());
+    }
+
     public static void receiveRear(Protocol.RearState state) {
         var client = Minecraft.getInstance();
         if (!sameCamera(client) || CaptureManager.busy()) return;
@@ -157,6 +180,10 @@ public final class CameraAimController {
             var screen = new RearScreen(state.session(), heldSlot);
             screen.confirm(state);
             client.gui.setScreen(screen);
+            if (panelShot != null) {
+                screen.configure(panelShot);
+                panelShot = null;
+            }
         }
     }
 
@@ -204,6 +231,7 @@ public final class CameraAimController {
 
     public static void reset() {
         heldCamera = null;
+        panelShot = null;
         pendingRear = 0;
         clearAim();
     }

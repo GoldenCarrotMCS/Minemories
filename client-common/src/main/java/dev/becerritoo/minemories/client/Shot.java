@@ -29,9 +29,17 @@ record Shot(Format format, int scale, Drive drive, double u, double v, int lock)
     }
     boolean large() { return scale == 4; }
     String sizeTitle() { return large() ? "4320p" : scale == 2 ? "UHD" : "HD"; }
-    Shot nextSize() {
-        int next = scale == 1 ? 2 : scale == 2 && drive == Drive.SINGLE ? 4 : 1;
+    Shot nextSize() { return sizeStep(1); }
+    Shot sizeStep(int step) {
+        int count = drive == Drive.SINGLE ? 3 : 2;
+        int index = large() ? 2 : scale - 1;
+        int next = 1 << Math.floorMod(index + step, count);
         return new Shot(format, next, drive, u, v, lock);
+    }
+    Shot driveStep(int step) {
+        if (large()) return this;
+        var modes = Drive.values();
+        return new Shot(format, scale, modes[Math.floorMod(drive.ordinal() + step, modes.length)], u, v, lock);
     }
     int width() { return scale * format.w; }
     int height() { return scale * format.h; }

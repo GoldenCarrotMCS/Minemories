@@ -231,6 +231,10 @@ public final class NetworkBridge {
             handleTicketResponse(data);
         } else if (opcode == Protocol.UPLOAD_RESULT) {
             handleUploadResult(data);
+        } else if (opcode == Protocol.REAR_NOTICE) {
+            try {
+                CameraAimController.receiveNotice(Protocol.decodeRearNotice(data));
+            } catch (Protocol.ProtocolException ignored) { }
         } else if (opcode == Protocol.REAR_STATE) {
             try {
                 CameraAimController.receiveRear(Protocol.decodeRearState(data));

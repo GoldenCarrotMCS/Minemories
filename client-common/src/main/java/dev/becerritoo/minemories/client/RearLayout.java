@@ -13,7 +13,7 @@ record RearLayout(int width, int height, int side, int row, Box live) {
     static RearLayout fit(int w, int h) {
         int side = Math.min(124, Math.max(62, w / 5));
         int row = Math.min(35, Math.max(1, (h - 48) / 8));
-        double scale = Math.max(0.01, Math.min((w - 2.0 * (side + 13)) / w, (h - 64.0) / h));
+        double scale = Math.max(0.01, Math.min((w - 2.0 * (side + 13)) / w, (h - 72.0) / h));
         int lw = Math.max(1, (int) Math.round(w * scale)), lh = Math.max(1, (int) Math.round(h * scale));
         return new RearLayout(w, h, side, row, new Box((w - lw) / 2, (h - lh) / 2, lw, lh));
     }
@@ -50,6 +50,24 @@ record RearLayout(int width, int height, int side, int row, Box live) {
     Box gear() { return new Box(6, height - 22, side, 18); }
     Box exit() { return new Box(width - side - 6, height - 22, side, 18); }
     Box aid(int index) { return new Box(width / 2 - 57 + index * 39, 4, 36, 16); }
+
+    enum Button { VIEW, SHUTTER, EXIT, GEAR, DRIVE, SIZE, DISPLAY, GRID, FORMAT, LIVE, NONE }
+
+    // 全屏时按钮浮在取景画面上方，右键也不应穿透按钮选焦。
+    Button buttonAt(double x, double y) {
+        if (viewSwitch().contains(x, y)) return Button.VIEW;
+        if (shutter().contains(x, y)) return Button.SHUTTER;
+        if (exit().contains(x, y)) return Button.EXIT;
+        if (!full()) {
+            if (gear().contains(x, y)) return Button.GEAR;
+            if (drive().contains(x, y)) return Button.DRIVE;
+            if (size().contains(x, y)) return Button.SIZE;
+            if (aid(0).contains(x, y)) return Button.DISPLAY;
+            if (aid(1).contains(x, y)) return Button.GRID;
+            if (aid(2).contains(x, y)) return Button.FORMAT;
+        }
+        return live.contains(x, y) ? Button.LIVE : Button.NONE;
+    }
 
     // Entity.turn 每单位转 0.15°。拖过整个屏宽，35 mm 平移约 18°。
     double turn(double delta, int mm) { return delta * 120 / live.w * Math.min(1, 35.0 / mm); }

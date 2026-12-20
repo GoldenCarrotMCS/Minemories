@@ -18,6 +18,28 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ExposureTest {
+    @Test void bottomControlsCycleBothWaysWithoutMovingTheFocusPoint() {
+        for (var format : Shot.Format.values()) {
+            for (int scale : new int[]{1, 2}) {
+                var start = new Shot(format, scale, Shot.Drive.SINGLE, .25, .75, 35);
+                var shot = start;
+                for (var mode : Shot.Drive.values()) {
+                    assertEquals(new Shot(format, scale, mode, .25, .75, 35), shot);
+                    assertEquals(shot, shot.driveStep(1).driveStep(-1));
+                    assertEquals(shot, shot.sizeStep(-1).sizeStep(1));
+                    if (mode != Shot.Drive.SINGLE) assertFalse(shot.sizeStep(-1).large());
+                    shot = shot.driveStep(1);
+                }
+                assertEquals(start, shot);
+            }
+            var large = new Shot(format, 4, Shot.Drive.SINGLE, .25, .75, 35);
+            assertSame(large, large.driveStep(1));
+            assertSame(large, large.driveStep(-1));
+            assertEquals(2, large.sizeStep(-1).scale());
+            assertEquals(1, large.sizeStep(1).scale());
+        }
+    }
+
     @Test void sensorProjectionMatchesPreviewAndFocusPoint() {
         assertEquals(1920, Shot.DEFAULT.width());
         assertEquals(1080, Shot.DEFAULT.height());

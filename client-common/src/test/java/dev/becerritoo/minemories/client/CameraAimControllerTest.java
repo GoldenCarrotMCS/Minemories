@@ -8,6 +8,24 @@ import dev.becerritoo.minemories.common.CaptureSettings;
 import org.junit.jupiter.api.Test;
 
 class CameraAimControllerTest {
+    @Test void gridKeyAlwaysRestoresVisibleLinesFromCleanDisplay() {
+        int originalDisplay = CameraAimController.display(), originalGrid = CameraAimController.grid();
+        try {
+            for (int grid = 0; grid < 4; grid++) {
+                for (int i = 0; i < 5 && CameraAimController.grid() != grid; i++) CameraAimController.aid('G');
+                for (int i = 0; i < 3 && CameraAimController.display() != 2; i++) CameraAimController.aid('V');
+                assertEquals(grid, CameraAimController.grid());
+                assertEquals(2, CameraAimController.display());
+                assertTrue(CameraAimController.aid('G'));
+                assertEquals(0, CameraAimController.display());
+                assertEquals(grid == 3 ? 0 : grid, CameraAimController.grid());
+            }
+        } finally {
+            for (int i = 0; i < 5 && CameraAimController.grid() != originalGrid; i++) CameraAimController.aid('G');
+            for (int i = 0; i < 3 && CameraAimController.display() != originalDisplay; i++) CameraAimController.aid('V');
+        }
+    }
+
     @Test void afcDoesNotReportFocusWhileTrackingOrMissing() {
         var state = CameraAimController.FocusSnapshot.initial().update(10).update(20);
         assertEquals(12.8, state.tracked(), 1e-9);

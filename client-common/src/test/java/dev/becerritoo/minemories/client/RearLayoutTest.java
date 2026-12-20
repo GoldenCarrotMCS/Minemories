@@ -1,12 +1,44 @@
 package dev.becerritoo.minemories.client;
 
 import dev.becerritoo.minemories.common.Protocol.Dial;
+import dev.becerritoo.minemories.client.RearLayout.Button;
 import java.nio.ByteBuffer;
 import java.util.EnumSet;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RearLayoutTest {
+    @Test void allVisibleButtonsWinOverLiveViewAndHiddenControlsDoNotInterceptIt() {
+        for (var ui : new RearLayout[]{RearLayout.fit(320, 240), RearLayout.fit(427, 240),
+                RearLayout.fit(641, 359), RearLayout.fit(854, 480)}) {
+            var full = ui.fullScreen();
+            for (var layout : new RearLayout[]{ui, full}) {
+                hit(layout, layout.viewSwitch(), Button.VIEW);
+                hit(layout, layout.shutter(), Button.SHUTTER);
+                hit(layout, layout.exit(), Button.EXIT);
+                assertEquals(Button.LIVE, layout.buttonAt(layout.width() / 2, layout.height() / 2));
+            }
+            hit(ui, ui.gear(), Button.GEAR);
+            hit(ui, ui.drive(), Button.DRIVE);
+            hit(ui, ui.size(), Button.SIZE);
+            hit(ui, ui.aid(0), Button.DISPLAY);
+            hit(ui, ui.aid(1), Button.GRID);
+            hit(ui, ui.aid(2), Button.FORMAT);
+            for (var box : new RearLayout.Box[]{ui.gear(), ui.drive(), ui.size(), ui.aid(0), ui.aid(1), ui.aid(2)})
+                hit(full, box, Button.LIVE);
+        }
+    }
+
+    private static void hit(RearLayout layout, RearLayout.Box box, Button expected) {
+        assertTrue(box.w() > 0 && box.h() > 0);
+        for (double x : new double[]{box.x(), box.x() + box.w() / 2.0, box.x() + box.w() - .01}) {
+            for (double y : new double[]{box.y(), box.y() + box.h() / 2.0, box.y() + box.h() - .01}) {
+                assertNull(layout.at(x, y));
+                assertEquals(expected, layout.buttonAt(x, y));
+            }
+        }
+    }
+
     @Test void everyDialIsReachableOutsideTheLiveImageAndShutter() {
         for (var ui : new RearLayout[]{RearLayout.fit(320, 240), RearLayout.fit(854, 480)}) {
             var seen = EnumSet.noneOf(Dial.class);

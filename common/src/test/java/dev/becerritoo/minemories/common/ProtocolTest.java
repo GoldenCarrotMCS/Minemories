@@ -8,6 +8,21 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ProtocolTest {
+    @Test void rearNoticesCarryOnlySessionAndKnownHint() throws Exception {
+        for (var hint : Protocol.RearHint.values()) {
+            var message = new Protocol.RearNotice(0x12345678, hint);
+            assertEquals(message, Protocol.decodeRearNotice(message.encode()));
+        }
+        var bytes = new Protocol.RearNotice(42, Protocol.RearHint.NO_LENS).encode();
+        for (int length : new int[]{0, 2, 6, 8})
+            assertThrows(Protocol.ProtocolException.class, () -> Protocol.decodeRearNotice(java.util.Arrays.copyOf(bytes, length)));
+        for (int index : new int[]{0, 1, 6}) {
+            var bad = bytes.clone();
+            bad[index] = -1;
+            assertThrows(Protocol.ProtocolException.class, () -> Protocol.decodeRearNotice(bad));
+        }
+    }
+
     @Test void rearControlsBindSlotAndSessionAndOnlyStepCarriesADial() throws Exception {
         for (var action : Protocol.RearAction.values()) {
             var step = action == Protocol.RearAction.STEP ? new Protocol.DialStep(Protocol.Dial.WB, -1) : null;

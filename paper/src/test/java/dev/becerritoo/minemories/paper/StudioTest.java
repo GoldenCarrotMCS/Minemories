@@ -12,6 +12,24 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class StudioTest {
+    @Test void equipmentDialsDistinguishMissingGearFromReturningToDefaults() {
+        for (int step : new int[]{1, -1}) {
+            var d = new CameraPanel.Dials();
+            assertFalse(d.turnLens(step, mm -> false));
+            assertFalse(d.turnFilter(step, lens -> false));
+            assertEquals(35, d.mm);
+            assertEquals(Lens.CLEAR, d.filter);
+            assertTrue(d.turnLens(step, mm -> mm == 85));
+            assertTrue(d.turnFilter(step, lens -> lens == Lens.POLAR));
+            assertEquals(85, d.mm);
+            assertEquals(Lens.POLAR, d.filter);
+            assertTrue(d.turnLens(step, mm -> mm == 85));
+            assertTrue(d.turnFilter(step, lens -> lens == Lens.POLAR));
+            assertEquals(35, d.mm);
+            assertEquals(Lens.CLEAR, d.filter);
+        }
+    }
+
     @Test void rearSessionRejectsOldControlsChangedCamerasAndExpiredAims() {
         UUID camera = UUID.randomUUID();
         var aim = new CameraService.AimSession(camera, 7, 1000, 53, true);

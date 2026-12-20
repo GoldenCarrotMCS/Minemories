@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.28]
+
+Versión de desarrollo, no publicada. Se corrigen los clics rápidos en los diales, la cuadrícula oculta y los controles tras arrastrar la imagen. El modo y el tamaño admiten ambos botones y la rueda. La pantalla trasera indica si el servidor acepta el disparo o si falta equipo. Al volver del panel se conserva el encuadre. Actualiza Paper y el cliente juntos. Pendiente de verificación en juego.
+
 ## [2.2.0-review.1.dev.27]
 
 Versión de desarrollo, no publicada. La pantalla trasera añade 4320p para tomas individuales (7680×4320 en 16:9). Una sola imagen se lee en franjas con un búfer de color de hasta 16 MiB. Se comprueban los límites de textura y el margen estimado de memoria Java antes del disparo. Las composiciones mantienen HD/UHD y no cambian los límites de envío. Pendientes las pruebas en juego y las mediciones de memoria.

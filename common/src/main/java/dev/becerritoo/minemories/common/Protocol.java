@@ -82,6 +82,31 @@ public final class Protocol {
     public static final int WALL_PART = 18;
     public static final int REAR_CONTROL = 19;
     public static final int REAR_STATE = 20;
+    public static final int REAR_NOTICE = 21;
+
+    /** 可选的背屏反馈。只传枚举，不接受服务端提供的任意界面文字。 */
+    public enum RearHint {
+        NO_LENS("只有内置 35 mm，请先携带其他镜头"), NO_FILTER("请先在背包中放入滤镜"),
+        OFFHAND("副手滤镜优先，请先取下"), FIXED_ISO("当前胶卷的感光度固定"),
+        BUSY("调节过快，请稍后再试"), RESUME("返回取景"), READY("背屏就绪"), SHOOTING("已接受快门"),
+        SNEAK("请先松开潜行再拍摄"), UNAVAILABLE("相机不可用，请检查装卷、耐久和权限"),
+        EXPIRED("取景已失效，请重新拿起相机");
+        public final String text;
+        RearHint(String text) { this.text = text; }
+    }
+
+    public record RearNotice(int session, RearHint hint) {
+        public byte[] encode() {
+            return java.nio.ByteBuffer.allocate(7).put((byte) VERSION).put((byte) REAR_NOTICE)
+                    .putInt(session).put((byte) hint.ordinal()).array();
+        }
+    }
+
+    public static RearNotice decodeRearNotice(byte[] data) throws ProtocolException {
+        if (opcode(data) != REAR_NOTICE || data.length != 7 || data[6] < 0 || data[6] >= RearHint.values().length)
+            throw new ProtocolException("无效背屏提示", null);
+        return new RearNotice(java.nio.ByteBuffer.wrap(data).getInt(2), RearHint.values()[data[6]]);
+    }
 
     // 背屏不模拟望远镜使用动作，独立于右键松手快门。序号只用于关联，不授予拍摄权限。
     public enum RearAction { OPEN, CLOSE, STEP, SHOOT, REFRESH, PANEL }
