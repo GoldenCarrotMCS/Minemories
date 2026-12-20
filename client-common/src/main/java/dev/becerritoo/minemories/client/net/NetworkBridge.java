@@ -239,8 +239,8 @@ public final class NetworkBridge {
             try {
                 CameraAimController.receiveRear(Protocol.decodeRearState(data));
             } catch (Protocol.ProtocolException ignored) { }
-        } else if (CameraAimController.rearActive(Minecraft.getInstance()) && (opcode == Protocol.VIEWFINDER
-                || opcode == Protocol.CAMERA_STATUS || opcode == Protocol.DIAL_STATE)) {
+        } else if ((opcode == Protocol.VIEWFINDER || opcode == Protocol.CAMERA_STATUS || opcode == Protocol.DIAL_STATE)
+                && CameraAimController.rearOwnsInput(Minecraft.getInstance())) {
             return; // 旧举机响应不能覆盖背屏会话。
         } else if (opcode == Protocol.VIEWFINDER) {
             CameraAimController.setFocalLength(Protocol.viewfinderMm(data));

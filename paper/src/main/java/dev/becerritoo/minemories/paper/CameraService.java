@@ -106,10 +106,15 @@ final class CameraService implements Listener, AutoCloseable {
     private final Map<String, CaptureSession> captures = new ConcurrentHashMap<>();
     private final Map<UUID, String> captureByPlayer = new ConcurrentHashMap<>();
     private final Map<UUID, Long> lastControl = new java.util.HashMap<>();
+    private final Map<UUID, Long> lastPanel = new java.util.HashMap<>();
     private final Map<UUID, DialLimiter> dialLimits = new java.util.HashMap<>();
     record RearSession(int session, int slot, AimSession aim) {
         boolean accepts(Protocol.RearControl request) {
             return session == request.session() && slot == request.slot();
+        }
+
+        boolean ownsUse(int heldSlot, UUID camera, long revision, long now) {
+            return slot == heldSlot && aim.matches(camera, revision, now);
         }
     }
     private final Map<UUID, RearSession> rear = new java.util.HashMap<>();
@@ -343,8 +348,8 @@ final class CameraService implements Listener, AutoCloseable {
         if (CameraStore.WORN.equals(record.state())) {
             lore.add("§c相机已损坏，请在铁砧上使用金锭修复");
         } else {
-            lore.add("§8按住使用键取景 · 模组 R 键调参");
-            lore.add("§8左键或松开拍摄");
+            lore.add("§8模组：右键打开背屏 · R 键器材");
+            lore.add("§8旧取景：按住使用键，松开拍摄");
             lore.add("§8潜行使用：设置 / 副手装卷");
             lore.add("§8潜行左键：退卷");
         }
@@ -653,7 +658,7 @@ final class CameraService implements Listener, AutoCloseable {
         if (item.getType() != Material.SPYGLASS) {
             event.setCancelled(true);
             player.getInventory().setItemInMainHand(cameraItem(validation.record(), item));
-            player.sendMessage("§a相机已更新，长按使用键即可取景。");
+            player.sendMessage("§a相机已更新，右键即可取景。");
             return;
         }
         if (timers.containsKey(player.getUniqueId())) {
@@ -677,6 +682,14 @@ final class CameraService implements Listener, AutoCloseable {
             return;
         }
         if (action == Action.RIGHT_CLICK_AIR || action == Action.RIGHT_CLICK_BLOCK) {
+            // 迟到的原版使用包不能把有效背屏替换成旧举机，更不能留下松手快门。
+            var session = rear.get(player.getUniqueId());
+            if (session != null && session.ownsUse(player.getInventory().getHeldItemSlot(),
+                    validation.record().id(), validation.record().revision(), System.currentTimeMillis())) {
+                cancelInteraction(event);
+                aiming.remove(player.getUniqueId());
+                return;
+            }
             if (!cameraReady(player, validation.record())) {
                 cancelInteraction(event);
                 return;
@@ -754,16 +767,17 @@ final class CameraService implements Listener, AutoCloseable {
         player.sendPluginMessage(plugin, Protocol.CHANNEL, Protocol.encodeDialState(dials.scene(), dials.delay()));
     }
 
-    private boolean controlReady(Player player, long interval) {
+    private static boolean controlReady(Map<UUID, Long> controls, Player player, long interval) {
         long now = System.currentTimeMillis();
         UUID id = player.getUniqueId();
-        if (now - lastControl.getOrDefault(id, 0L) < interval) return false;
-        lastControl.put(id, now);
+        if (now - controls.getOrDefault(id, 0L) < interval) return false;
+        controls.put(id, now);
         return true;
     }
 
     void requestPanel(Player player) {
-        if (!controlReady(player, 250) || !KIND_CAMERA.equals(kind(player.getInventory().getItemInMainHand()))) return;
+        // R 可以在 OPEN 等待期间主动切到器材，两个入口分别限频。
+        if (!controlReady(lastPanel, player, 250) || !KIND_CAMERA.equals(kind(player.getInventory().getItemInMainHand()))) return;
         openPanel(player);
     }
 
@@ -813,24 +827,27 @@ final class CameraService implements Listener, AutoCloseable {
         boolean terminal = action == Protocol.RearAction.PANEL || action == Protocol.RearAction.SHOOT;
         if (player.getInventory().getHeldItemSlot() != request.slot() || player.hasActiveItem() || timers.containsKey(id)
                 || player.getOpenInventory().getTopInventory().getType() != org.bukkit.event.inventory.InventoryType.CRAFTING) {
-            if (terminal) panel.notice(player, request.session(), Protocol.RearHint.UNAVAILABLE);
+            if (terminal || opening) panel.notice(player, request.session(), Protocol.RearHint.UNAVAILABLE);
             return;
         }
         // 续期不占拨盘限频；装卷与快门各消费一次会话，不能被前一次调参拦下。
         boolean refresh = action == Protocol.RearAction.REFRESH;
         if (refresh && System.currentTimeMillis() - session.aim().startedAt() < 10_000L) return;
-        if (opening && !controlReady(player, 150)) return;
+        if (opening && !controlReady(lastControl, player, 150)) {
+            panel.notice(player, request.session(), Protocol.RearHint.BUSY);
+            return;
+        }
         if (action == Protocol.RearAction.STEP && !dialReady(id)) {
             panel.notice(player, request.session(), Protocol.RearHint.BUSY);
             return;
         }
         if (!canUse(player)) {
-            if (!opening) panel.notice(player, request.session(), Protocol.RearHint.UNAVAILABLE);
+            panel.notice(player, request.session(), Protocol.RearHint.UNAVAILABLE);
             return;
         }
         var check = validateCamera(player.getInventory().getItemInMainHand());
         if (!check.valid() || !opening && !matches(session.aim(), check)) {
-            if (!opening) panel.notice(player, request.session(), Protocol.RearHint.EXPIRED);
+            panel.notice(player, request.session(), Protocol.RearHint.EXPIRED);
             return;
         }
         var camera = check.record();
@@ -1597,6 +1614,7 @@ final class CameraService implements Listener, AutoCloseable {
         aiming.remove(playerId);
         rear.remove(playerId);
         lastControl.remove(playerId);
+        lastPanel.remove(playerId);
         dialLimits.remove(playerId);
         viewer.quit(playerId);
         invalidateCapture(playerId);
@@ -1874,6 +1892,7 @@ final class CameraService implements Listener, AutoCloseable {
         aiming.clear();
         rear.clear();
         lastControl.clear();
+        lastPanel.clear();
         dialLimits.clear();
         timers.values().forEach(org.bukkit.scheduler.BukkitTask::cancel);
         timers.clear();

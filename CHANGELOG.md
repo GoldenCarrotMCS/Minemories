@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.30]
+
+Versión de desarrollo, no publicada. En primera persona, el clic derecho y la apertura automática de la cámara comparten una sola solicitud. El visor antiguo ya no se adelanta al cambiar de ranura. Mantener pulsado el botón no repite la solicitud y soltarlo no dispara. Tras cerrar con Esc, otro clic derecho vuelve a abrir la pantalla trasera. Se conservan la carga de película al agacharse, la tecla R y la compatibilidad con servidores antiguos. Actualiza Paper y el cliente juntos. Pendiente de verificación en juego.
+
 ## [2.2.0-review.1.dev.29]
 
 Versión de desarrollo, no publicada. La cámara prioriza UHD cuando hay memoria disponible y recuerda el tamaño elegido. Se calibra la orientación de la captura y se compara con el visor. La tecla O permite fijarla y el laboratorio permite girar el negativo 180°. La vista previa alcanza 1280 píxeles. Las fotos de pared se adaptan a la proporción del archivo, con tamaños recomendados, ajuste manual y más detalle de cerca. Actualiza Paper y el cliente juntos. Pendiente de verificación en juego.

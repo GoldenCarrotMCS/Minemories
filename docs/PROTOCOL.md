@@ -164,6 +164,8 @@ u8 opcode = 9
 
 ### 21 · 背屏操作反馈（协议 6 可选扩展，dev.28）
 
+dev.30 保持消息布局不变。第一人称主手相机的自动打开与普通使用键共用 OPEN。Paper 拒绝 OPEN 时按情况回复 UNAVAILABLE、EXPIRED 或 BUSY。匹配的拒绝或状态均可确认本次连接支持背屏。等待 OPEN 和确认支持后的第一人称主手相机忽略旧消息 10、11、13。换槽或中断时发送匹配的 CLOSE，迟到的回复不能打开界面。未确认支持时，通道缺失超过 20 个游戏刻或 OPEN 超过 3 秒未响应，才允许下一次独立按键使用旧取景。
+
 Paper → 客户端，固定 7 字节。`u8 6, u8 21, i32 session, u8 hint`。提示枚举依次为 NO_LENS、NO_FILTER、OFFHAND、FIXED_ISO、BUSY、RESUME、READY、SHOOTING、SNEAK、UNAVAILABLE、EXPIRED。未知提示或不匹配的会话不生效。
 
 OPEN 的首条状态后发送 READY。支持确认的客户端在 PANEL 后等待菜单替换背屏，在 SHOOT 后等待 SHOOTING 才释放 GUI。拒绝时保留背屏，4 秒超时收起且不自动重发。旧 Paper 不发送 READY，沿用发出请求后退出的流程。SHOOTING 先于倒计时或消息 6，仅表示请求获准，不替代拍摄令牌。器材面板明确选择返回时发送 RESUME，客户端仍须重新申请 OPEN。拨盘持续每 50 ms 恢复一档，客户端和 Paper 分别允许短时累积 5 档和 8 档，独立于打开限频。

@@ -34,6 +34,11 @@ class StudioTest {
         UUID camera = UUID.randomUUID();
         var aim = new CameraService.AimSession(camera, 7, 1000, 53, true);
         var rear = new CameraService.RearSession(42, 3, aim);
+        assertTrue(rear.ownsUse(3, camera, 7, 31000));
+        assertFalse(rear.ownsUse(4, camera, 7, 31000));
+        assertFalse(rear.ownsUse(3, camera, 8, 31000));
+        assertFalse(rear.ownsUse(3, UUID.randomUUID(), 7, 31000));
+        assertFalse(rear.ownsUse(3, camera, 7, 61001));
         assertTrue(rear.accepts(new Protocol.RearControl(42, 3, Protocol.RearAction.REFRESH, null)));
         assertFalse(rear.accepts(new Protocol.RearControl(41, 3, Protocol.RearAction.SHOOT, null)));
         assertFalse(rear.accepts(new Protocol.RearControl(42, 4, Protocol.RearAction.SHOOT, null)));

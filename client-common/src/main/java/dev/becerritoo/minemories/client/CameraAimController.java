@@ -11,15 +11,14 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
-/** 在客户端 tick 开始时读取攻击键；一次连续瞄准只发送一次快门请求。 */
+/** 主手相机优先走背屏，旧版举机才读取攻击键并在每次连续瞄准时只发送一次快门。 */
 public final class CameraAimController {
     private static final Identifier CAMERA_MODEL = Identifier.fromNamespaceAndPath("minemories", "camera");
     private static boolean shutterSent;
-    private static int heldSlot = -1, heldTicks, rearSequence, pendingRear;
+    private static int heldSlot = -1;
+    private static final RearOpening opening = new RearOpening();
     private static ItemStack heldCamera;
-    private static boolean offered;
     private static Shot panelShot;
-    private static long openingUntil;
     private static int focalLength = 35;
 
     private static volatile Protocol.CameraStatus status;
@@ -57,9 +56,14 @@ public final class CameraAimController {
         return client.gui.screen() instanceof RearScreen;
     }
 
+    public static boolean rearOwnsInput(Minecraft client) {
+        return rearActive(client) || opening.ownsInput() && client.player != null
+                && client.options.getCameraType().isFirstPerson() && isCamera(client.player.getMainHandItem());
+    }
+
     public static boolean visible(Minecraft client) {
         if (rearActive(client)) return true;
-        return isAimingCamera(client) && client.options.getCameraType().isFirstPerson()
+        return !rearOwnsInput(client) && isAimingCamera(client) && client.options.getCameraType().isFirstPerson()
                 && client.gui.screen() == null && !client.gui.hud.isHidden();
     }
 
@@ -67,7 +71,10 @@ public final class CameraAimController {
         if (rearActive(client)) return false;
         if (key == 'R' && client.player != null && client.gui.screen() == null && !client.player.isUsingItem()
                 && isCamera(client.player.getMainHandItem())) {
-            return NetworkBridge.cameraControl(new byte[]{Protocol.VERSION, Protocol.CAMERA_PANEL});
+            if (!NetworkBridge.cameraControl(new byte[]{Protocol.VERSION, Protocol.CAMERA_PANEL})) return false;
+            trackCamera(client);
+            cancelOpening();
+            return true;
         }
         if (!visible(client)) return false;
         if (key == 'R' && status != null && dialState != null) {
@@ -122,50 +129,96 @@ public final class CameraAimController {
                 && ItemStack.matches(heldCamera, client.player.getMainHandItem());
     }
 
+    private static void trackCamera(Minecraft client) {
+        int slot = client.player.getInventory().getSelectedSlot();
+        if (heldCamera == null || heldSlot != slot || !ItemStack.matches(heldCamera, client.player.getMainHandItem())) {
+            cancelOpening();
+            heldCamera = client.player.getMainHandItem().copy();
+            panelShot = null;
+            heldSlot = slot;
+            opening.changeHand();
+        }
+    }
+
+    private static void closePending() {
+        if (opening.pending() != 0) NetworkBridge.cameraControl(new Protocol.RearControl(
+                opening.pending(), heldSlot, Protocol.RearAction.CLOSE, null).encode());
+    }
+
+    private static void cancelOpening() {
+        closePending();
+        opening.cancel();
+    }
+
+    public static boolean useCamera(Minecraft client) {
+        if (rearActive(client)) return true;
+        if (client.gui.screen() != null || !eligible(client)) return false;
+        // 同一刻可能先用数字键换槽再按使用键，不能依赖 tick 开始时的旧物品。
+        trackCamera(client);
+        boolean sneaking = client.player.isShiftKeyDown() || client.options.keyShift.isDown();
+        if (CaptureManager.busy() || opening.use(NetworkBridge.serverAvailable(), sneaking)) return true;
+        // 先潜行再右键才交给 Paper 装卷、打开器材或取消倒计时。
+        cancelOpening();
+        return false;
+    }
+
     private static void watchHand(Minecraft client) {
+        if (!client.options.keyUse.isDown()) opening.released();
         if (rearActive(client)) {
             if (!sameCamera(client)) client.gui.setScreen(null);
             return;
         }
         if (client.player == null || !isCamera(client.player.getMainHandItem())) {
+            if (heldCamera != null) cancelOpening();
             heldCamera = null;
             panelShot = null;
-            pendingRear = 0;
             return;
         }
-        int slot = client.player.getInventory().getSelectedSlot();
-        if (heldCamera == null || heldSlot != slot || !ItemStack.matches(heldCamera, client.player.getMainHandItem())) {
-            heldCamera = client.player.getMainHandItem().copy();
-            panelShot = null;
-            heldSlot = slot;
-            heldTicks = pendingRear = 0;
-            offered = false;
-        }
-        if (client.player.isUsingItem()) offered = true;
+        trackCamera(client);
         if (client.gui.screen() != null || !eligible(client) || CaptureManager.busy()) {
-            pendingRear = 0;
+            if (opening.requested() || client.player.isUsingItem()) cancelOpening();
             return;
         }
-        // 等待快捷栏变更先同步到 Paper；同一次持有只自动申请一次。
-        if (offered || ++heldTicks < 5 || !NetworkBridge.serverAvailable()) return;
-        offered = true;
-        pendingRear = ++rearSequence;
-        openingUntil = System.nanoTime() + 3_000_000_000L;
-        NetworkBridge.cameraControl(new Protocol.RearControl(pendingRear, slot, Protocol.RearAction.OPEN, null).encode());
+        long now = System.nanoTime();
+        if (opening.expired(now)) {
+            closePending();
+            opening.timeout();
+            client.player.sendSystemMessage(net.minecraft.network.chat.Component.literal(opening.ownsInput()
+                    ? "§e背屏未响应，请松开后再次右键重试。" : "§e服务器未响应背屏请求，可松开后再次右键使用旧取景。"));
+            return;
+        }
+        if (client.player.isShiftKeyDown() || client.options.keyShift.isDown()) return;
+        int id = opening.tick(opening.needsChannel() && NetworkBridge.serverAvailable(), now);
+        if (opening.channelMissing()) {
+            opening.cancel();
+            client.player.sendSystemMessage(net.minecraft.network.chat.Component.literal(opening.ownsInput()
+                    ? "§e背屏连接暂不可用，请稍后重新右键。" : "§e未连接背屏服务，可松开后再次右键使用旧取景。"));
+            return;
+        }
+        if (id != 0 && !NetworkBridge.cameraControl(new Protocol.RearControl(id, heldSlot, Protocol.RearAction.OPEN, null).encode())) {
+            opening.cancel();
+            client.player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§e背屏请求发送失败，请重新右键。"));
+        }
     }
 
     static void leavingForPanel(Shot shot) { panelShot = shot.locked(-1); }
 
     public static void receiveNotice(Protocol.RearNotice notice) {
         var client = Minecraft.getInstance();
-        if (notice.session() != rearSequence || !sameCamera(client) || CaptureManager.busy()) return;
+        if (notice.session() != opening.session() || !sameCamera(client) || CaptureManager.busy()) return;
         if (notice.hint() == Protocol.RearHint.RESUME) {
             // 只有从背屏进入的器材菜单明确选择“返回取景”才能重新申请。Esc 不触发。
-            if (panelShot != null && client.gui.screen() == null && offered && pendingRear == 0) {
-                offered = false;
-                heldTicks = 0;
-            }
+            if (panelShot != null && client.gui.screen() == null) opening.resume();
         } else if (client.gui.screen() instanceof RearScreen screen) screen.notice(notice.hint());
+        else if ((notice.hint() == Protocol.RearHint.UNAVAILABLE || notice.hint() == Protocol.RearHint.EXPIRED
+                || notice.hint() == Protocol.RearHint.BUSY) && opening.acknowledge(notice.session(), System.nanoTime())) {
+            String message = switch (notice.hint()) {
+                case BUSY -> "背屏打开过快，请稍后重新右键";
+                case UNAVAILABLE -> "暂时无法打开背屏，请检查相机、权限或倒计时后重新右键";
+                default -> notice.hint().text;
+            };
+            client.player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§e" + message + "。"));
+        }
     }
 
     public static void receiveRear(Protocol.RearState state) {
@@ -173,9 +226,7 @@ public final class CameraAimController {
         if (!sameCamera(client) || CaptureManager.busy()) return;
         if (client.gui.screen() instanceof RearScreen screen) {
             screen.confirm(state);
-        } else if (client.gui.screen() == null && pendingRear != 0 && pendingRear == state.session()
-                && System.nanoTime() <= openingUntil) {
-            pendingRear = 0;
+        } else if (client.gui.screen() == null && opening.acknowledge(state.session(), System.nanoTime())) {
             clearAim();
             var screen = new RearScreen(state.session(), heldSlot);
             screen.confirm(state);
@@ -189,7 +240,7 @@ public final class CameraAimController {
 
     public static void tick(Minecraft client) {
         watchHand(client);
-        if (!rearActive(client) && !isAimingCamera(client)) {
+        if (!rearActive(client) && (rearOwnsInput(client) || !isAimingCamera(client))) {
             clearAim();
             return;
         }
@@ -232,7 +283,7 @@ public final class CameraAimController {
     public static void reset() {
         heldCamera = null;
         panelShot = null;
-        pendingRear = 0;
+        opening.disconnect();
         clearAim();
     }
 
