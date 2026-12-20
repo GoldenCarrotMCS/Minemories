@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import net.minecraft.client.Camera;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import org.joml.Vector3fc;
 import org.joml.Vector4f;
 
@@ -49,15 +50,21 @@ final class GpuDepthPlane implements DepthPlane {
                 (int) Math.round(sourceHeight * sampleWidth / (double) sourceWidth)));
         int bytes = Math.multiplyExact(Math.multiplyExact(sourceWidth, sourceHeight), format.blockSize());
         Matrix4f inverse = camera.getViewRotationProjectionMatrix(new Matrix4f()).invert();
-        Vector3fc forward = camera.forwardVector();
+        // Camera.forwardVector() is backed by the live camera object. Copy the values
+        // before scheduling the asynchronous readback so a later camera move cannot
+        // change the projection used for this shutter moment.
+        Vector3fc forward = new Vector3f(camera.forwardVector());
         boolean zeroToOne = RenderSystem.getDevice().getDeviceInfo().isZZeroToOne();
+        GpuBuffer buffer = null;
+        AtomicBoolean bufferClosed = new AtomicBoolean();
         try {
-            var buffer = RenderSystem.getDevice().createBuffer(
+            buffer = RenderSystem.getDevice().createBuffer(
                     () -> "Minemories depth readback", GpuBuffer.USAGE_COPY_DST | GpuBuffer.USAGE_MAP_READ, bytes);
+            GpuBuffer submittedBuffer = buffer;
             RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(
-                    source.getDepthTexture(), buffer, 0, () -> {
+                    source.getDepthTexture(), submittedBuffer, 0, () -> {
                         DepthPlane plane = null;
-                        try (var mapped = buffer.map(true, false)) {
+                        try (var mapped = submittedBuffer.map(true, false)) {
                             ByteBuffer data = mapped.data().order(ByteOrder.nativeOrder());
                             plane = decode(data, sourceWidth, sourceHeight, sampleWidth, sampleHeight, format,
                                     inverse, forward, zeroToOne);
@@ -65,8 +72,11 @@ final class GpuDepthPlane implements DepthPlane {
                             System.getLogger("Minemories").log(System.Logger.Level.WARNING,
                                     "无法读取客户端深度，回退到同帧稀疏射线", failure);
                         } finally {
-                            buffer.close();
-                            READING.set(false);
+                            try {
+                                closeBuffer(submittedBuffer, bufferClosed);
+                            } finally {
+                                READING.set(false);
+                            }
                         }
                         try {
                             callback.accept(plane);
@@ -75,13 +85,26 @@ final class GpuDepthPlane implements DepthPlane {
                                     "深度回调失败，后续拍摄仍保留", failure);
                         }
                     }, 0, 0, 0, sourceWidth, sourceHeight);
+            buffer = null;
             return true;
         } catch (RuntimeException failure) {
+            if (buffer != null) {
+                try {
+                    closeBuffer(buffer, bufferClosed);
+                } catch (RuntimeException closeFailure) {
+                    failure.addSuppressed(closeFailure);
+                }
+            }
             READING.set(false);
             System.getLogger("Minemories").log(System.Logger.Level.WARNING,
                     "客户端深度路径不可用，回退到同帧稀疏射线", failure);
             return false;
         }
+    }
+
+    private static void closeBuffer(GpuBuffer buffer, AtomicBoolean closed) {
+        if (!closed.compareAndSet(false, true)) return;
+        buffer.close();
     }
 
     private static boolean isSupported(GpuFormat format) {
@@ -152,7 +175,7 @@ final class GpuDepthPlane implements DepthPlane {
         return sum / finite;
     }
 
-    private static double chooseDepth(double first, double second, double third, double fourth, double fifth) {
+    static double chooseDepth(double first, double second, double third, double fourth, double fifth) {
         double nearest = Double.POSITIVE_INFINITY;
         double farthest = 0;
         double sum = 0;
