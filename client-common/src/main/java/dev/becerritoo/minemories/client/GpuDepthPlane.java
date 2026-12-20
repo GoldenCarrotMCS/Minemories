@@ -34,27 +34,43 @@ final class GpuDepthPlane implements DepthPlane {
     static boolean capture(RenderTarget source, Camera camera, Consumer<DepthPlane> callback) {
         if (READING.get() || source.getDepthTexture() == null || RenderSystem.tryGetDevice() == null) return false;
         if (!READING.compareAndSet(false, true)) return false;
-        var format = source.getDepthTexture().getFormat();
-        if (!isSupported(format)) {
+        final GpuFormat format;
+        final int sourceWidth;
+        final int sourceHeight;
+        final int sampleWidth;
+        final int sampleHeight;
+        final int bytes;
+        final Matrix4f inverse;
+        final Vector3fc forward;
+        final boolean zeroToOne;
+        try {
+            format = source.getDepthTexture().getFormat();
+            if (!isSupported(format)) {
+                READING.set(false);
+                return false;
+            }
+            sourceWidth = source.width;
+            sourceHeight = source.height;
+            if (sourceWidth < 1 || sourceHeight < 1) {
+                READING.set(false);
+                return false;
+            }
+            sampleWidth = Math.min(MAX_SAMPLE_WIDTH, sourceWidth);
+            sampleHeight = Math.max(1, Math.min(sourceHeight,
+                    (int) Math.round(sourceHeight * sampleWidth / (double) sourceWidth)));
+            bytes = Math.multiplyExact(Math.multiplyExact(sourceWidth, sourceHeight), format.blockSize());
+            inverse = camera.getViewRotationProjectionMatrix(new Matrix4f()).invert();
+            // Camera.forwardVector() is backed by the live camera object. Copy the values
+            // before scheduling the asynchronous readback so a later camera move cannot
+            // change the projection used for this shutter moment.
+            forward = new Vector3f(camera.forwardVector());
+            zeroToOne = RenderSystem.getDevice().getDeviceInfo().isZZeroToOne();
+        } catch (RuntimeException failure) {
             READING.set(false);
+            System.getLogger("Minemories").log(System.Logger.Level.WARNING,
+                    "客户端深度元数据不可用，回退到同帧稀疏射线", failure);
             return false;
         }
-        int sourceWidth = source.width;
-        int sourceHeight = source.height;
-        if (sourceWidth < 1 || sourceHeight < 1) {
-            READING.set(false);
-            return false;
-        }
-        int sampleWidth = Math.min(MAX_SAMPLE_WIDTH, sourceWidth);
-        int sampleHeight = Math.max(1, Math.min(sourceHeight,
-                (int) Math.round(sourceHeight * sampleWidth / (double) sourceWidth)));
-        int bytes = Math.multiplyExact(Math.multiplyExact(sourceWidth, sourceHeight), format.blockSize());
-        Matrix4f inverse = camera.getViewRotationProjectionMatrix(new Matrix4f()).invert();
-        // Camera.forwardVector() is backed by the live camera object. Copy the values
-        // before scheduling the asynchronous readback so a later camera move cannot
-        // change the projection used for this shutter moment.
-        Vector3fc forward = new Vector3f(camera.forwardVector());
-        boolean zeroToOne = RenderSystem.getDevice().getDeviceInfo().isZZeroToOne();
         GpuBuffer buffer = null;
         AtomicBoolean bufferClosed = new AtomicBoolean();
         try {
@@ -253,3 +269,4 @@ final class GpuDepthPlane implements DepthPlane {
         return total > 0 ? sum / total : nearest;
     }
 }
+
