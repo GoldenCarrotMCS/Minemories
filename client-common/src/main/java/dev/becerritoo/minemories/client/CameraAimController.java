@@ -164,11 +164,11 @@ public final class CameraAimController {
         }
 
         boolean sharp(CaptureSettings settings, double near) {
-            if (measured == 0 || misses != 0) return false;
+            if (measured < near || misses != 0) return false;
             double target = target(settings);
             if (settings.focus() == CaptureSettings.Focus.AFC && Math.abs(target - measured) > measured * 0.08)
                 return false;
-            return Math.abs(1 / Math.max(near, target) - 1 / Math.max(near, measured)) < 0.08;
+            return Math.abs(1 / Math.max(near, target) - 1 / measured) < 0.08;
         }
     }
 }

@@ -19,6 +19,21 @@ class StudioTest {
         assertEquals(aim, aim.edit(true).edit(false));
     }
 
+    @Test void manualFocusWrapsAtTheMountedLensLimit() {
+        var d = new CameraPanel.Dials();
+        d.mm = 100;
+        d.range = 0;
+        d.turnRange(1);
+        assertEquals(2, d.range);
+        d.turnRange(1);
+        assertEquals(3, d.range);
+        d.mm = 200;
+        d.turnRange(-1);
+        assertEquals(0, d.range);
+        d.turnRange(1);
+        assertEquals(20, d.range);
+    }
+
     @Test void scenePresetsLeaveEquipmentStyleAndTimerIntact() {
         var d = new CameraPanel.Dials();
         d.mm = 85; d.filter = Lens.AMBER; d.grain = 1; d.delay = 10;

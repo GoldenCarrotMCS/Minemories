@@ -1017,11 +1017,6 @@ final class CameraService implements Listener, AutoCloseable {
     private PhotoProfile focus(Player player, PhotoProfile profile, Location origin, int locked) {
         var settings = profile.settings();
         if (settings.focus() == CaptureSettings.Focus.MF) return profile;
-        if (settings.focus() == CaptureSettings.Focus.AFS && locked >= 0) {
-            return new PhotoProfile(profile.lens(), profile.ev(), profile.warmth(), profile.grain(), profile.vignette(),
-                    profile.optics(), profile.stock(), new CaptureSettings(settings.meter(), settings.kelvin(),
-                    settings.focus(), locked));
-        }
         if (settings.focus() == CaptureSettings.Focus.AFC || locked < 0) {
             var world = origin.getWorld();
             var direction = origin.getDirection();
@@ -1037,6 +1032,8 @@ final class CameraService implements Listener, AutoCloseable {
                     && (!(living instanceof Player other) || other.getGameMode() != org.bukkit.GameMode.SPECTATOR));
             locked = hit == null ? 0 : Math.clamp(Math.round(hit.getHitPosition().distance(origin.toVector()) * 10), 1, 640);
         }
+        // AF-S 换镜保留锁定值，但不能越过新镜头的机械近焦限位。
+        locked = profile.optics().spec().focusDm(locked);
         return new PhotoProfile(profile.lens(), profile.ev(), profile.warmth(), profile.grain(), profile.vignette(),
                 profile.optics(), profile.stock(), new CaptureSettings(settings.meter(), settings.kelvin(), settings.focus(), locked));
     }

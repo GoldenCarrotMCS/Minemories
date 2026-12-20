@@ -118,6 +118,20 @@ class PhotoLabTest {
         assertTrue(Float.isFinite(data.getFloat(32)) && data.getFloat(32) > 0);
     }
 
+    @Test void macroAndTelephotoUseDistinctFocusLimitsInHudAndShaderParameters() {
+        var projection = new Matrix4f().setPerspective(1, 1, 256, 0.05f, true);
+        var focus = CameraAimController.FocusSnapshot.initial().update(0.2);
+        for (int mm : new int[]{100, 200}) {
+            var lens = Optics.dial(mm, Optics.Mode.A, 0, 2, 0);
+            var profile = new PhotoProfile(PhotoProfile.Lens.CLEAR, 0, 0, 0, false, lens);
+            var data = ByteBuffer.allocate(64);
+            GpuViewfinder.parameters(data, profile, 0, focus.target(profile.settings()), true, 1920, projection, true);
+            assertEquals(mm == 100, focus.sharp(profile.settings(), lens.minimumDistance()));
+            assertEquals(mm == 100 ? 5f : 0.5f, data.getFloat(24));
+            assertEquals(data.getFloat(24), data.getFloat(28));
+        }
+    }
+
     @Test void viewfinderReconstructsReversedDepthAndKeepsLockedFocusAcrossRecomposition() {
         var settings = new CaptureSettings(CaptureSettings.Meter.OFF, 5500, CaptureSettings.Focus.AFS, 50);
         var lens = new Optics(85, Optics.Mode.A, 0, 4, 0);

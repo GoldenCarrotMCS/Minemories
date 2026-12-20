@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.19]
+
+Versión de desarrollo, no publicada. Los once pasos focales tienen límites de apertura y enfoque mínimo. El panel y el visor muestran los límites; el visor avisa si el sujeto está demasiado cerca. El revelado usa muestreo de seis, siete o nueve palas, distorsión, aberración cromática y viñeta opcional según la óptica. Se conservan el protocolo 6 y los identificadores anteriores. Los objetivos de 50 y 85 mm abren hasta F2. Pendientes las pruebas en el juego.
+
 ## [2.2.0-review.1.dev.18]
 
 Versión de desarrollo, no publicada. Visor y disparo comparten la conversión de profundidad invertida. El cielo ya no se interpreta como un objeto en el plano lejano y el AF-C sin sujeto central no enfoca un objeto lateral. Se evita la lectura de profundidad cuando no hay desenfoque. En el laboratorio, A muestra el original sin desenfoque; B y la exportación miden el PNG original antes de aplicar la óptica y el revelado. Pendiente de pruebas en el juego.

@@ -10,21 +10,26 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
     private static final int[] SPEEDS = {30, 60, 125, 250, 500, 1000, 2000};
     private static final double SENSOR_WIDTH_METERS = 0.036;
     public static final int MAX_BLUR_RADIUS = 24;
-    private static final SampleDirection[][][] SAMPLE_DIRECTIONS = new SampleDirection[17][2][];
+    private static final SampleDirection[][][] SIX = directions(6), SEVEN = directions(7), NINE = directions(9);
     public static final Optics STANDARD = new Optics(35, Mode.AUTO, 2, 2, 0);
 
-    static {
+    /** 多边形光圈的径向边界和亮度权重只在初始化时计算。 */
+    private static SampleDirection[][][] directions(int blades) {
+        var table = new SampleDirection[17][2][];
+        double sector = Math.PI * 2 / blades;
         for (int samples : new int[] {8, 12, 16}) {
             for (int parity = 0; parity < 2; parity++) {
                 SampleDirection[] directions = new SampleDirection[samples];
                 for (int sample = 0; sample < samples; sample++) {
                     double angle = (sample + parity * 0.5) * Math.PI * 2 / samples;
-                    double blade = 0.86 + 0.14 * (0.5 + 0.5 * Math.cos(angle * 6));
-                    directions[sample] = new SampleDirection(Math.cos(angle), Math.sin(angle), blade);
+                    double radius = Math.cos(sector / 2) / Math.cos(angle % sector - sector / 2);
+                    double blade = 0.93 + 0.07 * Math.cos(angle * blades);
+                    directions[sample] = new SampleDirection(Math.cos(angle) * radius, Math.sin(angle) * radius, blade);
                 }
-                SAMPLE_DIRECTIONS[samples][parity] = directions;
+                table[samples][parity] = directions;
             }
         }
+        return table;
     }
 
     public Optics {
@@ -33,16 +38,18 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
                 || iso < 0 || iso > 6) throw new IllegalArgumentException("无效镜头或曝光档位");
     }
 
-    public static boolean supported(int mm) {
-        return switch (mm) {
-            case 24, 28, 35, 40, 50, 55, 70, 85, 100, 135, 200 -> true;
-            default -> false;
-        };
+    public static boolean supported(int mm) { return LensSpec.find(mm) != null; }
+    public LensSpec spec() { return LensSpec.forMm(mm); }
+
+    public int nextAperture(int step) {
+        int first = spec().widest;
+        return first + Math.floorMod(Math.max(first, aperture) - first + step, STOPS.length - first);
     }
 
     public double zoom() { return mm / 35.0; }
     public int stops() { return iso + 4 - aperture - shutter; }
-    public String fNumber() { return "F" + STOPS[aperture]; }
+    static String fNumber(int index) { return "F" + STOPS[index]; }
+    public String fNumber() { return fNumber(aperture); }
     double apertureValue() { return Double.parseDouble(STOPS[aperture]); }
     public String speed() { return "1/" + SPEEDS[shutter]; }
     public String sensitivity() { return "ISO " + (100 << iso); }
@@ -61,10 +68,14 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
 
     // MC 已有场景曝光，以 F4、1/125、ISO 100 为中性点。AUTO 不改变原版亮度。
     public static Optics dial(int mm, Mode mode, int aperture, int shutter, int iso) {
+        // 拨盘和场景预设限制新拍摄；构造器仍能还原原有 0–6 档的协议 6 令牌。
+        int first = LensSpec.forMm(mm).widest;
+        if ((mode == Mode.A || mode == Mode.M) && aperture < 0) throw new IllegalArgumentException("无效光圈档位");
+        aperture = Math.max(first, aperture);
         return switch (mode) {
             case AUTO -> new Optics(mm, mode, 2, 2, 0);
             case A -> new Optics(mm, mode, aperture, Math.clamp(4 + iso - aperture, 0, 6), iso);
-            case S -> new Optics(mm, mode, Math.clamp(4 + iso - shutter, 0, 6), shutter, iso);
+            case S -> new Optics(mm, mode, Math.clamp(4 + iso - shutter, first, 6), shutter, iso);
             case M -> new Optics(mm, mode, aperture, shutter, iso);
         };
     }
@@ -95,6 +106,11 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
         }
         double focus = Math.max(minimumDistance(), target);
         double scale = blurScale(focus, w);
+        var iris = switch (spec().blades) {
+            case 7 -> SEVEN;
+            case 9 -> NINE;
+            default -> SIX;
+        };
         int[] src = image.getRGB(0, 0, w, h, null, 0, w);
         int[] dst = src.clone();
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
@@ -111,11 +127,11 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
             double total = 1.0;
             for (int ring = 1; ring <= rings; ring++) {
                 double ringRadius = radius * ring / (double) rings;
-                directions = SAMPLE_DIRECTIONS[samples][ring & 1];
+                directions = iris[samples][ring & 1];
                 for (int sample = 0; sample < samples; sample++) {
                     SampleDirection direction = directions[sample];
-                    int sx = x + (int) Math.round(direction.cos() * ringRadius);
-                    int sy = y + (int) Math.round(direction.sin() * ringRadius);
+                    int sx = x + (int) Math.round(direction.x() * ringRadius);
+                    int sy = y + (int) Math.round(direction.y() * ringRadius);
                     if (sx < 0 || sx >= w || sy < 0 || sy >= h) continue;
                     int other = sy * w + sx;
                     double neighbor = depth[other];
@@ -142,7 +158,14 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
         image.setRGB(0, 0, w, h, dst, 0, w);
     }
 
-    public double minimumDistance() { return mm / 1000.0 * 1.25; }
+    public double minimumDistance() { return spec().nearDm / 10.0; }
+
+    /** 用户开启暗角才生效；内置镜头沿用原曲线，其余镜头收光圈时衰减。 */
+    double vignetteStrength() {
+        var lens = spec();
+        int closed = Math.max(0, aperture - lens.widest);
+        return mm == 35 ? lens.falloff : lens.falloff / (1 + closed * 0.35);
+    }
 
     /** 弥散圈像素半径 = 此系数 × 物距与焦距平面之间的屈光度差。无穷远对应 0 屈光度。 */
     public double blurScale(double focusDistance, int imageWidth) {
@@ -159,16 +182,17 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
 
     private double scaledRadius(double depth, double focus, double scale) {
         if (!Double.isFinite(depth) || depth <= 0) return 0;
-        return Math.min(MAX_BLUR_RADIUS, scale * Math.abs(1 / Math.max(minimumDistance(), depth) - 1 / focus));
+        // 只能限制镜头的焦平面，不能把更近的实物一起移动到焦平面上。
+        return Math.min(MAX_BLUR_RADIUS, scale * Math.abs(1 / depth - 1 / focus));
     }
 
     /** 对同一张底片应用镜头的轻微畸变和离轴色边，中心像素保持稳定。 */
     public void applyLensEffects(BufferedImage image) {
         if (image == null || image.getWidth() < 2 || image.getHeight() < 2 || mm == 35) return;
         int w = image.getWidth(), h = image.getHeight();
-        double relative = 35.0 / mm - 1.0;
-        double distortion = Math.clamp(relative * 0.018, -0.018, 0.018);
-        double chromatic = Math.min(0.012, Math.abs(relative) * 0.004);
+        var lens = spec();
+        double distortion = lens.distortion;
+        double chromatic = lens.chromatic;
         if (Math.abs(distortion) < 1e-8 && chromatic < 1e-8) return;
         int[] src = image.getRGB(0, 0, w, h, null, 0, w);
         int[] dst = new int[src.length];
@@ -207,7 +231,7 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
         return !((distance < focus && neighbor > focus) || (distance > focus && neighbor < focus));
     }
 
-    private record SampleDirection(double cos, double sin, double bladeWeight) { }
+    private record SampleDirection(double x, double y, double bladeWeight) { }
 
     private static int sampleChannel(int[] source, int width, int height, double nx, double ny, int shift) {
         double px = Math.clamp((nx + 1) * 0.5 * width - 0.5, 0, width - 1);

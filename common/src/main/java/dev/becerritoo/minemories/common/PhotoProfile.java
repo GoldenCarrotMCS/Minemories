@@ -129,6 +129,7 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
             double linear = gain * (s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4));
             tone[i] = 255 * (linear <= 0.0031308 ? 12.92 * linear : 1.055 * Math.pow(linear, 1 / 2.4) - 0.055);
         }
+        double falloff = finishing && vignette ? optics.vignetteStrength() : 0;
         int[] row = new int[width];
         for (int y = 0; y < height; y++) {
             image.getRGB(0, y, width, 1, row, 0, width);
@@ -163,7 +164,7 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
                 }
                 double dx = (x + 0.5) * 2 / width - 1;
                 double radius = dx * dx + dy * dy;
-                double light = finishing && vignette ? 1 - 0.115 * radius * radius : 1;
+                double light = 1 - falloff * radius * radius;
                 // 同一位置的颗粒固定，不因 A/B 切换或重复冲洗而闪烁。
                 int hash = (x * 0x1f123bb5 ^ y * 0x5f356495);
                 hash = (hash ^ (hash >>> 16)) * 0x45d9f3b;

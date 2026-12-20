@@ -60,8 +60,10 @@ public final class Viewfinder {
         corners(x, y, fw, fh, Math.min(13, fh / 5), GOLD);
         var focus = CameraAimController.focusSnapshot();
         var settings = profile == null ? CaptureSettings.STANDARD : profile.settings();
+        double near = (profile == null ? Optics.STANDARD : profile.optics()).minimumDistance();
         double target = focus.target(settings);
-        boolean sharp = focus.sharp(settings, mm == 100 ? 0.2 : 0.5);
+        boolean tooClose = focus.measured() > 0 && focus.measured() < near;
+        boolean sharp = focus.sharp(settings, near);
         int size = Math.clamp(fh / 16, 4, 11);
         corners(cx - size, cy - size, size * 2 + 1, size * 2 + 1, size / 2,
                 focus.measured() == 0 ? WHITE : sharp ? MINT : GOLD);
@@ -101,8 +103,10 @@ public final class Viewfinder {
                     i >= life ? LINE : life <= 2 ? WARN : MINT);
             String focusState = settings.focus() == CaptureSettings.Focus.AFS
                     ? (sharp ? "合焦锁定" : "焦点锁定") : sharp ? "合焦" : "对焦中";
-            label(profile.settings().focusLabel() + " · " + focusState, 6, cy - 24, sharp ? MINT : GOLD);
-            if (profile.settings().focus() != CaptureSettings.Focus.MF) label(distance(target), 6, cy - 9, WHITE);
+            if (tooClose) focusState = "过近 · 最近 " + distance(near);
+            label(profile.settings().focusLabel() + " · " + focusState, 6, cy - 24, tooClose ? WARN : sharp ? MINT : GOLD);
+            if (settings.focus() != CaptureSettings.Focus.MF)
+                label(distance(target > 0 ? Math.max(near, target) : target), 6, cy - 9, WHITE);
             label(profile.lens().title, 6, cy + 9, DIM);
             exposure(profile, sample);
         } else label(distance(target), 6, cy - 7, WHITE);
@@ -125,7 +129,8 @@ public final class Viewfinder {
     private void dialPanel(PhotoProfile profile, Protocol.DialState state) {
         var dial = CameraAimController.dial(0);
         String value = dialValue(dial, profile, state);
-        int width = Math.max(96, font.width(value) + 38);
+        String hint = dial == Protocol.Dial.LENS ? profile.optics().spec().limits() : "← 调节 →";
+        int width = Math.max(96, Math.max(font.width(value) + 38, font.width(hint) + 14));
         int x = w - width - 6, y = cy - 42, middle = x + width / 2;
         rect(x, y, width, 84, GLASS);
         rect(w - 8, y, 2, 84, GOLD);
@@ -134,7 +139,7 @@ public final class Viewfinder {
         center(dial.label, middle, y + 23, MINT);
         center("‹  " + value + "  ›", middle, y + 37, WHITE);
         center("↓  " + CameraAimController.dial(1).label, middle, y + 55, DIM);
-        center("← 调节 →", middle, y + 70, GOLD);
+        center(hint, middle, y + 70, GOLD);
     }
 
     static String dialValue(Protocol.Dial dial, PhotoProfile profile, Protocol.DialState state) {

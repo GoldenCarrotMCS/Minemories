@@ -25,6 +25,47 @@ class OpticsTest {
         assertEquals(1, Optics.dial(35, Optics.Mode.M, 2, 2, 1).stops());
     }
 
+    @Test void lensLimitsApplyBeforeExposureBalancingWithoutRewritingOldTokens() {
+        var wide = Optics.dial(24, Optics.Mode.A, 0, 2, 0);
+        assertEquals("F2.8", wide.fNumber());
+        assertEquals(3, wide.shutter());
+        assertEquals(0, wide.stops());
+        assertEquals(6, wide.nextAperture(-1));
+        assertEquals(1, Optics.dial(24, Optics.Mode.A, 6, 2, 0).nextAperture(1));
+        var zoom = Optics.dial(70, Optics.Mode.S, 0, 5, 0);
+        assertEquals("F4", zoom.fNumber());
+        assertEquals(-3, zoom.stops()); // 已到最大光圈，不能虚构更多进光量
+        assertEquals("F2", Optics.dial(85, Optics.Mode.A, 0, 2, 0).fNumber());
+        assertEquals("F2.8", FilmStock.PORTRAIT.dial(200, Optics.Mode.M, 0, 2, 0).fNumber());
+        var legacy = new PhotoProfile(PhotoProfile.Lens.CLEAR, 0, 0, 0, false,
+                new Optics(200, Optics.Mode.M, 0, 2, 0));
+        assertEquals(legacy, PhotoProfile.fromToken(legacy.captureToken("old")));
+    }
+
+    @Test void minimumFocusRestrictsTheLensButDoesNotMoveTheSubject() {
+        var macro = Optics.dial(100, Optics.Mode.A, 0, 2, 0);
+        var tele = Optics.dial(200, Optics.Mode.A, 0, 2, 0);
+        assertEquals(0, macro.blurRadius(0.2, 0.2, 1920));
+        assertTrue(tele.blurRadius(0.2, 0.2, 1920) > 0);
+        assertEquals(0, tele.blurRadius(2, 0.2, 1920));
+        assertEquals(20, tele.spec().focusDm(2));
+        assertEquals(0, tele.spec().focusDm(0));
+    }
+
+    @Test void stoppingDownReducesOptionalVignetteWithoutChangingCenterExposure() {
+        int[] corners = new int[2];
+        for (int i = 0; i < 2; i++) {
+            var image = new BufferedImage(41, 41, BufferedImage.TYPE_INT_RGB);
+            image.setRGB(0, 0, 0x808080);
+            image.setRGB(20, 20, 0x808080);
+            var lens = Optics.dial(85, Optics.Mode.A, i * 4, 2, 0);
+            new PhotoProfile(PhotoProfile.Lens.CLEAR, 0, 0, 0, true, lens).develop(image);
+            corners[i] = image.getRGB(0, 0) & 255;
+            assertEquals(128, image.getRGB(20, 20) & 255);
+        }
+        assertTrue(corners[0] < corners[1] && corners[1] < 128);
+    }
+
     @Test void projectionAndExposureSurviveTheExistingTrigger() throws Exception {
         var optical = new Optics(135, Optics.Mode.M, 1, 3, 4);
         var look = new PhotoProfile(PhotoProfile.Lens.FADE, 1, -1, 0, true, optical);

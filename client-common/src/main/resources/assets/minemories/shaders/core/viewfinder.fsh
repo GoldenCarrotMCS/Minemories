@@ -20,7 +20,7 @@ const vec2 DISK[12] = vec2[12](
 
 float diopters(vec2 uv) {
     float raw = textureLod(SceneDepth, uv, 0.0).r;
-    return raw > 0.0 ? clamp(raw * Depth.x + Depth.y, 0.0, Depth.z) : 0.0;
+    return raw > 0.0 ? max(raw * Depth.x + Depth.y, 0.0) : 0.0;
 }
 
 vec3 develop(vec3 rgb) {
@@ -63,7 +63,7 @@ void main() {
         color = mix(color, sum / weight, min(radius / 3.0, 1.0));
     }
     color = develop(color);
-    if (Exposure.w > 0.0 && object > 0.0 && delta <= Peak.x && coc <= Peak.y) {
+    if (Exposure.w > 0.0 && object > 0.0 && object <= Depth.z + 0.00001 && delta <= Peak.x && coc <= Peak.y) {
         vec3 dx = textureLod(Scene, texCoord + vec2(pixel.x, 0), 0.0).rgb
                 - textureLod(Scene, texCoord - vec2(pixel.x, 0), 0.0).rgb;
         vec3 dy = textureLod(Scene, texCoord + vec2(0, pixel.y), 0.0).rgb

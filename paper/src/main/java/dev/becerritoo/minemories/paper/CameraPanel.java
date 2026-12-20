@@ -4,12 +4,13 @@ import dev.becerritoo.minemories.common.CaptureSettings;
 import dev.becerritoo.minemories.common.CaptureSettings.Focus;
 import dev.becerritoo.minemories.common.CaptureSettings.Meter;
 import dev.becerritoo.minemories.common.FilmStock;
-import dev.becerritoo.minemories.paper.CameraItems.Gear;
+import dev.becerritoo.minemories.common.LensSpec;
 import dev.becerritoo.minemories.common.Optics;
 import dev.becerritoo.minemories.common.Protocol;
 import dev.becerritoo.minemories.common.Protocol.Scene;
 import dev.becerritoo.minemories.common.PhotoProfile;
 import dev.becerritoo.minemories.common.PhotoProfile.Lens;
+import dev.becerritoo.minemories.paper.CameraItems.Gear;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.Sound;
@@ -36,8 +37,9 @@ final class CameraPanel implements Listener {
 
     CameraPanel(MinemoriesPlugin plugin) { this.plugin = plugin; }
 
-    private static final List<Integer> FOCALS = List.of(24, 28, 35, 40, 50, 55, 70, 85, 100, 135, 200);
-    private static final int[] RANGES = {5, 10, 20, 50, 100, 200, 0, 2, 3};
+    private static final List<Integer> FOCALS = java.util.Arrays.stream(LensSpec.values()).map(lens -> lens.mm).toList();
+    private static final List<Integer> RANGES = List.of(2, 3, 5, 10, 20, 50, 100, 200, 0);
+
     static final class Dials {
         Scene scene = Scene.AUTO;
 
@@ -58,7 +60,16 @@ final class CameraPanel implements Listener {
             }
         }
 
-        int kelvin = 5500, range = 3;
+        int kelvin = 5500, range = 50; // 分米，0 为无穷远
+
+        void turnRange(int step) {
+            var spec = LensSpec.forMm(mm);
+            focus = Focus.MF;
+            int first = RANGES.indexOf(spec.nearDm);
+            int index = RANGES.indexOf(spec.focusDm(range));
+            range = RANGES.get(first + Math.floorMod(index - first + step, RANGES.size() - first));
+        }
+
         Focus focus = Focus.AFC;
         Meter meter = Meter.OFF;
         int ev, warmth, grain, delay, iso;
@@ -90,12 +101,12 @@ final class CameraPanel implements Listener {
     PhotoProfile profile(Player player, CameraItems items, FilmStock stock) {
         Dials d = dials(player);
         if (d.mm != 35 && !items.carries(player, items.lensFor(d.mm))) d.mm = 35;
-        if (d.mm != 100 && d.range >= 7) d.range = 0;
+        d.range = LensSpec.forMm(d.mm).focusDm(d.range);
         if (d.filter != Lens.CLEAR && !items.carries(player, items.lenses().get(d.filter))) d.filter = Lens.CLEAR;
         Lens hand = items.lens(player.getInventory().getItemInOffHand());
         return new PhotoProfile(hand == Lens.CLEAR ? d.filter : hand, d.ev, d.warmth, d.grain, d.vignette,
                 stock.dial(d.mm, d.mode, d.aperture, d.shutter, d.iso), stock,
-                new CaptureSettings(d.meter, d.kelvin, d.focus, d.focus == Focus.MF ? RANGES[d.range] : 0));
+                new CaptureSettings(d.meter, d.kelvin, d.focus, d.focus == Focus.MF ? d.range : 0));
     }
 
     byte[] dialState(Player player) {
@@ -134,7 +145,8 @@ final class CameraPanel implements Listener {
         Dials d = dials(player);
         PhotoProfile look = profile(player, items, panel.stock);
         Optics o = look.optics();
-        menu.setItem(10, icon(items.lensFor(d.mm), "镜头 · " + d.mm + " mm", "轻触切换背包镜头 · 内置 35 mm"));
+        menu.setItem(10, icon(items.lensFor(d.mm), "镜头 · " + d.mm + " mm", o.spec().limits(),
+                "轻触切换背包镜头 · 内置 35 mm"));
         menu.setItem(11, icon(items.lenses().getOrDefault(look.lens(), new ItemStack(Material.GLASS)),
                 "滤镜 · " + look.lens().title, "轻触切换背包滤镜 · 副手优先"));
         menu.setItem(12, icon(Material.COMPASS, "模式 · " + d.mode, "AUTO 自动 / A 光圈优先", "S 快门优先 / M 手动"));
@@ -150,7 +162,7 @@ final class CameraPanel implements Listener {
         menu.setItem(23, icon(Material.BLACK_DYE, "暗角 · " + (d.vignette ? "开" : "关")));
         menu.setItem(28, icon(items.focusDial(), "对焦 · " + look.settings().focusLabel(),
                 "AF-C 中心跟焦 / AF-S 举机锁焦", "MF 手动设定距离 · F11 及以上不虚化"));
-        menu.setItem(29, icon(Material.STRING, "手动距离 · " + (RANGES[d.range] == 0 ? "∞" : RANGES[d.range] / 10.0 + " m"),
+        menu.setItem(29, icon(Material.STRING, "手动距离 · " + (d.range == 0 ? "∞" : d.range / 10.0 + " m"),
                 "调整时切换至 MF · 1 格约为 1 米"));
         menu.setItem(33, icon(items.meterDial(), "测光 · " + d.meter.label,
                 "矩阵 / 中央重点 / 点测光 / 关闭", "自动补偿最多两档，M 模式只作参考"));
@@ -167,9 +179,10 @@ final class CameraPanel implements Listener {
         for (int mm : FOCALS) {
             ItemStack lens = items.lensFor(mm);
             boolean present = mm == 35 || items.carries(player, lens);
-            String type = mm == 35 ? "内置" : mm == 100 ? "微距 · MF 0.2 m" : mm == 24 ? "广角"
+            String type = mm == 35 ? "内置" : mm == 100 ? "微距" : mm == 24 ? "广角"
                     : items.primes().containsKey(mm) ? "定焦" : "28–70 变焦";
-            menu.button(slot++, icon(lens, mm + " mm · " + type, present ? "点击装配" : "§8未携带"), () -> {
+            menu.button(slot++, icon(lens, mm + " mm · " + type, LensSpec.forMm(mm).limits(),
+                    present ? "点击装配" : "§8未携带"), () -> {
                 if (mm == 35 || items.carries(player, lens)) dials(player).mm = mm;
                 else player.sendMessage("§e请先携带这支镜头。");
                 owner.openPanel(player);
@@ -260,7 +273,7 @@ final class CameraPanel implements Listener {
                 d.mode = Optics.Mode.values()[Math.floorMod(d.mode.ordinal() + step, Optics.Mode.values().length)];
             }
             case 13 -> {
-                d.aperture = Math.floorMod(profile(player, items, stock).optics().aperture() + step, 7);
+                d.aperture = profile(player, items, stock).optics().nextAperture(step);
                 if (d.mode != Optics.Mode.M) d.mode = Optics.Mode.A;
             }
             case 14 -> {
@@ -290,10 +303,7 @@ final class CameraPanel implements Listener {
             case 22 -> d.grain = Math.floorMod(d.grain + step, 3);
             case 23 -> d.vignette = !d.vignette;
             case 28 -> d.focus = Focus.values()[Math.floorMod(d.focus.ordinal() + step, Focus.values().length)];
-            case 29 -> {
-                d.focus = Focus.MF;
-                d.range = Math.floorMod(d.range + step, d.mm == 100 ? RANGES.length : 7);
-            }
+            case 29 -> d.turnRange(step);
             case 33 -> d.meter = Meter.values()[Math.floorMod(d.meter.ordinal() + step, Meter.values().length)];
             case 34 -> d.kelvin = 2000 + 500 * Math.floorMod((d.kelvin - 2000) / 500 + step, 17);
             case 39 -> settings.put(player.getUniqueId(), new Dials());
