@@ -11,7 +11,18 @@ import org.joml.Vector3f;
 /** 仅在快门的世界绘制段重定向帧图入口，不缩放游戏窗口，不递归调用 render。 */
 public final class PhotoTarget {
     private static TextureTarget target;
-    private static boolean active;
+    private static boolean active, aligning;
+    private static FrameAlignment.Pose pose;
+
+    public static void recordProjection(GameRenderer renderer, org.joml.Matrix4f rendered) {
+        if (!active || !aligning) return;
+        var camera = renderer.gameRenderState().levelRenderState.cameraRenderState;
+        var eye = camera.pos;
+        pose = FrameAlignment.Pose.snapshot(target.width, target.height, eye.x(), eye.y(), eye.z(),
+                camera.projectionMatrix, rendered, camera.viewRotationMatrix);
+    }
+
+    static FrameAlignment.Pose pose() { return pose; }
     private PhotoTarget() { }
     public static RenderTarget current() { return active ? target : null; }
     public static void release() {
@@ -46,10 +57,12 @@ public final class PhotoTarget {
             if (gain != 1) relight(lightmap, light, gain);
             camera.projectionMatrix = shot.projection(projection, window.width / (double) window.height);
             level.shouldShowEntityOutlines = false;
+            aligning = shot.drive().align();
             active = true;
             renderer.renderLevel();
         } finally {
-            active = false;
+            active = aligning = false;
+            pose = null;
             level.shouldShowEntityOutlines = outlines;
             camera.projectionMatrix = projection;
             if (gain != 1) relight(lightmap, light, 1);

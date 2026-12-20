@@ -19,6 +19,7 @@ record Shot(Format format, int scale, Drive drive, double u, double v, int lock)
         final String title;
         final int count, millis;
         Drive(String title, int count, int millis) { this.title = title; this.count = count; this.millis = millis; }
+        boolean align() { return this == STACK || this == BRACKET; }
         float gain(int index) { return this != BRACKET || index == 0 ? 1 : index == 1 ? 0.5f : 2; }
     }
     static final Shot DEFAULT = new Shot(Format.WIDE, 1, Drive.SINGLE, .5, .5, -1);

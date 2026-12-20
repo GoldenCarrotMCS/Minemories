@@ -1,6 +1,7 @@
 package dev.becerritoo.minemories.client;
 
 import dev.becerritoo.minemories.common.CaptureSettings;
+import com.mojang.renderpearl.api.GpuFormat;
 import java.awt.image.BufferedImage;
 import java.nio.*;
 import java.nio.file.*;
@@ -43,25 +44,86 @@ class ExposureTest {
         return new Exposure(new Shot(Shot.Format.WIDE, 1, mode, .5, .5, -1));
     }
 
+    private static FrameAlignment.Pose pose(int width, double x) {
+        var projection = new Matrix4f().setPerspective((float) Math.PI / 2, width, 256, .05f, true);
+        // 一行测试像素：让焦距为 width / 2 像素，10 m 处每个像素对应 20 / width 米。
+        projection.m00(1);
+        return FrameAlignment.Pose.snapshot(width, 1, x, 0, 0, projection, projection, new Matrix4f());
+    }
+
+    private static GpuDepthPlane plane(double meters) {
+        var bytes = ByteBuffer.allocate(4).putFloat((float) (1 / meters)).flip();
+        return GpuDepthPlane.decode(bytes, 1, 1, 1, 1, GpuFormat.D32_FLOAT, new DepthProjection(1, 0));
+    }
+
+    @Test void registrationAccountsForParallaxSkyAndOcclusionAtLargeWorldCoordinates() {
+        var a = pose(20, 20_000_000);
+        var b = pose(20, 20_000_001);
+        var near = plane(5);
+        var far = plane(10);
+        var sky = plane(Double.POSITIVE_INFINITY);
+        assertEquals(8, new FrameAlignment(a, near, b, near).source(10, 0));
+        assertEquals(9, new FrameAlignment(a, far, b, far).source(10, 0));
+        assertEquals(10, new FrameAlignment(a, sky, b, sky).source(10, 0));
+        assertEquals(-1, new FrameAlignment(a, far, b, near).source(10, 0));
+        assertEquals(-1, new FrameAlignment(a, sky, b, near).source(10, 0));
+        assertEquals(-1, new FrameAlignment(a, far, b, far).source(0, 0));
+    }
+
+    @Test void rotationUsesTheRenderedProjectionSnapshot() {
+        var projection = new Matrix4f().setPerspective((float) Math.PI / 2, 1, 256, .05f, true);
+        var rendered = new Matrix4f(projection).scale(1, 2, 1);
+        var rotation = new Matrix4f().rotationX((float) Math.atan(.1));
+        var a = FrameAlignment.Pose.snapshot(11, 11, 0, 0, 0, projection, projection, new Matrix4f());
+        var b = FrameAlignment.Pose.snapshot(11, 11, 0, 0, 0, projection, rendered, rotation);
+        rendered.identity();
+        rotation.identity();
+        var sky = plane(Double.POSITIVE_INFINITY);
+        assertEquals(4 * 11 + 5, new FrameAlignment(a, sky, b, sky).source(5, 5));
+    }
+
+    @Test void stackAveragesAlignedSamplesInLinearLightAndRetainsMovingEdges() {
+        var e = exposure(Shot.Drive.STACK);
+        var surface = plane(10);
+        int[] origin = {0x111111, 0x555555, 0xeeeeee, 0x404040, 0x808080};
+        e.add(origin, 1, pose(5, 0), surface);
+        for (int i = 2; i <= 4; i++) {
+            // 相机右移 4 米，静物左移 1 像素；第二个场景采样点被移动人物覆盖。
+            e.add(new int[]{0x555555, 0xff0000, 0x404040, 0x8c8c8c, 0}, i, pose(5, 4), plane(10));
+        }
+        int[] output = new int[5];
+        var result = e.finish(output);
+        assertSame(surface, e.reference());
+        for (int x = 0; x < 4; x++) assertEquals(origin[x], output[x] & 0xffffff);
+        double expected = (.2158605 + 3 * .2622507) / 4;
+        assertEquals(expected, Short.toUnsignedInt(result.linear()[12]) / 65535.0, .00002);
+    }
+
+    @Test void insufficientOverlapOrMissingDepthCannotProduceAComposite() {
+        var e = exposure(Shot.Drive.BRACKET);
+        assertThrows(FrameAlignment.Failure.class, () -> e.add(new int[5], 1, pose(5, 0), null));
+        e.add(new int[5], 1, pose(5, 0), plane(10));
+        assertThrows(FrameAlignment.Failure.class, () -> e.add(new int[5], 2, pose(5, 14), plane(10)));
+    }
+
     @Test void slowShutterIntegratesActualIntervalsNotFrameCount() {
         var e = exposure(Shot.Drive.SLOW);
-        e.add(new int[]{0xffffff}, 0);
+        e.add(new int[]{0xffffff}, 0, null, null);
         assertFalse(e.due(1));
-        e.add(new int[]{0}, 200_000_000);
+        e.add(new int[]{0}, 200_000_000, null, null);
         assertTrue(e.finalFrame(1_000_000_000));
-        e.add(new int[]{0}, 1_000_000_000);
+        e.add(new int[]{0}, 1_000_000_000, null, null);
         var result = e.finish(new int[1]);
         assertEquals(3, result.frames());
         assertEquals(1000, result.millis());
         assertEquals(6554, Short.toUnsignedInt(result.linear()[0]), 1);
     }
 
-    @Test void onlyTrailKeepsPeakAndStackAndDoubleUseLinearLight() {
-        for (var mode : new Shot.Drive[]{Shot.Drive.STACK, Shot.Drive.DOUBLE, Shot.Drive.TRAIL}) {
+    @Test void onlyTrailKeepsPeakAndDoubleUsesLinearLightWithoutRegistration() {
+        for (var mode : new Shot.Drive[]{Shot.Drive.DOUBLE, Shot.Drive.TRAIL}) {
             var e = exposure(mode);
-            e.add(new int[]{0xff0000}, 1);
-            e.add(new int[]{0x00ff00}, 2);
-            if (mode == Shot.Drive.STACK) { e.add(new int[]{0xff0000}, 3); e.add(new int[]{0x00ff00}, 4); }
+            e.add(new int[]{0xff0000}, 1, null, null);
+            e.add(new int[]{0x00ff00}, 2, null, null);
             int[] rgb = new int[1];
             e.finish(rgb);
             assertEquals(mode == Shot.Drive.TRAIL ? 0xffffff00 : 0xffbcbc00, rgb[0]);
@@ -72,9 +134,9 @@ class ExposureTest {
         var e = exposure(Shot.Drive.BRACKET);
         assertEquals(.5f, e.shot.drive().gain(1));
         assertEquals(2f, e.shot.drive().gain(2));
-        e.add(new int[]{0xffffff,0xff0000}, 1);
-        e.add(new int[]{0xffffff,0xba0000}, 2);
-        e.add(new int[]{0xffffff,0xff0000}, 3);
+        e.add(new int[]{0xffffff,0xff0000}, 1, pose(2, 0), plane(10));
+        e.add(new int[]{0xba0000,0}, 2, pose(2, 10), plane(10));
+        e.add(new int[]{0xffffff,0xff0000}, 3, pose(2, 0), plane(10));
         var data = e.finish(new int[2]);
         assertEquals(data.white(), Short.toUnsignedInt(data.linear()[0]));
         assertTrue(Short.toUnsignedInt(data.linear()[3]) > data.white());

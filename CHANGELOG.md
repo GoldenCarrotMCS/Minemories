@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.22]
+
+Versión de desarrollo, no publicada. La reducción de ruido y el horquillado del mapa de luz reproyectan cada muestra sobre la primera toma con la proyección de renderizado y la profundidad de cada fotograma. Se descartan las zonas ocultas o incompatibles y se cancela la captura si hay menos de un 50 % de coincidencias. Las estelas, la exposición lenta y la doble exposición conservan el movimiento. Pendientes las pruebas en juego y las mediciones de coste.
+
 ## [2.2.0-review.1.dev.21]
 
 Versión de desarrollo, no publicada. El disparo desde la pantalla trasera usa un destino independiente HD/UHD, siete formatos y punto AF/medición seleccionable. Exposición lenta, estelas, reducción temporal, doble exposición y horquillado del mapa de luz usan fotogramas distintos. Ampliación de la vista previa, ajuste de temperatura y exportación local de composiciones en PNG lineal de 16 bits y DNG simulado. No es HDR universal ni RAW de sensor. Pendiente de validación en juego, editores externos y mediciones comparativas.

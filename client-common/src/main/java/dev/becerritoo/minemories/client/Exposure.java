@@ -17,6 +17,11 @@ final class Exposure {
     private float[] sum;
     private int[] previous;
     private float weight;
+    private FrameAlignment.Pose origin;
+    private GpuDepthPlane reference;
+    private byte[] samples;
+
+    GpuDepthPlane reference() { return reference; }
     Exposure(Shot shot) { this.shot = shot; }
 
     boolean due(long now) {
@@ -30,15 +35,35 @@ final class Exposure {
         var drive = shot.drive();
         return count + 1 >= drive.count || count > 0 && drive.millis > 0 && now - first >= drive.millis * 1_000_000L;
     }
-    void add(int[] pixels, long now) {
-        if (count == 0) { first = now; sum = new float[pixels.length * 3]; }
-        if (sum.length != pixels.length * 3 || count > 0 && now <= last) throw new IllegalArgumentException("帧序列无效");
+    void add(int[] pixels, long now, FrameAlignment.Pose pose, GpuDepthPlane depth) {
         var mode = shot.drive();
+        if (count > 0 && (sum.length != pixels.length * 3 || now <= last)) throw new IllegalArgumentException("帧序列无效");
+        FrameAlignment alignment = null;
+        if (mode.align()) {
+            if (pose == null || depth == null || pose.width() * pose.height() != pixels.length)
+                throw new FrameAlignment.Failure("多帧配准缺少投影或深度，请改用单张拍摄。");
+            if (count == 0) {
+                origin = pose;
+                reference = depth;
+                previous = pixels;
+                if (mode == Shot.Drive.STACK) samples = new byte[pixels.length];
+            } else alignment = new FrameAlignment(origin, reference, pose, depth);
+        }
+        if (count == 0) { first = now; sum = new float[pixels.length * 3]; }
+        int accepted = 0;
         float dt = count == 0 ? 0 : (now - last) / 1_000_000f;
         float gain = mode.gain(count);
-        for (int i = 0, j = 0; i < pixels.length; i++) {
+        for (int i = 0; i < pixels.length; i++) {
+            int source = i;
+            if (alignment != null) {
+                source = alignment.source(i % pose.width(), i / pose.width());
+                if (source < 0 || !FrameAlignment.consistent(previous[i], pixels[source], gain)) continue;
+                accepted++;
+            }
+            if (samples != null) samples[i]++;
+            int j = i * 3;
             for (int shift = 16; shift >= 0; shift -= 8, j++) {
-                int code = pixels[i] >> shift & 255;
+                int code = pixels[source] >> shift & 255;
                 float value = LINEAR[code];
                 switch (mode) {
                     case SLOW -> { if (count > 0) sum[j] += dt * .5f * (value + LINEAR[previous[i] >> shift & 255]); }
@@ -58,7 +83,9 @@ final class Exposure {
                 }
             }
         }
-        if (mode == Shot.Drive.SLOW || mode == Shot.Drive.BRACKET && count == 0) previous = pixels;
+        if (alignment != null && accepted * 2 < pixels.length)
+            throw new FrameAlignment.Failure("多帧重合区域不足，请稳定机位后重拍。");
+        if (mode == Shot.Drive.SLOW) previous = pixels;
         weight = switch (mode) { case SLOW -> weight + dt; case TRAIL, BRACKET -> 1; default -> count + 1; };
         last = now;
         count++;
@@ -74,7 +101,7 @@ final class Exposure {
         for (int i = 0, j = 0; i < pixels.length; i++) {
             int rgb = 255;
             for (int k = 0; k < 3; k++, j++) {
-                double x = sum[j] / weight;
+                double x = sum[j] / (samples == null ? weight : samples[i]);
                 linear[j] = (short) Math.min(65535, Math.round(x * white));
                 if (white != 65535 && x > .65) x = .65 + .35 * (x - .65) / (x - .30);
                 rgb = rgb << 8 | Math.clamp(Math.round(255 * (x <= .0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1/2.4) - .055)), 0, 255);
@@ -83,6 +110,7 @@ final class Exposure {
         }
         sum = null;
         previous = null;
+        samples = null;
         return new Result(shot, count, (last - first) / 1_000_000L, linear, white);
     }
 }

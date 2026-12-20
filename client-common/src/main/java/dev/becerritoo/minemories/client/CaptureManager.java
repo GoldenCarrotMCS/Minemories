@@ -144,9 +144,12 @@ public final class CaptureManager {
             long now = System.nanoTime();
             boolean last = run == null || run.finalFrame(now);
             if (run != null) run.reading = true;
-            boolean needsDepth = last && projection != null && profile.optics().depthOfField(profile.settings());
-            DepthPlane fallback = needsDepth ? FocusPlane.capture(client, projection) : null;
-            pending = new PendingCapture(client, token, sequence, fallback, run, now, last);
+            boolean align = run != null && run.shot.drive().align();
+            boolean focus = last && projection != null && profile.optics().depthOfField(profile.settings());
+            boolean needsDepth = align || focus;
+            // 41×25 的回退射线可用于景深，不足以判断运动遮挡，不能冒充逐帧 GPU 深度。
+            DepthPlane fallback = focus && !align ? FocusPlane.capture(client, projection) : null;
+            pending = new PendingCapture(client, token, sequence, fallback, run, now, last, focus);
             boolean depthScheduled = needsDepth && GpuDepthPlane.capture(client.gameRenderer.mainRenderTarget(),
                     projection, pending::depthReady);
             if (!depthScheduled) {
@@ -175,8 +178,12 @@ public final class CaptureManager {
 
         private final Exposure run;
         private final long now;
-        private final boolean last;
-        private PendingCapture(Minecraft client, String token, long sequence, DepthPlane fallback, Exposure run, long now, boolean last) {
+        private final boolean last, focus;
+        private final FrameAlignment.Pose pose;
+        private PendingCapture(Minecraft client, String token, long sequence, DepthPlane fallback, Exposure run,
+                               long now, boolean last, boolean focus) {
+            this.pose = PhotoTarget.pose();
+            this.focus = focus;
             this.run = run;
             this.now = now;
             this.last = last;
@@ -224,13 +231,14 @@ public final class CaptureManager {
                     Exposure.Result data = null;
                     if (run.shot.drive() != Shot.Drive.SINGLE) {
                         int[] pixels = result.getPixels();
-                        run.add(pixels, now);
+                        run.add(pixels, now, pose, resultPlane instanceof GpuDepthPlane gpu ? gpu : null);
                         if (!last) { result.close(); run.reading = false; return; }
                         data = run.finish(pixels);
                         for (int y = 0, i = 0; y < result.getHeight(); y++)
                             for (int x = 0; x < result.getWidth(); x++) result.setPixel(x, y, pixels[i++]);
                     } else data = new Exposure.Result(run.shot, 1, 0, null, 0);
-                    onImage(client, result, resultPlane, token, sequence, data);
+                    DepthPlane output = run.shot.drive().align() ? run.reference() : resultPlane;
+                    onImage(client, result, focus ? output : null, token, sequence, data);
                 } catch (RuntimeException error) {
                     result.close();
                     client.execute(() -> { if (sequence == captureSequence) fail(error); });
@@ -295,7 +303,8 @@ public final class CaptureManager {
         System.getLogger("Minemories").log(System.Logger.Level.WARNING, "截图失败", failure);
         client.execute(() -> {
             if (client.player != null) {
-                client.player.sendSystemMessage(Component.literal("§c无法拍摄，请稍后重试。"));
+                client.player.sendSystemMessage(Component.literal(failure instanceof FrameAlignment.Failure
+                        ? "§e" + failure.getMessage() : "§c无法拍摄，请稍后重试。"));
             }
         });
     }
