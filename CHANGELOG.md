@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.8]
+
+Versión de desarrollo, no publicada. Ajusta el enfoque AF-C para conservar la última distancia válida cuando una muestra de rayo falla de forma transitoria, evitando que el visor salte momentáneamente a infinito.
+
 Este proyecto sigue [Semantic Versioning](https://semver.org/).
 
 ## [2.2.0-review.1.dev.7]

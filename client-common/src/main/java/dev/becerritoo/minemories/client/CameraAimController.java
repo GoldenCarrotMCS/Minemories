@@ -155,7 +155,9 @@ public final class CameraAimController {
 
     static double stabilizeDistance(double previous, double candidate, CaptureSettings.Focus focus, boolean locked) {
         if (locked && Double.isFinite(previous) && previous > 0) return previous;
-        if (!Double.isFinite(candidate) || candidate <= 0) return Double.POSITIVE_INFINITY;
+        if (!Double.isFinite(candidate) || candidate <= 0) {
+            return Double.isFinite(previous) && previous > 0 ? previous : Double.POSITIVE_INFINITY;
+        }
         if (!Double.isFinite(previous) || previous <= 0) return candidate;
         if (focus == CaptureSettings.Focus.AFS) return candidate;
         double ratio = Math.max(candidate, previous) / Math.min(candidate, previous);

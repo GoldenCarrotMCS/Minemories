@@ -17,4 +17,10 @@ class CameraAimControllerTest {
         assertEquals(8.0, CameraAimController.stabilizeDistance(8, 40,
                 CaptureSettings.Focus.AFS, true), 1e-9);
     }
+
+    @Test
+    void transientMissKeepsTheLastContinuousFocusDistance() {
+        assertEquals(8.0, CameraAimController.stabilizeDistance(8, Double.POSITIVE_INFINITY,
+                CaptureSettings.Focus.AFC, false), 1e-9);
+    }
 }
