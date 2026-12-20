@@ -37,7 +37,7 @@ import static dev.becerritoo.minemories.paper.CameraPanel.icon;
 final class PhotoWall implements Listener {
     private final CameraService cameras;
     private final CameraStore store;
-    private final NamespacedKey dimensions, original, owner, mount;
+    private final NamespacedKey dimensions, original, owner, mount, resourceId, resourceRevision;
     private final LinkedHashMap<UUID, TextDisplay> loaded = new LinkedHashMap<>();
     private final BukkitTask check;
 
@@ -48,6 +48,8 @@ final class PhotoWall implements Listener {
         original = new NamespacedKey(plugin, "wall_original");
         owner = new NamespacedKey(plugin, "wall_owner");
         mount = new NamespacedKey(plugin, "wall_mount");
+        resourceId = new NamespacedKey(plugin, "wall_resource_id");
+        resourceRevision = new NamespacedKey(plugin, "wall_resource_revision");
         for (World world : Bukkit.getWorlds()) world.getEntitiesByClass(TextDisplay.class).forEach(this::track);
         check = Bukkit.getScheduler().runTaskTimer(plugin, this::checkSupports, 1L, 1L);
     }
@@ -155,6 +157,8 @@ final class PhotoWall implements Listener {
             data.set(original, PersistentDataType.BYTE_ARRAY, photo.serializeAsBytes());
             data.set(owner, PersistentDataType.STRING, player.getUniqueId().toString());
             data.set(mount, PersistentDataType.INTEGER_ARRAY, area.encode());
+            data.set(resourceId, PersistentDataType.STRING, print.photoId().toString());
+            data.set(resourceRevision, PersistentDataType.LONG, 1L);
             entity.setPersistent(true);
             entity.setInvulnerable(true);
             entity.setBillboard(Display.Billboard.FIXED);
