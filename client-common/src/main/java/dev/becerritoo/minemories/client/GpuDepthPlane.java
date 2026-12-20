@@ -74,6 +74,9 @@ final class GpuDepthPlane implements DepthPlane {
                         } finally {
                             try {
                                 closeBuffer(submittedBuffer, bufferClosed);
+                            } catch (RuntimeException closeFailure) {
+                                System.getLogger("Minemories").log(System.Logger.Level.WARNING,
+                                        "深度缓冲释放失败，继续使用回退深度", closeFailure);
                             } finally {
                                 READING.set(false);
                             }

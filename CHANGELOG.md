@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.9]
+
+Versión de desarrollo, no publicada. Aunque falle el cierre del búfer de profundidad GPU, la captura restablece el estado de lectura y notifica la ruta de profundidad alternativa para que una excepción de recursos no bloquee las siguientes fotografías.
+
 ## [2.2.0-review.1.dev.8]
 
 Versión de desarrollo, no publicada. Ajusta el enfoque AF-C para conservar la última distancia válida cuando una muestra de rayo falla de forma transitoria, evitando que el visor salte momentáneamente a infinito.
