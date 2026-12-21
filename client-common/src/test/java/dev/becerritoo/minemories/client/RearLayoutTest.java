@@ -8,6 +8,22 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RearLayoutTest {
+    @Test void earlyLeftPressOwnsOnlyTheVisibleShutterInBothViews() {
+        for (var rear : new RearLayout[]{RearLayout.fit(320, 240), RearLayout.fit(641, 359),
+                RearLayout.fit(1920, 1080)}) {
+            for (var layout : new RearLayout[]{rear, rear.fullScreen()}) {
+                var b = layout.shutter();
+                for (int x = 0; x < layout.width(); x++) {
+                    double y = b.y() + b.h() / 2.0;
+                    assertEquals(b.contains(x, y), layout.shutterPress(0, x, y));
+                    assertFalse(layout.shutterPress(1, x, y));
+                }
+                assertFalse(layout.shutterPress(0, b.x(), b.y() - .01));
+                assertFalse(layout.shutterPress(0, b.x(), b.y() + b.h()));
+            }
+        }
+    }
+
     @Test void allVisibleButtonsWinOverLiveViewAndHiddenControlsDoNotInterceptIt() {
         for (var ui : new RearLayout[]{RearLayout.fit(320, 240), RearLayout.fit(427, 240),
                 RearLayout.fit(641, 359), RearLayout.fit(854, 480)}) {

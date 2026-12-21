@@ -6,6 +6,7 @@
     "AbstractClientPlayerEntityMixin",
     "CameraMixin",
     "CameraUseMixin",
+    "RearShutterMixin",
     "KeyboardMixin",
     "GameRendererMixin",
     "WallDisplayMixin",

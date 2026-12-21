@@ -9,6 +9,7 @@ import dev.becerritoo.minemories.common.Protocol.Dial;
 import dev.becerritoo.minemories.common.Protocol.RearAction;
 import dev.becerritoo.minemories.client.RearLayout.Box;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -17,6 +18,7 @@ import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 
 /** 中央区域由世界渲染通道填充。背屏本身只提交边框、按钮和取景辅助。 */
 final class RearScreen extends Screen {
+    private static final System.Logger LOGGER = System.getLogger("Minemories");
     private static final int BODY = 0xff101418, EDGE = 0xff394149, PANEL = 0xff20272d,
             GOLD = 0xffffc56b, MINT = 0xff66e6c4, WHITE = 0xffedf4f8, DIM = 0xffa3b3bc;
     private final DialLimiter steps = new DialLimiter(5);
@@ -115,10 +117,12 @@ final class RearScreen extends Screen {
     }
 
     void notice(Protocol.RearHint hint) {
+        boolean shooting = request.shooting();
         if (request.accept(hint)) {
             complete(RearAction.SHOOT);
             return;
         }
+        if (shooting && !request.busy()) LOGGER.log(System.Logger.Level.WARNING, "背屏快门被拒绝 · " + hint);
         if (hint == Protocol.RearHint.READY || hint == Protocol.RearHint.SHOOTING) return;
         waitingSince = 0;
         warn(hint.text);
@@ -139,6 +143,7 @@ final class RearScreen extends Screen {
         if (request.busy()) {
             if (request.expired(now)) {
                 String action = request.shooting() ? "快门" : "器材面板";
+                LOGGER.log(System.Logger.Level.WARNING, "背屏" + action + "等待确认超时");
                 onClose();
                 if (minecraft.player != null) minecraft.player.sendSystemMessage(Component.literal(
                         action + "未收到确认，请检查连接后重新拿起相机。"));
@@ -175,6 +180,19 @@ final class RearScreen extends Screen {
         finish(RearAction.PANEL);
     }
 
+    void pressShutter() {
+        if (finished || request.busy()) return;
+        if (dragging) endDrag();
+        AbstractWidget.playButtonClickSound(minecraft.getSoundManager());
+        var action = RearRequest.shutterAction(state.camera().frames());
+        LOGGER.log(System.Logger.Level.INFO, "背屏快门按下 · " + action + " · " + shot.sizeTitle());
+        finish(action);
+    }
+
+    void receiveTrigger(String token) {
+        if (request.acceptTrigger(session, token, System.nanoTime())) complete(RearAction.SHOOT);
+    }
+
     private void output(RearLayout.Button button, int step) {
         if (button == RearLayout.Button.DRIVE) {
             if (shot.large()) { warn("4320p 仅限单张，请先将尺寸切回 HD 或 UHD"); return; }
@@ -191,16 +209,22 @@ final class RearScreen extends Screen {
     }
 
     private void finish(RearAction action) {
-        if (finished || request.busy() || !CameraAimController.sameCamera(minecraft)) return;
+        if (finished || request.busy()) return;
+        if (!CameraAimController.sameCamera(minecraft)) { warn("相机状态已变化，请重新拿起相机"); return; }
         if (action == RearAction.SHOOT) {
             if (minecraft.player.isShiftKeyDown()) { warn("请先松开潜行再拍摄"); return; }
             String problem = PhotoTarget.sizeProblem(shot, minecraft.gameRenderer);
             if (problem != null) { warn(problem); return; }
         }
-        if (!send(action, null)) return;
-        if (action == RearAction.PANEL) CameraAimController.leavingForPanel(shot);
-        // 新版器材菜单直接替换背屏，快门等 Paper 确认后才退出，拒绝时保留当前设置。
-        if (!request.await(action, System.nanoTime())) complete(action);
+        boolean close = request.closeAfterSend(action, System.nanoTime(), () -> {
+            if (!send(action, null)) {
+                LOGGER.log(System.Logger.Level.WARNING, "背屏指令发送失败 · " + action);
+                return false;
+            }
+            if (action == RearAction.PANEL) CameraAimController.leavingForPanel(shot);
+            return true;
+        });
+        if (close) complete(action);
     }
 
     private void complete(RearAction action) {
@@ -261,10 +285,7 @@ final class RearScreen extends Screen {
             case GRID -> aid('G');
             case FORMAT -> aid('B');
             case DRIVE, SIZE -> output(target, 1);
-            case SHUTTER -> {
-                if (state.camera().frames() == 0) equipment();
-                else finish(RearAction.SHOOT);
-            }
+            case SHUTTER -> pressShutter();
             case LIVE -> dragging = true;
             case NONE -> { }
         }
@@ -321,7 +342,8 @@ final class RearScreen extends Screen {
             g.centeredText(font, feedback, width / 2, y - 4, GOLD);
         }
         button(g, layout.viewSwitch(), layout.full() ? "返回机背" : "全屏 EVF", mx, my, PANEL);
-        button(g, layout.shutter(), state.camera().frames() == 0 ? "请装卷" : "●  快门", mx, my, 0xffab4333);
+        String label = request.shooting() ? "等待确认…" : state.camera().frames() == 0 ? "请装卷" : "●  快门";
+        button(g, layout.shutter(), label, mx, my, 0xffab4333);
         button(g, layout.exit(), "收起  Esc", mx, my, PANEL);
     }
 
@@ -356,7 +378,7 @@ final class RearScreen extends Screen {
             case DRIVE -> shot.large() ? "多帧请先降低尺寸" : "拍摄模式  左＋ 右－ / 滚轮";
             case SIZE -> shot.drive() == Shot.Drive.SINGLE ? "尺寸  HD / UHD / 4320p" : "多帧尺寸  HD / UHD";
             case GEAR -> "左键或 R 打开器材面板";
-            case SHUTTER -> camera.frames() == 0 ? "左键打开器材面板装卷" : "左键拍摄 · " + shot.drive().title;
+            case SHUTTER -> camera.frames() == 0 ? "左键或回车装卷" : "左键或回车拍摄 · " + shot.drive().title;
             default -> shot.width() + "×" + shot.height() + " · 右键选焦 · O 方向";
         };
         g.centeredText(font, info, width / 2, y - 13, hover == null ? DIM : GOLD);

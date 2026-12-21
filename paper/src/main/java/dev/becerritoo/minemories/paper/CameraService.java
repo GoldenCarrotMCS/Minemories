@@ -819,7 +819,11 @@ final class CameraService implements Listener, AutoCloseable {
         var session = rear.get(id);
         var action = request.action();
         boolean opening = action == Protocol.RearAction.OPEN;
-        if (!opening && (session == null || !session.accepts(request))) return;
+        if (!opening && (session == null || !session.accepts(request))) {
+            if (action == Protocol.RearAction.SHOOT)
+                panel.notice(player, request.session(), Protocol.RearHint.EXPIRED);
+            return;
+        }
         if (action == Protocol.RearAction.CLOSE) {
             rear.remove(id);
             return;

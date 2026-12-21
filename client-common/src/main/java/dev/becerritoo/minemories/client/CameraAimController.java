@@ -1,5 +1,6 @@
 package dev.becerritoo.minemories.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.becerritoo.minemories.client.net.NetworkBridge;
 import dev.becerritoo.minemories.common.CaptureSettings;
 import dev.becerritoo.minemories.common.Protocol;
@@ -68,7 +69,12 @@ public final class CameraAimController {
     }
 
     public static boolean key(Minecraft client, int key) {
-        if (rearActive(client)) return false;
+        if (client.gui.screen() instanceof RearScreen screen) {
+            if (key != InputConstants.KEY_RETURN && key != InputConstants.KEY_NUMPADENTER) return false;
+            if (client.gui.overlay() != null || !client.isWindowActive()) return false;
+            screen.pressShutter();
+            return true;
+        }
         if (key == 'R' && client.player != null && client.gui.screen() == null && !client.player.isUsingItem()
                 && isCamera(client.player.getMainHandItem())) {
             if (!NetworkBridge.cameraControl(new byte[]{Protocol.VERSION, Protocol.CAMERA_PANEL})) return false;
@@ -116,6 +122,13 @@ public final class CameraAimController {
     public static int focalLength() { return focalLength; }
 
     private CameraAimController() {
+    }
+
+    public static boolean pressRearShutter(Minecraft client, int button, double x, double y) {
+        if (!(client.gui.screen() instanceof RearScreen screen) || screen.layout() == null
+                || !screen.layout().shutterPress(button, x, y)) return false;
+        screen.pressShutter();
+        return true;
     }
 
     private static boolean eligible(Minecraft client) {

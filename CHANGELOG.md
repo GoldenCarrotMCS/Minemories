@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.32]
+
+Versión de desarrollo, no publicada. El disparador rojo de la pantalla trasera recibe el clic izquierdo con prioridad y también responde a Intro. Se oye un clic al pulsarlo y el botón indica si espera confirmación. El cliente procesa las confirmaciones y autorizaciones que llegan antes de lo previsto. Paper avisa si la sesión ha caducado. Actualiza Paper y el cliente Java juntos. Pendiente de verificación en juego.
+
 ## [2.2.0-review.1.dev.31]
 
 Versión de desarrollo, no publicada. Las fotos en mano, los marcos, los mosaicos y el visor pueden cargar imágenes en color desde el archivo del servidor. Las copias individuales alcanzan 1024×1024 y conservan el revelado y el borde. Mejora la reducción de imágenes grandes y la visualización de fotos de pared. Actualiza Paper y el cliente Java juntos. Pendiente de verificación en juego.

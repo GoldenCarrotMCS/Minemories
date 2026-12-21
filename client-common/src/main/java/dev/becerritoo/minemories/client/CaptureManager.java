@@ -62,6 +62,10 @@ public final class CaptureManager {
     }
 
     public static boolean start(Minecraft client, String cameraCaptureToken) {
+        // 匹配的真实令牌可能先于可选 SHOOTING 通知到达，先释放对应背屏再检查 GUI。
+        if (cameraCaptureToken != null && !cameraCaptureToken.isEmpty()
+                && client.gui.screen() instanceof RearScreen screen && !busy() && CameraAimController.sameCamera(client))
+            screen.receiveTrigger(cameraCaptureToken);
         if (client.player == null || client.level == null || client.gui.screen() != null) {
             return false;
         }
@@ -71,7 +75,7 @@ public final class CaptureManager {
         long sequence = ++captureSequence;
         captureToken = cameraCaptureToken == null ? "" : cameraCaptureToken;
         if (!captureToken.isEmpty()) {
-            boolean rear = armed != null && captureToken.endsWith(".rear" + session);
+            boolean rear = armed != null && RearRequest.matchesTrigger(session, captureToken);
             exposure = rear ? new Exposure(armed, GpuViewfinder.orientation(), reference) : null;
             armed = null;
             reference = null;
