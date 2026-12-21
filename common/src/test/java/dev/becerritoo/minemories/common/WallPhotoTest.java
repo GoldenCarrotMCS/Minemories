@@ -6,6 +6,30 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class WallPhotoTest {
+    @Test void printRequestBindsTheActualMapAndDisplayWithoutAcceptingCropCoordinates() {
+        for (UUID frame : new UUID[]{WallPhoto.PrintRequest.HAND, UUID.randomUUID()}) {
+            var request = new WallPhoto.PrintRequest(123, 912, frame, -24761, 17);
+            var bytes = request.encode();
+            assertEquals(42, bytes.length);
+            assertEquals(request, WallPhoto.PrintRequest.decode(bytes));
+            assertNull(WallPhoto.Request.decode(bytes));
+            assertNull(WallPhoto.PrintRequest.decode(java.util.Arrays.copyOf(bytes, 41)));
+            assertNull(WallPhoto.PrintRequest.decode(java.util.Arrays.copyOf(bytes, 43)));
+            assertNull(WallPhoto.PrintRequest.decode(ByteBuffer.wrap(bytes.clone()).putInt(10, -1).array()));
+            bytes[1] = Protocol.WALL_REQUEST;
+            assertNull(WallPhoto.PrintRequest.decode(bytes));
+        }
+    }
+
+    @Test void fineLinesContributeEvenWhenTheyFallBetweenOutputSamples() {
+        var lines = new java.awt.image.BufferedImage(256, 64, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        for (int x = 0; x < lines.getWidth(); x += 8)
+            for (int y = 0; y < lines.getHeight(); y++) lines.setRGB(x, y, 0xffffff);
+        var result = PhotoResize.rgb(lines, 32, 8);
+        for (int x = 0; x < result.getWidth(); x++) assertEquals(32, result.getRGB(x, 3) & 255, 2);
+        assertThrows(IllegalArgumentException.class, () -> PhotoResize.rgb(lines, 0, 0));
+    }
+
     @Test void wallLimitsAndDiscovery() {
         UUID wall = UUID.randomUUID(), photo = UUID.randomUUID();
         for (int[] row : new int[][]{{1,1,128},{4,4,512},{10,6,1280},{16,9,1920},{9,16,1920},{16,12,1440},{16,16,1080}}) {

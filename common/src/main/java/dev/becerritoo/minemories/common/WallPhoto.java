@@ -66,6 +66,26 @@ public final class WallPhoto {
         }
     }
 
+    /** 零 UUID 表示本人手持。色板摘要仅用于识别显影和分区预览，不能授权。 */
+    public record PrintRequest(long id, int map, UUID frame, int palette, long knownRevision) {
+        public static final UUID HAND = new UUID(0, 0);
+        public static final int EDGE = 1024;
+
+        public byte[] encode() {
+            return ByteBuffer.allocate(42).put((byte) Protocol.VERSION).put((byte) Protocol.PRINT_REQUEST)
+                    .putLong(id).putInt(map).putLong(frame.getMostSignificantBits()).putLong(frame.getLeastSignificantBits())
+                    .putInt(palette).putLong(knownRevision).array();
+        }
+
+        public static PrintRequest decode(byte[] bytes) {
+            if (bytes.length != 42 || bytes[0] != Protocol.VERSION || bytes[1] != Protocol.PRINT_REQUEST) return null;
+            var in = ByteBuffer.wrap(bytes).position(2);
+            var request = new PrintRequest(in.getLong(), in.getInt(), new UUID(in.getLong(), in.getLong()),
+                    in.getInt(), in.getLong());
+            return request.map < 0 ? null : request;
+        }
+    }
+
     /** 空内容且修订非零表示复用已授权缓存；空内容修订零表示不可用。 */
     public static byte[] part(long id, long revision, byte[] jpeg, int offset) {
         if (jpeg.length > MAX_BYTES || offset < 0 || (offset != 0 && offset >= jpeg.length))

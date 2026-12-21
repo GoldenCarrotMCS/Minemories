@@ -1,6 +1,8 @@
 package dev.becerritoo.minemories.client;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.becerritoo.minemories.client.net.NetworkBridge;
@@ -21,14 +23,18 @@ import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.entity.Display;
+import net.minecraft.world.entity.decoration.ItemFrame;
+import net.minecraft.world.level.saveddata.maps.MapId;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 import net.minecraft.world.phys.AABB;
 
 /** 只在当前世界缓存。实例各自向服务端确认访问，等尺寸同版照片共用一份纹理。 */
 public final class WallPhotos {
     private static final int MEMORY = 64 * 1024 * 1024;
     private static final int SLOTS = 128;
-    private static final Map<String, Panel> PANELS = new HashMap<>();
+    private static final Map<Object, Panel> PANELS = new HashMap<>();
     private static final LinkedHashMap<Key, Texture> CACHE = new LinkedHashMap<>(16, 0.75f, true);
     private static final BitSet slots = new BitSet(SLOTS);
     private static volatile boolean invalidated;
@@ -39,30 +45,62 @@ public final class WallPhotos {
 
     private WallPhotos() { }
 
-    private record Key(UUID photo, int width, int height, int limit) { }
-    private record Texture(Identifier name, int slot, int bytes, long revision) { }
+    private record Key(UUID photo, int width, int height, int limit, int map) { }
+    private record Texture(Identifier name, int slot, int bytes, long revision, int width) { }
+    public record PrintTexture(Identifier name, int size) { }
+    private record Print(MapId map, UUID frame) {
+        boolean held() { return frame.equals(WallPhoto.PrintRequest.HAND); }
+        boolean alive() {
+            if (held()) {
+                var player = Minecraft.getInstance().player;
+                return player != null && (map.equals(player.getMainHandItem().get(DataComponents.MAP_ID))
+                        || map.equals(player.getOffhandItem().get(DataComponents.MAP_ID)));
+            }
+            return world.getEntity(frame) instanceof ItemFrame entity && !entity.isRemoved()
+                    && map.equals(entity.getFramedMapId(entity.getItem()));
+        }
+    }
 
     private static final class Panel {
         final WallPhoto.Tag tag;
+        final Print print;
+        final PrintPalette palette;
         long seen, retry, expires;
         double projected;
         int wanted;
         boolean legacy;
         Key current;
         long revision;
-        Panel(WallPhoto.Tag tag) { this.tag = tag; }
+        Panel(WallPhoto.Tag tag) { this.tag = tag; this.print = null; this.palette = null; }
+        Panel(Print print) {
+            this.tag = null;
+            this.print = print;
+            palette = new PrintPalette();
+            wanted = WallPhoto.PrintRequest.EDGE;
+        }
+
+        Key key() {
+            return print == null ? new Key(tag.photo(), tag.width(), tag.height(), wanted, -1)
+                    : new Key(null, 0, 0, wanted, print.map.id());
+        }
+
+        byte[] request(long id, long known) {
+            return print == null ? new WallPhoto.Request(id, tag.wall(), wanted, known).encode()
+                    : new WallPhoto.PrintRequest(id, print.map.id(), print.frame, palette.hash(), known).encode();
+        }
     }
 
     private static final class Pending {
         final Panel panel;
         final Key key;
         final WallPhoto.Stream stream;
-        final long deadline = now + 6000;
+        long deadline;
         CompletableFuture<BufferedImage> decoding;
         boolean reuse;
         Pending(Panel panel, Key key, long id) {
             this.panel = panel;
             this.key = key;
+            deadline = now + (panel.print == null ? 6000 : 3000);
             stream = new WallPhoto.Stream(id);
         }
     }
@@ -88,7 +126,8 @@ public final class WallPhotos {
         }
         now = System.nanoTime() / 1_000_000;
         if (world == null || (PANELS.isEmpty() && pending == null)) return;
-        PANELS.values().removeIf(panel -> now - panel.seen > 2000 || world.getEntity(panel.tag.wall()) == null);
+        PANELS.values().removeIf(panel -> now - panel.seen > 2000 || (panel.print != null
+                ? !panel.print.alive() : world.getEntity(panel.tag.wall()) == null));
         if (pending != null) {
             Pending job = pending;
             if (now > job.deadline || now - job.panel.seen > 1000 || !alive(job.panel)) {
@@ -105,19 +144,19 @@ public final class WallPhotos {
             if (now - panel.seen > 400 || now < panel.retry) continue;
             if (panel.current != null && panel.expires > now + 3000 && panel.current.limit >= panel.wanted
                     && CACHE.containsKey(panel.current)) continue;
-            if (best == null || panel.projected > best.projected) best = panel;
+            if ((best == null || panel.projected > best.projected) && alive(panel)) best = panel;
         }
-        if (best == null || !alive(best)) return;
-        var tag = best.tag;
-        var key = new Key(tag.photo(), tag.width(), tag.height(), best.wanted);
+        if (best == null) return;
+        var key = best.key();
         Texture known = CACHE.get(key);
-        var request = new WallPhoto.Request(++sequence, tag.wall(), best.wanted, known == null ? 0 : known.revision);
+        var request = best.request(++sequence, known == null ? 0 : known.revision);
         nextRequest = now + 250;
-        if (NetworkBridge.cameraControl(request.encode())) pending = new Pending(best, key, request.id());
+        if (NetworkBridge.cameraControl(request)) pending = new Pending(best, key, sequence);
         else best.retry = now + 5000;
     }
 
     private static boolean alive(Panel panel) {
+        if (panel.print != null) return panel.print.alive();
         return world.getEntity(panel.tag.wall()) instanceof Display.TextDisplay entity && !entity.isRemoved()
                 && entity.textRenderState() != null
                 && panel.tag.marker().equals(entity.textRenderState().text().getStyle().getInsertion());
@@ -132,6 +171,7 @@ public final class WallPhotos {
             job.reuse = true;
             return;
         }
+        job.deadline = now + 3000;
         job.decoding = CompletableFuture.supplyAsync(() -> {
             try { return WallPhoto.decode(jpeg, job.key.limit); }
             catch (IOException | RuntimeException failed) { return null; }
@@ -144,14 +184,15 @@ public final class WallPhotos {
         Texture texture = CACHE.get(job.key);
         if (!job.reuse) {
             var image = job.decoding.getNow(null);
-            if (image == null || !upload(client, job.key, image, revision)) {
+            if (image == null || (panel.print != null && image.getWidth() != image.getHeight())
+                    || !upload(client, job.key, image, revision)) {
                 panel.retry = now + 5000;
                 return;
             }
             texture = CACHE.get(job.key);
         }
         if (texture == null || texture.revision != revision || revision == 0) {
-            if (revision == 0 && job.key.limit > panel.tag.legacyLimit()) {
+            if (revision == 0 && panel.tag != null && job.key.limit > panel.tag.legacyLimit()) {
                 panel.legacy = true;
                 panel.retry = now + 250;
                 return;
@@ -196,14 +237,17 @@ public final class WallPhotos {
                 image.getRGB(0, y, w, 1, row, 0, w);
                 for (int x = 0; x < w; x++) pixels.setPixel(x, y, row[x]);
             }
-            texture = new DynamicTexture(() -> "Minemories wall", pixels);
+            // 动态纹理默认最近邻且边缘循环，近看会出现方块和对边漏色。
+            texture = new DynamicTexture(() -> "Minemories photo", pixels) {
+                { sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR); }
+            };
             manager.register(name, texture);
         } catch (RuntimeException failed) {
             if (texture != null) texture.close(); else if (pixels != null) pixels.close();
             return false;
         }
         slots.set(slot);
-        CACHE.put(key, new Texture(name, slot, size, revision));
+        CACHE.put(key, new Texture(name, slot, size, revision, w));
         bytes += size;
         return true;
     }
@@ -212,6 +256,41 @@ public final class WallPhotos {
         client.getTextureManager().release(texture.name);
         slots.clear(texture.slot);
         bytes -= texture.bytes;
+    }
+
+    public static PrintTexture held(MapId map) {
+        if (world == null || invalidated || map == null) return null;
+        return print(new Print(map, WallPhoto.PrintRequest.HAND), world.getMapData(map), Double.MAX_VALUE);
+    }
+
+    public static Identifier framed(ItemFrame frame, MapId map, double distanceSquared) {
+        if (world == null || invalidated || map == null || distanceSquared > WallPhoto.RANGE * WallPhoto.RANGE) return null;
+        var eye = Minecraft.getInstance().gameRenderer.mainCamera().position();
+        var normal = frame.getDirection();
+        if ((eye.x - frame.getX()) * normal.getStepX() + (eye.y - frame.getY()) * normal.getStepY()
+                + (eye.z - frame.getZ()) * normal.getStepZ() <= 0) return null;
+        var image = print(new Print(map, frame.getUUID()), world.getMapData(map), 1000 / Math.max(1, Math.sqrt(distanceSquared)));
+        return image == null ? null : image.name;
+    }
+
+    private static PrintTexture print(Print print, MapItemSavedData data, double priority) {
+        if (data == null || !data.locked || !print.alive()) return null;
+        Panel panel = PANELS.get(print);
+        if (panel == null) {
+            if (PANELS.size() >= 256) return null;
+            panel = new Panel(print);
+            PANELS.put(print, panel);
+        }
+        panel.seen = now;
+        panel.projected = priority;
+        if (panel.palette.changed(data.colors, now)) {
+            panel.current = null;
+            panel.retry = now + 700;
+            if (pending != null && pending.panel == panel) pending = null;
+        }
+        if (panel.current == null || now >= panel.expires) return null;
+        var texture = CACHE.get(panel.current);
+        return texture == null || texture.revision != panel.revision ? null : new PrintTexture(texture.name, texture.width);
     }
 
     public static boolean submit(TextDisplayEntityRenderState state, PoseStack pose, SubmitNodeCollector collector, int light) {
@@ -243,7 +322,7 @@ public final class WallPhotos {
                 state.x + halfWidth, state.y + halfHeight, state.z + halfWidth))) return false;
         double projection = renderer.mainRenderTarget().height / (2 * Math.tan(Math.toRadians(camera.getFov()) / 2));
         panel.projected = projection * longest / (4 * Math.max(0.25, Math.sqrt(state.distanceToCameraSq)));
-        panel.wanted = panel.tag.tier(panel.projected);
+        panel.wanted = panel.tag.tier(panel.projected * 1.25);
         if (panel.legacy) panel.wanted = Math.min(panel.wanted, panel.tag.legacyLimit());
         panel.seen = now;
         if (panel.current == null || now >= panel.expires) return false;

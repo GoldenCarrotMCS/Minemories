@@ -197,7 +197,7 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
         } catch (Protocol.ProtocolException ignored) {
             return;
         }
-        if (opcode == Protocol.WALL_REQUEST) {
+        if (opcode == Protocol.WALL_REQUEST || opcode == Protocol.PRINT_REQUEST) {
             if (cameras != null && assets != null) cameras.wall.transfers.request(player, payload, assets);
         } else if (opcode == Protocol.REQUEST_TICKET) {
             Protocol.TicketRequest request;

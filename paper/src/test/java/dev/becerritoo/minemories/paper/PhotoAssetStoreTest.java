@@ -18,6 +18,90 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PhotoAssetStoreTest {
+    private static ImageSanitizer.SanitizedImage chart(int w, int h) throws Exception {
+        var image = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        var g = image.createGraphics();
+        try {
+            g.setColor(Color.MAGENTA);
+            g.fillRect(0, 0, w, h);
+            int side = Math.min(w, h);
+            Color[] colors = { Color.RED, Color.GREEN, Color.BLUE, Color.YELLOW };
+            for (int i = 0; i < 4; i++) {
+                g.setColor(colors[i]);
+                g.fillRect((w - side) / 2 + i % 2 * side / 2, (h - side) / 2 + i / 2 * side / 2, side / 2, side / 2);
+            }
+            // 单张地图一个像素内的黑白细线，纯色的 128×128 色板无法还原。
+            for (int x = w / 2 - 112; x < w / 2 + 112; x += 4) {
+                g.setColor(x % 8 == 0 ? Color.WHITE : Color.BLACK);
+                g.fillRect(x, h / 2 - 24, 4, 48);
+            }
+        } finally { g.dispose(); }
+        var bytes = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(image, "jpg", bytes));
+        return new ImageSanitizer.SanitizedImage(bytes.toByteArray(), w, h, "image/jpeg", "jpg");
+    }
+
+    @Test void printsUseRealDetailAndKeepPaperAndCacheIdentity(@TempDir Path root) throws Exception {
+        var store = new PhotoAssetStore(root);
+        var id = UUID.randomUUID();
+        var print = new CameraStore.PrintRecord(9, id, new byte[16384], 1, 0, 0);
+        assertEquals(0, store.printImage(print, 0).revision());
+        store.persist(id, smallPhoto());
+        assertEquals(0, store.printImage(print, 0).revision());
+        for (int w : new int[]{1920, 1080}) {
+            store.persist(id, chart(w, 3000 - w));
+            var first = store.printImage(print, 0);
+            var image = WallPhoto.decode(first.jpeg(), WallPhoto.PrintRequest.EDGE);
+            assertEquals(image.getWidth(), image.getHeight());
+            assertTrue(image.getWidth() >= 896);
+            assertTrue((image.getRGB(4, 4) & 255) > 190);
+            int y = image.getHeight() * 58 / 128;
+            int transitions = 0;
+            for (int x = image.getWidth() / 2 - 72; x < image.getWidth() / 2 + 72; x++) {
+                if ((image.getRGB(x, y) & 255) < 64 && (image.getRGB(x + 2, y) & 255) > 192) transitions++;
+            }
+            assertTrue(transitions >= 12);
+            assertEquals(0, store.printImage(print, first.revision()).jpeg().length);
+        }
+    }
+
+    @Test void eachTileGetsOnlyItsOwnPartOfTheCenterSquare(@TempDir Path root) throws Exception {
+        var store = new PhotoAssetStore(root);
+        var id = UUID.randomUUID();
+        store.persist(id, chart(1920, 1080));
+        Color[] expected = {Color.RED, Color.GREEN, Color.BLUE, Color.YELLOW};
+        long revision = 0;
+        for (int i = 0; i < 4; i++) {
+            var print = new CameraStore.PrintRecord(i, id, new byte[16384], 2, i % 2, i / 2);
+            var result = store.printImage(print, revision);
+            assertNotEquals(revision, result.revision());
+            revision = result.revision();
+            var image = WallPhoto.decode(result.jpeg(), 1024);
+            assertEquals(540, image.getWidth());
+            assertEquals(540, image.getHeight());
+            for (int x : new int[]{8, 270, 531}) {
+                var actual = new Color(image.getRGB(x, 270));
+                assertEquals(expected[i].getRed(), actual.getRed(), 10);
+                assertEquals(expected[i].getGreen(), actual.getGreen(), 10);
+                assertEquals(expected[i].getBlue(), actual.getBlue(), 10);
+            }
+        }
+        var invalid = new CameraStore.PrintRecord(5, id, new byte[16384], 2, 2, 0);
+        assertEquals(0, store.printImage(invalid, 0).revision());
+    }
+
+    @Test void largerArchivesAreReducedBeforeSendingToTheClient(@TempDir Path root) throws Exception {
+        var store = new PhotoAssetStore(root);
+        var id = UUID.randomUUID();
+        var large = chart(2560, 1440);
+        store.persist(id, large);
+        assertThrows(java.io.IOException.class, () -> WallPhoto.decode(large.bytes(), 1920));
+        var tag = new WallPhoto.Tag(UUID.randomUUID(), id, 16, 9);
+        var result = WallPhoto.decode(store.wallImage(tag, 1920, 0).jpeg(), 1920);
+        assertEquals(1920, result.getWidth());
+        assertEquals(1080, result.getHeight());
+    }
+
     @Test void wallReadsOnlyBoundedMatchingManifestAndFallsBackOnOldPrints(@TempDir Path root) throws Exception {
         var id = UUID.randomUUID();
         var store = new PhotoAssetStore(root);

@@ -1,6 +1,7 @@
 package dev.becerritoo.minemories.client;
 
 import dev.becerritoo.minemories.common.MapPaletteCodec;
+import dev.becerritoo.minemories.common.PhotoResize;
 
 import java.awt.Color;
 import java.awt.Graphics2D;
@@ -20,7 +21,12 @@ final class InstaxEncoder {
     }
 
     static byte[] create(BufferedImage source, InstaxSettings settings) {
-        return create(source, settings, 1);
+        InstaxSettings normalized = settings == null ? InstaxSettings.SHARP : settings;
+        var photograph = cropAndResize(source, MapPaletteCodec.PHOTO_WIDTH, MapPaletteCodec.PHOTO_HEIGHT, normalized);
+        var instax = PhotoResize.instax(photograph, 1);
+        int side = MapPaletteCodec.MAP_SIZE;
+        int[] rgb = instax.getRGB(0, 0, side, side, null, 0, side);
+        return MapPaletteCodec.quantize(rgb, side, side, normalized.dithering());
     }
 
     static byte[] createMural(BufferedImage source, InstaxSettings settings) {
@@ -31,30 +37,6 @@ final class InstaxEncoder {
                 MapPaletteCodec.MURAL_SIZE, null, 0, MapPaletteCodec.MURAL_SIZE);
         return MapPaletteCodec.quantize(rgb, MapPaletteCodec.MURAL_SIZE,
                 MapPaletteCodec.MURAL_SIZE, normalized.dithering());
-    }
-
-    private static byte[] create(BufferedImage source, InstaxSettings settings, int scale) {
-        InstaxSettings normalized = settings == null ? InstaxSettings.SHARP : settings;
-        BufferedImage photograph = cropAndResize(source,
-                MapPaletteCodec.PHOTO_WIDTH * scale, MapPaletteCodec.PHOTO_HEIGHT * scale, normalized);
-        int canvasSize = MapPaletteCodec.MAP_SIZE * scale;
-        BufferedImage instax = new BufferedImage(canvasSize, canvasSize, BufferedImage.TYPE_INT_RGB);
-        Graphics2D graphics = instax.createGraphics();
-        try {
-            graphics.setColor(new Color(244, 238, 219));
-            graphics.fillRect(0, 0, instax.getWidth(), instax.getHeight());
-            graphics.setColor(new Color(83, 77, 65));
-            graphics.drawRect(scale, scale, (MapPaletteCodec.PHOTO_WIDTH + 1) * scale - 1,
-                    (MapPaletteCodec.PHOTO_HEIGHT + 1) * scale - 1);
-            graphics.drawImage(photograph, MapPaletteCodec.PHOTO_X * scale,
-                    MapPaletteCodec.PHOTO_Y * scale, null);
-            graphics.setColor(new Color(103, 95, 79));
-            graphics.fillRect(54 * scale, 121 * scale, 20 * scale, scale);
-        } finally {
-            graphics.dispose();
-        }
-        int[] rgb = instax.getRGB(0, 0, canvasSize, canvasSize, null, 0, canvasSize);
-        return MapPaletteCodec.quantize(rgb, canvasSize, canvasSize, normalized.dithering());
     }
 
     private static BufferedImage cropAndResize(BufferedImage source, int targetWidth, int targetHeight,

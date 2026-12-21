@@ -9,6 +9,8 @@
     "KeyboardMixin",
     "GameRendererMixin",
     "WallDisplayMixin",
+    "PhotoMapMixin",
+    "PhotoFrameMixin",
     "InGameHudMixin"
   ],
   "injectors": {

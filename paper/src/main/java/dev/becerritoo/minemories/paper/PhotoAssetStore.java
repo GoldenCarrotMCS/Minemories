@@ -1,9 +1,11 @@
 package dev.becerritoo.minemories.paper;
 
 import dev.becerritoo.minemories.common.WallPhoto;
+import dev.becerritoo.minemories.common.MapPaletteCodec;
+import dev.becerritoo.minemories.common.PhotoResize;
 import javax.imageio.ImageIO;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
+import javax.imageio.stream.MemoryCacheImageInputStream;
+import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -33,6 +35,11 @@ final class PhotoAssetStore implements AutoCloseable {
 
     /** 菜单和张贴只取小清单，不在服务器主线程解码原片或等待缩略图写入。 */
     WallSize.Source wallSource(UUID id) {
+        var manifest = manifest(id);
+        return manifest == null ? null : new WallSize.Source(manifest.width(), manifest.height());
+    }
+
+    private AssetManifest manifest(UUID id) {
         Path directory = root.resolve(id.toString());
         Path manifest = directory.resolve("manifest.json");
         if (!Files.isRegularFile(manifest) || !Files.isRegularFile(directory.resolve("original.jpg"))) return null;
@@ -40,7 +47,9 @@ final class PhotoAssetStore implements AutoCloseable {
             var match = MANIFEST.matcher(new String(input.readNBytes(1025), StandardCharsets.UTF_8));
             if (!match.matches() || !match.group(1).equals(id.toString()) || !match.group(2).startsWith(match.group(5)))
                 return null;
-            return new WallSize.Source(Integer.parseInt(match.group(3)), Integer.parseInt(match.group(4)));
+            int width = Integer.parseInt(match.group(3)), height = Integer.parseInt(match.group(4));
+            if (width > 8192 || height > 8192 || (long) width * height > 33_554_432L) return null;
+            return new AssetManifest(id, match.group(2), width, height);
         } catch (IOException | IllegalArgumentException invalid) { return null; }
     }
 
@@ -70,7 +79,7 @@ final class PhotoAssetStore implements AutoCloseable {
         writeAtomically(directory.resolve("original.jpg"), image.bytes());
         for (int size : SIZES) {
             int[] dimensions = fit(decoded.getWidth(), decoded.getHeight(), size);
-            BufferedImage thumbnail = resize(decoded, dimensions[0], dimensions[1]);
+            BufferedImage thumbnail = PhotoResize.rgb(decoded, dimensions[0], dimensions[1]);
             try (var output = new java.io.ByteArrayOutputStream()) {
                 if (!ImageIO.write(thumbnail, "jpg", output)) throw new IOException("JPEG 编码不可用");
                 writeAtomically(directory.resolve(size + ".jpg"), output.toByteArray());
@@ -87,34 +96,90 @@ final class PhotoAssetStore implements AutoCloseable {
         static final WallImage UNAVAILABLE = new WallImage(0, new byte[0]);
     }
 
+    private record Original(byte[] bytes, int width, int height, long revision) {
+        Rectangle center(int x, int y) {
+            int w = Math.min(width, Math.max(1, height * x / y));
+            int h = Math.min(height, Math.max(1, width * y / x));
+            return new Rectangle((width - w) / 2, (height - h) / 2, w, h);
+        }
+
+        // 仅在底库中允许大原片。先复核 JPEG 头，再按授权区域限量解码。
+        BufferedImage read(Rectangle crop) throws IOException {
+            var reader = ImageIO.getImageReadersByFormatName("JPEG").next();
+            try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
+                reader.setInput(input, true, true);
+                if (reader.getWidth(0) != width || reader.getHeight(0) != height)
+                    throw new IOException("原片与清单尺寸不符");
+                var param = reader.getDefaultReadParam();
+                param.setSourceRegion(crop);
+                int step = Math.ceilDiv(Math.max(crop.width, crop.height), 3840);
+                param.setSourceSubsampling(step, step, 0, 0);
+                return reader.read(0, param);
+            } finally { reader.dispose(); }
+        }
+    }
+
+    private synchronized Original original(UUID id) throws IOException {
+        var size = manifest(id);
+        if (size == null) return null;
+        Path directory = root.resolve(id.toString());
+        Path file = directory.resolve("original.jpg");
+        if (Files.size(file) > WallPhoto.MAX_BYTES) return null;
+        byte[] bytes = Files.readAllBytes(file);
+        String digest = sha256(bytes);
+        if (!size.sha256().equals(digest)) return null;
+        long revision = Long.parseUnsignedLong(digest, 0, 16, 16);
+        return new Original(bytes, size.width(), size.height(), revision == 0 ? 1 : revision);
+    }
+
     /** 仅提供墙面实际展示的中心裁切，不把裁切范围外的私人画面发给旁观者。 */
     WallImage wallImage(WallPhoto.Tag tag, int limit, long knownRevision) throws IOException {
         if (limit < 128 || limit > tag.limit()) return WallImage.UNAVAILABLE;
-        byte[] bytes;
-        long revision;
-        synchronized (this) {
-            Path directory = root.resolve(tag.photo().toString());
-            Path manifest = directory.resolve("manifest.json"), original = directory.resolve("original.jpg");
-            if (!Files.isRegularFile(manifest) || Files.size(manifest) > 1024 || !Files.isRegularFile(original)
-                    || Files.size(original) > WallPhoto.MAX_BYTES) return WallImage.UNAVAILABLE;
-            bytes = Files.readAllBytes(original);
-            String digest = sha256(bytes);
-            String json = Files.readString(manifest);
-            if (!json.startsWith("{\"photoId\":\"" + tag.photo() + "\",\"sha256\":\"" + digest + "\",")
-                    || !json.endsWith("\"revision\":\"" + digest.substring(0, 16) + "\"}")) return WallImage.UNAVAILABLE;
-            revision = Long.parseUnsignedLong(digest, 0, 16, 16);
-            if (revision == 0) revision = 1;
-        }
+        var source = original(tag.photo());
+        if (source == null) return WallImage.UNAVAILABLE;
+        if (knownRevision == source.revision) return new WallImage(source.revision, new byte[0]);
+        var crop = source.center(tag.width(), tag.height());
+        if (crop.width == source.width && crop.height == source.height && Math.max(crop.width, crop.height) <= limit
+                && Math.min(crop.width, crop.height) <= 1080) return new WallImage(source.revision, source.bytes);
+        var region = source.read(crop);
+        int[] dimensions = fit(crop.width, crop.height, limit);
+        return encode(source.revision, PhotoResize.rgb(region, dimensions[0], dimensions[1]));
+    }
+
+    /** 地图编号、拼块坐标均来自登记记录。单张保留相纸，拼块只发送属于该格的正方形区域。 */
+    WallImage printImage(CameraStore.PrintRecord print, long knownRevision) throws IOException {
+        int n = print.gridSize(), x = print.tileX(), y = print.tileY();
+        if (n < 1 || n > 4 || x < 0 || y < 0 || x >= n || y >= n) return WallImage.UNAVAILABLE;
+        var source = original(print.photoId());
+        if (source == null) return WallImage.UNAVAILABLE;
+        long revision = source.revision ^ ((long) (n * 16 + y * 4 + x) << 48);
+        if (revision == 0) revision = 1;
         if (knownRevision == revision) return new WallImage(revision, new byte[0]);
-        var source = WallPhoto.decode(bytes, 1920);
-        int w = source.getWidth(), h = source.getHeight();
-        int cw = Math.min(w, Math.max(1, h * tag.width() / tag.height()));
-        int ch = Math.min(h, Math.max(1, w * tag.height() / tag.width()));
-        if (cw == w && ch == h && Math.max(w, h) <= limit) return new WallImage(revision, bytes);
-        var crop = source.getSubimage((w - cw) / 2, (h - ch) / 2, cw, ch);
-        int[] dimensions = fit(cw, ch, limit);
-        var scaled = resize(crop, dimensions[0], dimensions[1]);
-        byte[] jpeg = ImageSanitizer.encodeForTarget(scaled, 0.93f, WallPhoto.MAX_BYTES);
+        if (n == 1) {
+            var crop = source.center(MapPaletteCodec.PHOTO_WIDTH, MapPaletteCodec.PHOTO_HEIGHT);
+            int scale = Math.min(WallPhoto.PrintRequest.EDGE / MapPaletteCodec.MAP_SIZE,
+                    Math.min(crop.width / MapPaletteCodec.PHOTO_WIDTH, crop.height / MapPaletteCodec.PHOTO_HEIGHT));
+            if (scale < 2) return WallImage.UNAVAILABLE;
+            var image = PhotoResize.rgb(source.read(crop), MapPaletteCodec.PHOTO_WIDTH * scale,
+                    MapPaletteCodec.PHOTO_HEIGHT * scale);
+            return encode(revision, PhotoResize.instax(image, scale));
+        }
+        var square = source.center(1, 1);
+        int side = square.width / n;
+        if (side <= 128) return WallImage.UNAVAILABLE;
+        int offset = (square.width - side * n) / 2;
+        var crop = new Rectangle(square.x + offset + x * side, square.y + offset + y * side, side, side);
+        int edge = Math.min(side, WallPhoto.PrintRequest.EDGE);
+        return encode(revision, PhotoResize.rgb(source.read(crop), edge, edge));
+    }
+
+    private static WallImage encode(long revision, BufferedImage image) throws IOException {
+        byte[] jpeg = ImageSanitizer.encodeForTarget(image, 0.95f, WallPhoto.MAX_BYTES);
+        if (jpeg == null && Math.max(image.getWidth(), image.getHeight()) > 1024) {
+            // 高细节墙照即使降质也超限时，仍提供中档真彩，避免退回 64 像素文字预览。
+            int[] size = fit(image.getWidth(), image.getHeight(), 1024);
+            jpeg = ImageSanitizer.encodeForTarget(PhotoResize.rgb(image, size[0], size[1]), 0.95f, WallPhoto.MAX_BYTES);
+        }
         return jpeg == null ? WallImage.UNAVAILABLE : new WallImage(revision, jpeg);
     }
 
@@ -133,17 +198,6 @@ final class PhotoAssetStore implements AutoCloseable {
         if (width <= limit && height <= limit) return new int[]{width, height};
         double scale = Math.min(limit / (double) width, limit / (double) height);
         return new int[]{Math.max(1, (int) Math.round(width * scale)), Math.max(1, (int) Math.round(height * scale))};
-    }
-
-    private static BufferedImage resize(BufferedImage source, int width, int height) {
-        BufferedImage result = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-        Graphics2D graphics = result.createGraphics();
-        try {
-            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-            graphics.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-            graphics.drawImage(source, 0, 0, width, height, null);
-        } finally { graphics.dispose(); }
-        return result;
     }
 
     private static void writeAtomically(Path target, byte[] bytes) throws IOException {

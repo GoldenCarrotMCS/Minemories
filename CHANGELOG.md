@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.31]
+
+Versión de desarrollo, no publicada. Las fotos en mano, los marcos, los mosaicos y el visor pueden cargar imágenes en color desde el archivo del servidor. Las copias individuales alcanzan 1024×1024 y conservan el revelado y el borde. Mejora la reducción de imágenes grandes y la visualización de fotos de pared. Actualiza Paper y el cliente Java juntos. Pendiente de verificación en juego.
+
 ## [2.2.0-review.1.dev.30]
 
 Versión de desarrollo, no publicada. En primera persona, el clic derecho y la apertura automática de la cámara comparten una sola solicitud. El visor antiguo ya no se adelanta al cambiar de ranura. Mantener pulsado el botón no repite la solicitud y soltarlo no dispara. Tras cerrar con Esc, otro clic derecho vuelve a abrir la pantalla trasera. Se conservan la carga de película al agacharse, la tecla R y la compatibilidad con servidores antiguos. Actualiza Paper y el cliente juntos. Pendiente de verificación en juego.

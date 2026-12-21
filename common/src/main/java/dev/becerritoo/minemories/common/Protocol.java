@@ -83,6 +83,7 @@ public final class Protocol {
     public static final int REAR_CONTROL = 19;
     public static final int REAR_STATE = 20;
     public static final int REAR_NOTICE = 21;
+    public static final int PRINT_REQUEST = 22;
 
     /** 可选的背屏反馈。只传枚举，不接受服务端提供的任意界面文字。 */
     public enum RearHint {
@@ -158,6 +159,9 @@ public final class Protocol {
     public static final class PhotoStream {
         private int map, next;
         private byte[] image;
+
+        /** 仅与 accept 返回的完整图像一起读取。 */
+        public int mapId() { return map; }
 
         public void clear() { image = null; next = 0; }
 

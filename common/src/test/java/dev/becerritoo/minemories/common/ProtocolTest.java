@@ -67,6 +67,7 @@ class ProtocolTest {
             org.junit.jupiter.api.Assertions.assertNull(stream.accept(Protocol.photoStrip(i == 2 ? 11 : 12, image, i)));
         byte[] old = java.util.Arrays.copyOf(image, MapPaletteCodec.PIXEL_COUNT);
         org.junit.jupiter.api.Assertions.assertArrayEquals(old, stream.accept(Protocol.photoStrip(1, old, 0)));
+        assertEquals(1, stream.mapId());
         old[0] = 0;
         org.junit.jupiter.api.Assertions.assertNull(stream.accept(Protocol.photoStrip(1, old, 0)));
     }

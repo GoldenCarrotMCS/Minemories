@@ -1,14 +1,13 @@
 package dev.becerritoo.minemories.client;
 
 import dev.becerritoo.minemories.common.MapPaletteCodec;
+import dev.becerritoo.minemories.common.PhotoResize;
 
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageOutputStream;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -54,7 +53,7 @@ public final class ImageEncoder {
             while (encoded == null && current.getWidth() > minimumWidth && current.getHeight() > minimumHeight) {
                 int width = (int) (current.getWidth() * 0.88);
                 int height = (int) Math.round(source.getHeight() * (double) width / source.getWidth());
-                current = resize(source, width, height);
+                current = PhotoResize.rgb(source, width, height);
                 encoded = encodeForTarget(current, limits.maximumQuality(), budget);
             }
             if (encoded == null) {
@@ -75,26 +74,11 @@ public final class ImageEncoder {
                 maximumHeight / (double) source.getHeight()
         ));
         if (scale >= 1.0) {
-            return toRgb(source);
+            return PhotoResize.rgb(source, source.getWidth(), source.getHeight());
         }
         int width = Math.max(1, (int) Math.round(source.getWidth() * scale));
         int height = Math.max(1, (int) Math.round(source.getHeight() * scale));
-        return resize(source, width, height);
-    }
-
-    private static BufferedImage resize(BufferedImage source, int width, int height) {
-        BufferedImage target = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-        Graphics2D graphics = target.createGraphics();
-        graphics.setColor(java.awt.Color.BLACK);
-        graphics.fillRect(0, 0, width, height);
-        graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-        graphics.drawImage(source, 0, 0, width, height, null);
-        graphics.dispose();
-        return target;
-    }
-
-    private static BufferedImage toRgb(BufferedImage source) {
-        return resize(source, source.getWidth(), source.getHeight());
+        return PhotoResize.rgb(source, width, height);
     }
 
     private static byte[] encodeJpeg(BufferedImage image, float quality) throws IOException {

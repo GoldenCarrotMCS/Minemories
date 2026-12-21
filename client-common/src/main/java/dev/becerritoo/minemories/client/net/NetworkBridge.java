@@ -262,7 +262,7 @@ public final class NetworkBridge {
             byte[] pixels = VIEW.accept(data);
             var client = Minecraft.getInstance();
             if (pixels != null && client.player != null && client.gui.screen() == null) {
-                client.gui.setScreen(new PhotoViewerScreen(pixels));
+                client.gui.setScreen(new PhotoViewerScreen(VIEW.mapId(), pixels));
             }
         } else if (opcode == Protocol.CAMERA_TRIGGER) {
             handleCameraTrigger(data);

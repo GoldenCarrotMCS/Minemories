@@ -54,7 +54,7 @@ final class PhotoWall implements Listener {
         mount = new NamespacedKey(plugin, "wall_mount");
         resourceId = new NamespacedKey(plugin, "wall_resource_id");
         for (World world : Bukkit.getWorlds()) world.getEntitiesByClass(TextDisplay.class).forEach(this::track);
-        transfers = new WallTransfers(plugin, this);
+        transfers = new WallTransfers(plugin, this, store);
         check = Bukkit.getScheduler().runTaskTimer(plugin, this::checkSupports, 1L, 1L);
     }
 
