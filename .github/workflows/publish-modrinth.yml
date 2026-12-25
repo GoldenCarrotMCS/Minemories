@@ -39,14 +39,14 @@ concurrency:
 
 jobs:
   modrinth:
-    if: github.repository == 'Becerritoo/Minemories' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    if: github.repository == 'GoldenCarrotMCS/Minemories' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     name: Publish or inspect Modrinth project
     runs-on: ubuntu-latest
     env:
       MODRINTH_PROJECT_ID: gNvoK4KG
       MODRINTH_PROJECT_SLUG: minemories
       MODRINTH_API: https://api.modrinth.com/v2
-      USER_AGENT: Becerritoo/Minemories-GitHub-Actions (https://github.com/Becerritoo/Minemories)
+      USER_AGENT: GoldenCarrotMCS/Minemories-GitHub-Actions (https://github.com/GoldenCarrotMCS/Minemories)
 
     steps:
       - name: Select release tag
