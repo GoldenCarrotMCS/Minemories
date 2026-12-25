@@ -66,6 +66,7 @@ final class CameraService implements Listener, AutoCloseable {
     final PhotoWall wall;
     final PhotoViewer viewer;
     final WeeklyChallengeService challenges;
+    final PhotoCommissionService commissions;
     CameraItems items() { return items; }
     private static final Map<FilmStock, Material> EMULSIONS = Map.of(FilmStock.DAYLIGHT, Material.SUNFLOWER,
             FilmStock.PORTRAIT, Material.GOLDEN_CARROT, FilmStock.MONO, Material.AMETHYST_SHARD);
@@ -128,6 +129,7 @@ final class CameraService implements Listener, AutoCloseable {
         this.security = ItemSecurity.load(plugin.getDataFolder(), plugin.getLogger());
         this.store = new CameraStore(plugin.getDataFolder());
         this.challenges = new WeeklyChallengeService(plugin, store);
+        this.commissions = new PhotoCommissionService(plugin, store);
         this.cameraRecipe = key("camera_recipe");
         this.rollRecipe = key("roll_recipe");
         this.kindKey = key("item_kind");
@@ -1343,6 +1345,7 @@ final class CameraService implements Listener, AutoCloseable {
             player.sendMessage("§6当前胶卷已用尽。");
         }
         challenges.record(player, player.getLocation(), shot.photoId());
+        commissions.record(player, player.getLocation(), shot.photoId());
         return Optional.of(new CaptureReservation(shot.photoId(), shot.camera().id(), shot.roll().id(), shot.roll().stock()));
     }
 

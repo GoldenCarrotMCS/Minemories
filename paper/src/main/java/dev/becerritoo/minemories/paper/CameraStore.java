@@ -113,6 +113,10 @@ final class CameraStore implements AutoCloseable {
             statement.execute("CREATE TABLE IF NOT EXISTS weekly_challenge_claims ("
                     + "player_uuid TEXT NOT NULL, week_key TEXT NOT NULL, challenge_id TEXT NOT NULL, "
                     + "claimed_at INTEGER NOT NULL, PRIMARY KEY(player_uuid,week_key,challenge_id))");
+            statement.execute("CREATE TABLE IF NOT EXISTS photo_commissions ("
+                    + "player_uuid TEXT NOT NULL, commission_key TEXT NOT NULL, status INTEGER NOT NULL, "
+                    + "accepted_at INTEGER NOT NULL, completed_at INTEGER, claimed_at INTEGER, "
+                    + "PRIMARY KEY(player_uuid,commission_key))");
             statement.execute("CREATE TABLE IF NOT EXISTS negatives (id TEXT PRIMARY KEY, pixels BLOB NOT NULL, "
                     + "author TEXT NOT NULL, caption TEXT NOT NULL, stock TEXT NOT NULL)");
             statement.execute("CREATE TABLE IF NOT EXISTS album_pages (album TEXT NOT NULL, "
@@ -474,6 +478,58 @@ final class CameraStore implements AutoCloseable {
             }
         } catch (SQLException ex) {
             throw failure("无法领取每周摄影任务奖励", ex);
+        }
+    }
+
+    synchronized CommissionState commissionState(UUID player, String commissionKey) {
+        try (Connection db = connect(); PreparedStatement query = db.prepareStatement(
+                "SELECT status FROM photo_commissions WHERE player_uuid=? AND commission_key=?")) {
+            query.setString(1, player.toString());
+            query.setString(2, commissionKey);
+            try (ResultSet result = query.executeQuery()) {
+                if (!result.next()) return CommissionState.NONE;
+                return CommissionState.fromStatus(result.getInt(1));
+            }
+        } catch (SQLException ex) {
+            throw failure("无法读取摄影委托", ex);
+        }
+    }
+
+    synchronized boolean acceptCommission(UUID player, String commissionKey) {
+        try (Connection db = connect(); PreparedStatement insert = db.prepareStatement(
+                "INSERT OR IGNORE INTO photo_commissions(player_uuid,commission_key,status,accepted_at) VALUES(?,?,1,?)")) {
+            insert.setString(1, player.toString());
+            insert.setString(2, commissionKey);
+            insert.setLong(3, System.currentTimeMillis());
+            return insert.executeUpdate() == 1;
+        } catch (SQLException ex) {
+            throw failure("无法领取摄影委托", ex);
+        }
+    }
+
+    synchronized boolean completeCommission(UUID player, String commissionKey) {
+        try (Connection db = connect(); PreparedStatement update = db.prepareStatement(
+                "UPDATE photo_commissions SET status=2,completed_at=? WHERE player_uuid=? AND commission_key=? "
+                        + "AND status=1")) {
+            update.setLong(1, System.currentTimeMillis());
+            update.setString(2, player.toString());
+            update.setString(3, commissionKey);
+            return update.executeUpdate() == 1;
+        } catch (SQLException ex) {
+            throw failure("无法完成摄影委托", ex);
+        }
+    }
+
+    synchronized boolean claimCommission(UUID player, String commissionKey) {
+        try (Connection db = connect(); PreparedStatement update = db.prepareStatement(
+                "UPDATE photo_commissions SET status=3,claimed_at=? WHERE player_uuid=? AND commission_key=? "
+                        + "AND status=2")) {
+            update.setLong(1, System.currentTimeMillis());
+            update.setString(2, player.toString());
+            update.setString(3, commissionKey);
+            return update.executeUpdate() == 1;
+        } catch (SQLException ex) {
+            throw failure("无法领取摄影委托报酬", ex);
         }
     }
 
@@ -1172,6 +1228,14 @@ final class CameraStore implements AutoCloseable {
     }
 
     record ChallengeProgress(int count, boolean claimed) {
+    }
+
+    record CommissionState(boolean accepted, boolean completed, boolean claimed) {
+        static final CommissionState NONE = new CommissionState(false, false, false);
+
+        static CommissionState fromStatus(int status) {
+            return new CommissionState(status >= 1, status >= 2, status >= 3);
+        }
     }
 
     record Attachment(boolean success, String message, CameraRecord camera, RollRecord roll) {

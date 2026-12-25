@@ -195,6 +195,23 @@ class CameraStoreTest {
         }
     }
 
+    @Test
+    void commissionMovesFromAcceptedToCompletedToClaimedOnce() {
+        UUID player = UUID.randomUUID();
+        try (var store = new CameraStore(temporary.toFile())) {
+            assertTrue(store.acceptCommission(player, "2026-12-25-forest"));
+            assertFalse(store.acceptCommission(player, "2026-12-25-forest"));
+            assertTrue(store.commissionState(player, "2026-12-25-forest").accepted());
+            assertTrue(store.completeCommission(player, "2026-12-25-forest"));
+            assertFalse(store.completeCommission(player, "2026-12-25-forest"));
+            assertTrue(store.claimCommission(player, "2026-12-25-forest"));
+            assertFalse(store.claimCommission(player, "2026-12-25-forest"));
+            var state = store.commissionState(player, "2026-12-25-forest");
+            assertTrue(state.completed());
+            assertTrue(state.claimed());
+        }
+    }
+
     @Test void developsOnceAndKeepsTheOriginalAlbumItemAcrossRestart() {
         UUID id = UUID.randomUUID(), album = UUID.randomUUID();
         var info = new CameraStore.ShotInfo("A", 1234L, "plains", new dev.becerritoo.minemories.common.PhotoProfile(

@@ -119,6 +119,8 @@ final class Studio implements Listener {
         menu.button(16, icon(items.remote(), "无线快门", "先与已放置的三脚架配对", "携带快门，主手持相机，仅在游戏内交付"), () -> shutter(player));
         menu.button(18, icon(Material.EMERALD, "每周主题", "完成环境主题拍摄领取奖励", "查看进度与领取绿宝石"),
                 () -> cameras.challenges.open(player));
+        menu.button(26, icon(Material.WRITABLE_BOOK, "摄影委托", "接受一份每日拍摄委托", "完成后领取金锭报酬"),
+                () -> cameras.commissions.open(player));
         menu.button(24, icon(items.gear(Gear.DRIVE), "摄影工作室", "布光、多帧快门与好友邀请"), () -> workshop(player));
         menu.button(20, icon(items.focusDial(), "拍摄档案", "主手持照片，查看快门参数与原片编号"), () -> details(player));
         menu.button(22, icon(Material.INK_SAC, "照片题赠", "主手持单张照片，消耗 1 个普通墨囊"),
