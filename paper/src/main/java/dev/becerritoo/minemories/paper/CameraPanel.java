@@ -239,7 +239,7 @@ final class CameraPanel implements Listener {
         if (!(event.getView().getTopInventory().getHolder() instanceof Panel panel)) return;
         event.setCancelled(true);
         if (panel.pending || !(event.getWhoClicked() instanceof Player player)
-                || !(event.isLeftClick() || event.isRightClick()) || event.isShiftClick()) return;
+                || !isButtonClick(event)) return;
         int step = event.isRightClick() ? -1 : 1;
         int slot = event.getRawSlot();
         switch (slot) {
@@ -266,6 +266,12 @@ final class CameraPanel implements Listener {
             }
             default -> { if (turn(player, panel.items, panel.stock, slot, step, null)) draw(player, panel); }
         }
+    }
+
+    /** Geyser 触屏点击不保证映射成 LEFT/RIGHT，按顶层槽位判定即可避免按钮静默失效。 */
+    private static boolean isButtonClick(InventoryClickEvent event) {
+        int slot = event.getRawSlot();
+        return slot >= 0 && slot < event.getView().getTopInventory().getSize() && !event.isShiftClick();
     }
 
     void notice(Player player, Integer session, RearHint hint) {

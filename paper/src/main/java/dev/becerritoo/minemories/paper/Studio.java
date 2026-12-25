@@ -74,8 +74,7 @@ final class Studio implements Listener {
     public void click(InventoryClickEvent event) {
         if (!(event.getView().getTopInventory().getHolder() instanceof Menu menu)) return;
         event.setCancelled(true);
-        if (menu.pending || !(event.getWhoClicked() instanceof Player player) || event.isShiftClick()
-                || !(event.isLeftClick() || event.isRightClick())) return;
+        if (menu.pending || !(event.getWhoClicked() instanceof Player player) || !isButtonClick(event)) return;
         Runnable action = menu.actions.get(event.getRawSlot());
         if (action == null) return;
         menu.pending = true;
@@ -92,6 +91,12 @@ final class Studio implements Listener {
                 player.sendMessage("§c摄影服务暂时无法完成操作，请稍后重试。");
             }
         });
+    }
+
+    /** 原版容器在基岩互通下可能产生非 LEFT/RIGHT 的触屏点击，槽位才是可靠输入。 */
+    private static boolean isButtonClick(InventoryClickEvent event) {
+        int slot = event.getRawSlot();
+        return slot >= 0 && slot < event.getView().getTopInventory().getSize() && !event.isShiftClick();
     }
 
     @EventHandler

@@ -682,6 +682,16 @@ final class CameraService implements Listener, AutoCloseable {
             return;
         }
         if (action == Action.RIGHT_CLICK_AIR || action == Action.RIGHT_CLICK_BLOCK) {
+            // Geyser 触屏点击有时不会发送 PlayerStopUsingItemEvent。第二次点击沿用第一次
+            // 的对焦距离拍摄，Java 模组仍由自己的快门协议处理，不会进入此分支。
+            AimSession pending = aiming.get(player.getUniqueId());
+            if (!clientProtocolAvailable(player) && pending != null
+                    && MobileCameraPolicy.shouldShootOnSecondTap(System.currentTimeMillis(), pending.startedAt(),
+                    player.isSneaking(), player.hasActiveItem())
+                    && fireTouchShutter(player)) {
+                cancelInteraction(event);
+                return;
+            }
             // 迟到的原版使用包不能把有效背屏替换成旧举机，更不能留下松手快门。
             var session = rear.get(player.getUniqueId());
             if (session != null && session.ownsUse(player.getInventory().getHeldItemSlot(),
@@ -700,13 +710,14 @@ final class CameraService implements Listener, AutoCloseable {
             PhotoProfile look = focus(player, panel.profile(player, items, store.nextStock(camera.id())), player.getEyeLocation(), -1);
             int frames = store.remainingExposures(camera.id());
             int life = camera.maxDamage() - camera.damage();
-            if (player.getListeningPluginChannels().contains(Protocol.CHANNEL)) {
+            if (clientProtocolAvailable(player)) {
                 player.sendPluginMessage(plugin, Protocol.CHANNEL, Protocol.viewfinder(look.optics().mm()));
                 sendStatus(player, camera, look, frames);
             } else {
                 player.sendActionBar(net.kyori.adventure.text.Component.text(look.optics().summary() + " / "
                         + look.settings().focusLabel() + " " + look.settings().kelvin() + "K " + look.exposure()
-                        + " / " + look.stock().title + " · " + look.lens().title + "  " + frames + " 张 · 耐久 " + life));
+                        + " / " + look.stock().title + " · " + look.lens().title + "  " + frames + " 张 · 耐久 " + life
+                        + " · 再点一次拍摄"));
             }
             rear.remove(player.getUniqueId());
             aiming.put(player.getUniqueId(), new AimSession(camera.id(), camera.revision(),
@@ -765,6 +776,10 @@ final class CameraService implements Listener, AutoCloseable {
         player.sendPluginMessage(plugin, Protocol.CHANNEL, Protocol.encodeStatus(status));
         var dials = panel.state(player);
         player.sendPluginMessage(plugin, Protocol.CHANNEL, Protocol.encodeDialState(dials.scene(), dials.delay()));
+    }
+
+    private static boolean clientProtocolAvailable(Player player) {
+        return player.getListeningPluginChannels().contains(Protocol.CHANNEL);
     }
 
     private static boolean controlReady(Map<UUID, Long> controls, Player player, long interval) {
@@ -959,6 +974,24 @@ final class CameraService implements Listener, AutoCloseable {
         }
     }
 
+    /** 触屏玩家可用的直接快门入口，不要求先触发使用键松开事件。 */
+    void touchShutter(Player player) {
+        if (!allowPanel(player)) return;
+        if (timers.containsKey(player.getUniqueId())) {
+            player.sendMessage("§e请先结束当前倒计时。");
+            return;
+        }
+        var check = validateCamera(player.getInventory().getItemInMainHand());
+        if (!check.valid()) {
+            player.sendMessage("§e请主手持已登记的摄影相机。");
+            return;
+        }
+        if (!cameraReady(player, check.record())) return;
+        AimSession aim = aiming.remove(player.getUniqueId());
+        int locked = aim != null && matches(aim, check) ? aim.distance() : -1;
+        startTimer(player, check.record(), false, null, true, locked);
+    }
+
     void loadFromSlot(Player player, CameraStore.CameraRecord expected, int slot) {
         ItemStack held = player.getInventory().getItemInMainHand();
         var check = validateCamera(held);
@@ -1093,19 +1126,28 @@ final class CameraService implements Listener, AutoCloseable {
     }
 
     void fireShutter(Player player) {
-        AimSession aim = aiming.remove(player.getUniqueId());
-        if (aim == null || player.isSneaking() || !player.hasActiveItem()
-                || player.getActiveItemHand() != EquipmentSlot.HAND) {
-            return;
-        }
+        shootFromAim(player, true, true);
+    }
+
+    private boolean fireTouchShutter(Player player) {
+        return shootFromAim(player, false, false);
+    }
+
+    private boolean shootFromAim(Player player, boolean requireActiveItem, boolean clientShutter) {
+        AimSession aim = aiming.get(player.getUniqueId());
+        if (aim == null || player.isSneaking() || requireActiveItem && (!player.hasActiveItem()
+                || player.getActiveItemHand() != EquipmentSlot.HAND)) return false;
         ItemStack held = player.getInventory().getItemInMainHand();
         CameraValidation validation = validateCamera(held);
         if (!matches(aim, validation)) {
-            return;
+            aiming.remove(player.getUniqueId(), aim);
+            return false;
         }
+        if (!aiming.remove(player.getUniqueId(), aim)) return false;
         // 清除使用状态，避免松开同一次按键时再拍一张。
         player.clearActiveItem();
-        startTimer(player, validation.record(), true, null, false, aim.distance());
+        startTimer(player, validation.record(), clientShutter, null, false, aim.distance());
+        return true;
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
@@ -1221,7 +1263,7 @@ final class CameraService implements Listener, AutoCloseable {
         }
         int remainingExposures = store.remainingExposures(camera.id());
         // 有效的协议 6 快门本身就说明客户端支持该载荷；松手时仍按监听通道回退。
-        boolean clientAvailable = clientShutter || player.getListeningPluginChannels().contains(Protocol.CHANNEL);
+        boolean clientAvailable = clientShutter || clientProtocolAvailable(player);
         if (plugin.settings().forceServerRenderer()
                 || (!clientAvailable && !plugin.settings().useClientRenderer())) {
             if (!plugin.settings().serverRendererEnabled()) {

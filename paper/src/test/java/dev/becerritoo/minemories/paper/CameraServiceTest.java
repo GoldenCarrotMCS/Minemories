@@ -14,4 +14,14 @@ class CameraServiceTest {
         assertEquals(64, CameraService.itemTitle(longCaption).codePointCount(
                 0, CameraService.itemTitle(longCaption).length()));
     }
+
+    @Test
+    void acceptsSecondTapOnlyAfterTheTouchDebounceWindow() {
+        long started = 10_000L;
+        assertEquals(false, MobileCameraPolicy.shouldShootOnSecondTap(10_249L, started, false, false));
+        assertEquals(true, MobileCameraPolicy.shouldShootOnSecondTap(10_250L, started, false, false));
+        assertEquals(false, MobileCameraPolicy.shouldShootOnSecondTap(10_250L, started, true, false));
+        assertEquals(false, MobileCameraPolicy.shouldShootOnSecondTap(10_250L, started, false, true));
+        assertEquals(false, MobileCameraPolicy.shouldShootOnSecondTap(70_001L, started, false, false));
+    }
 }
