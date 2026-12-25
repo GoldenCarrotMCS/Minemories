@@ -178,6 +178,23 @@ class CameraStoreTest {
         }
     }
 
+    @Test
+    void weeklyChallengeDeduplicatesPhotosAndAllowsOneClaim() {
+        UUID player = UUID.randomUUID();
+        UUID photo = UUID.randomUUID();
+        try (var store = new CameraStore(temporary.toFile())) {
+            var first = store.recordChallengePhoto(player, "2026-W52", "forest", photo);
+            assertEquals(1, first.count());
+            var duplicate = store.recordChallengePhoto(player, "2026-W52", "forest", photo);
+            assertEquals(1, duplicate.count());
+            store.recordChallengePhoto(player, "2026-W52", "forest", UUID.randomUUID());
+            store.recordChallengePhoto(player, "2026-W52", "forest", UUID.randomUUID());
+            assertTrue(store.claimChallenge(player, "2026-W52", "forest", 3));
+            assertFalse(store.claimChallenge(player, "2026-W52", "forest", 3));
+            assertTrue(store.challengeProgress(player, "2026-W52", "forest").claimed());
+        }
+    }
+
     @Test void developsOnceAndKeepsTheOriginalAlbumItemAcrossRestart() {
         UUID id = UUID.randomUUID(), album = UUID.randomUUID();
         var info = new CameraStore.ShotInfo("A", 1234L, "plains", new dev.becerritoo.minemories.common.PhotoProfile(

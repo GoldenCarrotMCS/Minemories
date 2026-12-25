@@ -117,6 +117,8 @@ final class Studio implements Listener {
         menu.button(14, icon(items.darkroom(), "暗房指南", "放置暗房工作台后，与设备交互", "冲洗底片或将照片放大为壁画"),
                 () -> player.sendMessage("§7在暗房工作台选择底片，消耗 1 张普通纸冲洗。放大照片需消耗原片与 4、9 或 16 张普通纸。"));
         menu.button(16, icon(items.remote(), "无线快门", "先与已放置的三脚架配对", "携带快门，主手持相机，仅在游戏内交付"), () -> shutter(player));
+        menu.button(18, icon(Material.EMERALD, "每周主题", "完成环境主题拍摄领取奖励", "查看进度与领取绿宝石"),
+                () -> cameras.challenges.open(player));
         menu.button(24, icon(items.gear(Gear.DRIVE), "摄影工作室", "布光、多帧快门与好友邀请"), () -> workshop(player));
         menu.button(20, icon(items.focusDial(), "拍摄档案", "主手持照片，查看快门参数与原片编号"), () -> details(player));
         menu.button(22, icon(Material.INK_SAC, "照片题赠", "主手持单张照片，消耗 1 个普通墨囊"),

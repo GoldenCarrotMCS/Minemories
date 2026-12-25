@@ -104,6 +104,15 @@ final class CameraStore implements AutoCloseable {
             ensureColumn(connection, "rolls", "stock", "TEXT NOT NULL DEFAULT 'INSTANT'");
             statement.execute("CREATE TABLE IF NOT EXISTS shot_info (id TEXT PRIMARY KEY, author TEXT NOT NULL, "
                     + "captured INTEGER NOT NULL, environment TEXT NOT NULL, profile TEXT NOT NULL, original_map INTEGER)");
+            statement.execute("CREATE TABLE IF NOT EXISTS weekly_challenge_photos ("
+                    + "player_uuid TEXT NOT NULL, week_key TEXT NOT NULL, challenge_id TEXT NOT NULL, "
+                    + "photo_id TEXT NOT NULL, submitted_at INTEGER NOT NULL, "
+                    + "PRIMARY KEY(player_uuid,week_key,challenge_id,photo_id))");
+            statement.execute("CREATE INDEX IF NOT EXISTS weekly_challenge_lookup ON weekly_challenge_photos "
+                    + "(player_uuid,week_key,challenge_id)");
+            statement.execute("CREATE TABLE IF NOT EXISTS weekly_challenge_claims ("
+                    + "player_uuid TEXT NOT NULL, week_key TEXT NOT NULL, challenge_id TEXT NOT NULL, "
+                    + "claimed_at INTEGER NOT NULL, PRIMARY KEY(player_uuid,week_key,challenge_id))");
             statement.execute("CREATE TABLE IF NOT EXISTS negatives (id TEXT PRIMARY KEY, pixels BLOB NOT NULL, "
                     + "author TEXT NOT NULL, caption TEXT NOT NULL, stock TEXT NOT NULL)");
             statement.execute("CREATE TABLE IF NOT EXISTS album_pages (album TEXT NOT NULL, "
@@ -411,6 +420,86 @@ final class CameraStore implements AutoCloseable {
             }
         } catch (SQLException ex) {
             throw failure("无法读取拍摄档案", ex);
+        }
+    }
+
+    synchronized ChallengeProgress recordChallengePhoto(UUID player, String weekKey, String challengeId, UUID photoId) {
+        try (Connection db = connect()) {
+            db.setAutoCommit(false);
+            try (PreparedStatement insert = db.prepareStatement(
+                    "INSERT OR IGNORE INTO weekly_challenge_photos(player_uuid,week_key,challenge_id,photo_id,submitted_at) "
+                            + "VALUES(?,?,?,?,?)")) {
+                insert.setString(1, player.toString());
+                insert.setString(2, weekKey);
+                insert.setString(3, challengeId);
+                insert.setString(4, photoId.toString());
+                insert.setLong(5, System.currentTimeMillis());
+                insert.executeUpdate();
+            }
+            int count = challengeCount(db, player, weekKey, challengeId);
+            boolean claimed = challengeClaimed(db, player, weekKey, challengeId);
+            db.commit();
+            return new ChallengeProgress(count, claimed);
+        } catch (SQLException ex) {
+            throw failure("无法记录每周摄影任务", ex);
+        }
+    }
+
+    synchronized ChallengeProgress challengeProgress(UUID player, String weekKey, String challengeId) {
+        try (Connection db = connect()) {
+            return new ChallengeProgress(challengeCount(db, player, weekKey, challengeId),
+                    challengeClaimed(db, player, weekKey, challengeId));
+        } catch (SQLException ex) {
+            throw failure("无法读取每周摄影任务", ex);
+        }
+    }
+
+    synchronized boolean claimChallenge(UUID player, String weekKey, String challengeId, int target) {
+        try (Connection db = connect()) {
+            db.setAutoCommit(false);
+            if (challengeCount(db, player, weekKey, challengeId) < target
+                    || challengeClaimed(db, player, weekKey, challengeId)) {
+                return rollback(db, false);
+            }
+            try (PreparedStatement insert = db.prepareStatement(
+                    "INSERT OR IGNORE INTO weekly_challenge_claims(player_uuid,week_key,challenge_id,claimed_at) "
+                            + "VALUES(?,?,?,?)")) {
+                insert.setString(1, player.toString());
+                insert.setString(2, weekKey);
+                insert.setString(3, challengeId);
+                insert.setLong(4, System.currentTimeMillis());
+                boolean claimed = insert.executeUpdate() == 1;
+                if (claimed) db.commit(); else db.rollback();
+                return claimed;
+            }
+        } catch (SQLException ex) {
+            throw failure("无法领取每周摄影任务奖励", ex);
+        }
+    }
+
+    private static int challengeCount(Connection db, UUID player, String weekKey, String challengeId)
+            throws SQLException {
+        try (PreparedStatement query = db.prepareStatement(
+                "SELECT COUNT(*) FROM weekly_challenge_photos WHERE player_uuid=? AND week_key=? AND challenge_id=?")) {
+            query.setString(1, player.toString());
+            query.setString(2, weekKey);
+            query.setString(3, challengeId);
+            try (ResultSet result = query.executeQuery()) {
+                return result.next() ? result.getInt(1) : 0;
+            }
+        }
+    }
+
+    private static boolean challengeClaimed(Connection db, UUID player, String weekKey, String challengeId)
+            throws SQLException {
+        try (PreparedStatement query = db.prepareStatement(
+                "SELECT 1 FROM weekly_challenge_claims WHERE player_uuid=? AND week_key=? AND challenge_id=?")) {
+            query.setString(1, player.toString());
+            query.setString(2, weekKey);
+            query.setString(3, challengeId);
+            try (ResultSet result = query.executeQuery()) {
+                return result.next();
+            }
         }
     }
 
@@ -1080,6 +1169,9 @@ final class CameraStore implements AutoCloseable {
     }
 
     record Stats(int cameras, int rolls, int photos) {
+    }
+
+    record ChallengeProgress(int count, boolean claimed) {
     }
 
     record Attachment(boolean success, String message, CameraRecord camera, RollRecord roll) {
