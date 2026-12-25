@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.33]
+
+Versión de desarrollo, no publicada. Mejora la compatibilidad con Bedrock y controles táctiles: los menús de la cámara aceptan el toque por ranura del inventario en lugar de depender del tipo LEFT/RIGHT; los jugadores sin el mod Java pueden disparar con un segundo toque o usar `/minemories shoot` y `/minemories capture`. El disparo táctil fuerza la ruta de captura de Paper. Se añade una prueba del intervalo de toque y se conserva la ruta del protocolo de la pantalla trasera Java. Pendientes la validación real de Bedrock, la calidad y el rendimiento.
+
 ## [2.2.0-review.1.dev.32]
 
 Versión de desarrollo, no publicada. El disparador rojo de la pantalla trasera recibe el clic izquierdo con prioridad y también responde a Intro. Se oye un clic al pulsarlo y el botón indica si espera confirmación. El cliente procesa las confirmaciones y autorizaciones que llegan antes de lo previsto. Paper avisa si la sesión ha caducado. Actualiza Paper y el cliente Java juntos. Pendiente de verificación en juego.
