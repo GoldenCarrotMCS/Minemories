@@ -184,7 +184,7 @@ sequenceDiagram
 |位置 / 表|内容与生命周期|
 |---|---|
 |`plugins/Minemories/config.yml`、`bans.yml`、`security.yml`|服务器设置、UUID 封禁、签名密钥；密钥和数据库要同批备份。|
-|`cameras.db` → `cameras`、`rolls`|相机磨损、状态、快门次数、胶卷类型（旧卷默认 INSTANT）、已用曝光和装载顺序；`reserveShot` 事务更新修订号，耗尽时删除该卷。|
+|`cameras.db` → `cameras`、`rolls`、`camera_card`|相机型号、电量、磨损、快门次数、胶卷和装载顺序。旧机增列时默认 MIRA 01 和 48 格电量。开启机身消耗时，`reserveShot` 在胶卷、修订号与磨损的同一事务内扣电并写入曝光索引。换卡只清该机身的索引。|
 |`prints`|按 mapId 存 128×128 色板索引、photoId、网格与行列位置。启动时 `restorePrints` 查找地图并安装静态渲染器。地图名称由物品元数据承载。|
 |`pending_tiles`|壁画拼块的待交付 mapId、玩家与标题；背包确认后删除，重新登录时核对未确认的交付。|
 |`photo_renders`|按 photoId 与网格边长存 512、384、256 三档正方形。复制原片会创建新 mapId；放大将所选图切成 128×128 拼块。消耗最后一张登记原片时删除共享放大图。|
@@ -213,6 +213,7 @@ SQL 事务仅覆盖相应数据库操作，不包括玩家背包、世界存档�
 - **四帧光照包围（dev.26）**：首帧按原版渲染，`BracketLight` 从同一份 `LightmapRenderState` 计算三张 16×16 RGBA16F 贴图。以原版截断和亮度修正后的通道值 D、截断前超出 1 的部分 E（限 0–1）生成 D/2、(D+E)/2 和 min(1,2D)。仅在后三帧的世界绘制中替换 `GameRenderer.lightmap` 与 `levelLightmap` 的返回值，不覆盖原版纹理。世界颜色仍从 RGBA8 读回。`Exposure` 将配准后的对照码值暂存于累积器，逐像素排除缺失或响应矛盾的样本；扩展减对照超过 2 个码值时，将差值的两倍加回首帧通道再转线性值。末帧仅用于响应接近双倍且未恢复高光的暗通道。不能消除所有帧间运动，第三方着色器可能绕过原版光照贴图。
 - **首帧配准（dev.22）**：仅 `STACK`、`BRACKET` 经 `PhotoTarget.recordProjection` 保存送往投影缓冲的矩阵、视图旋转及相机位置。后台 `FrameAlignment` 从首帧像素和重建轴距反查当前帧，天空按无穷远处理。越界或轴距差大于 max(4 cm, 3%) 时排除；任一 RGB 通道超出原值至光照档响应范围 16 级以上也排除。每张后续帧至少 50% 有效才合成。降噪逐像素计数，首帧深度用于成片。缺 GPU 深度时不使用稀疏射线替代配准。仅保留首帧与当前帧的配准数据，不缓存整段序列。
 - **独立采集（dev.21）**：`PhotoTarget` 包围 `GameRenderer.renderLevel`，仅待采样帧把 `mainRenderTarget()` 导向 RGBA8+D32 目标，裁切投影与画幅一致，跳过 3D HUD；finally 恢复投影、光照和目标。`Shot` 固定本次画幅、点位和模式。`Exposure` 一次一个在途读回，工作线程按实际时间梯形积分或逐通道极大、线性均值、光照包围融合；保存原始合成值用于 `LinearNegative`。慢门、光轨与双曝沿用末帧景深。不能由云端构建推断实机渲染正确。
+- **机身（dev.46）** 机身状态按数据库登记与修订号核对，物品说明仅用于展示。背屏开启后通过独立消息 23 补充机身状态。两款机身共用 `camera` 和 `camera_broken` 物品标识。第二代使用自定义模型数据的首个字符串 `mira_02` 选择模型。Fabric 从公共资源包导入选择器和新增模型，Forge、NeoForge 和 CraftEngine 复用公共资源。
 - **二维背屏（dev.20）**：`CameraAimController` 观察第一人称主手槽和物品，收到匹配的 `REAR_STATE` 才打开非暂停的 `RearScreen`。`RearLayout` 统一 GUI 命中和 GPU 归一化视口；`GpuViewfinder` 的第五组 vec4 将整幅世界画面映射到中央 LCD 或全屏。背屏隐藏原 HUD 与手部，不新增每帧 CPU 读回。拖动调用玩家转向，松手同步最终朝向。Paper 的 `RearSession` 和普通使用物品的松手快门分离；复用 `CameraPanel` 的拨盘与 `CameraService` 的相机校验、锁焦和定时。拍摄时先退出界面，随后由原消息 6 触发原始世界帧采集。见[协议](PROTOCOL.md)。
 - **器材限制（dev.19）**：`LensSpec` 按现有焦段标识镜头。`CameraPanel` 校验背包、限制手动距离与光圈循环；`Optics.dial` 在 A 档配平前和 S 档求解时应用光圈上限，M 档不自动改快门。`CameraService` 限制 AF-S 锁距和 AF-C 射线值，0 仍表示无穷远。`Optics.focus` 和 `GpuViewfinder` 限制焦平面而保留实际物距，过近时 HUD 不报合焦、着色器不描峰值。正式散焦用预计算的六、七或九边形采样环；畸变、色边和可选暗角系数按镜头取值。协议 6 不变，既有令牌仍按原光圈档解码；没有新增物品、配方或数据库字段。
 - `Optics` 统一管理焦距、曝光档位和景深；`CaptureSettings` 负责测光、白平衡与焦点设置。Phase 6A 用 `Optics.viewDistance` 统一客户端稀疏射线和 Paper 射线深度，避免把沿射线距离与相机轴向距离混用；`Optics.focus` 对天空、无效深度和没有可用邻域保持回退。Phase 6B 的 `GpuDepthPlane` 从主 `RenderTarget` 异步提交深度纹理回读，不在渲染线程等待 CPU 图像处理；颜色截图与深度回读由同一个 `PendingCapture` 配对。Phase 6C 在 `Optics.focus` 里按薄透镜弥散圈决定散焦半径，使用多级环形采样、前后景深度保护和按镜头预计算的光圈权重；`applyLensEffects` 只对非 35 mm 镜头做确定性的离轴畸变与色差取样。Phase 6D 以同帧 GPU 深度快照为正式成片路径，拒绝未知格式和异常样本，允许全天空保持无穷远，并用边缘感知重建保护前景轮廓。预计算采样方向和光圈权重只减少重复数学运算，不改变输出分辨率或光学效果。`CameraMixin` 直接调整 24–200 mm 投影视场，`PhotoLab` 和测光不再按焦距二次裁切。消息 10、11 下发焦距和取景状态，12–15 支持机背快捷键与电子拨盘。`ViewfinderMeter` 在 GUI 合成前读回 160×96 缩略图，`FocusPlane` 仅在需要虚化的快门采集 41×25 深度，冲洗线程不读取世界。

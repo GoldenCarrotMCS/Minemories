@@ -84,6 +84,28 @@ public final class Protocol {
     public static final int REAR_STATE = 20;
     public static final int REAR_NOTICE = 21;
     public static final int PRINT_REQUEST = 22;
+    public static final int BODY_STATE = 23;
+
+    /** 单独发送，旧客户端可忽略，保持原协议 6 背屏状态长度。 */
+    public record BodyState(int session, CameraBody body, boolean enabled) {
+        public byte[] encode() {
+            return java.nio.ByteBuffer.allocate(10).put((byte) VERSION).put((byte) BODY_STATE).putInt(session)
+                    .put((byte) body.model().ordinal()).put((byte) body.charge()).put((byte) body.used())
+                    .put((byte) (enabled ? 1 : 0)).array();
+        }
+    }
+
+    public static BodyState decodeBody(byte[] data) throws ProtocolException {
+        if (opcode(data) != BODY_STATE || data.length != 10 || data[6] < 0
+                || data[6] >= CameraBody.Model.values().length || (data[9] != 0 && data[9] != 1))
+            throw new ProtocolException("机身状态格式无效", null);
+        try {
+            return new BodyState(java.nio.ByteBuffer.wrap(data).getInt(2),
+                    new CameraBody(CameraBody.Model.values()[data[6]], data[7], data[8]), data[9] == 1);
+        } catch (IllegalArgumentException invalid) {
+            throw new ProtocolException("机身状态超出范围", invalid);
+        }
+    }
 
     /** 可选的背屏反馈。只传枚举，不接受服务端提供的任意界面文字。 */
     public enum RearHint {

@@ -244,6 +244,11 @@ public final class CameraAimController {
         }
     }
 
+    public static void receiveBody(Protocol.BodyState state) {
+        var client = Minecraft.getInstance();
+        if (sameCamera(client) && client.gui.screen() instanceof RearScreen screen) screen.bodyState(state);
+    }
+
     public static void receiveRear(Protocol.RearState state) {
         var client = Minecraft.getInstance();
         if (!sameCamera(client) || CaptureManager.busy()) return;

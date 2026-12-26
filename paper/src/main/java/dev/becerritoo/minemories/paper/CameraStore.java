@@ -1,5 +1,6 @@
 package dev.becerritoo.minemories.paper;
 
+import dev.becerritoo.minemories.common.CameraBody;
 import dev.becerritoo.minemories.common.FilmStock;
 import dev.becerritoo.minemories.common.PhotoProfile;
 import java.io.File;
@@ -101,6 +102,12 @@ final class CameraStore implements AutoCloseable {
                       title TEXT NOT NULL
                     )
                     """);
+            // 老机身直接获得满电和空卡，原修订号及胶卷关联不变。
+            ensureColumn(connection, "cameras", "model", "TEXT NOT NULL DEFAULT 'MIRA_01'");
+            ensureColumn(connection, "cameras", "charge", "INTEGER NOT NULL DEFAULT " + CameraBody.STANDARD.charge());
+            statement.execute("CREATE TABLE IF NOT EXISTS camera_card (camera_id TEXT NOT NULL, "
+                    + "slot INTEGER NOT NULL, photo_id TEXT NOT NULL UNIQUE, stock TEXT NOT NULL, "
+                    + "PRIMARY KEY(camera_id,slot))");
             ensureColumn(connection, "rolls", "stock", "TEXT NOT NULL DEFAULT 'INSTANT'");
             statement.execute("CREATE TABLE IF NOT EXISTS shot_info (id TEXT PRIMARY KEY, author TEXT NOT NULL, "
                     + "captured INTEGER NOT NULL, environment TEXT NOT NULL, profile TEXT NOT NULL, original_map INTEGER)");
@@ -294,8 +301,74 @@ final class CameraStore implements AutoCloseable {
         }
     }
 
-    /** 在同一事务中检查修订号、更新磨损和胶卷曝光次数，并移除耗尽的胶卷。 */
+    /** 卡中只记录曝光索引，冲洗或打印后的状态通过照片编号查询。 */
+    record Entry(int slot, FilmStock stock, Integer mapId, boolean negative) { }
+
+    synchronized List<Entry> recent(UUID cameraId) {
+        try (var db = connect(); var sql = db.prepareStatement("""
+                SELECT c.slot,c.stock,s.original_map,n.id FROM camera_card c
+                LEFT JOIN shot_info s ON s.id=c.photo_id LEFT JOIN negatives n ON n.id=c.photo_id
+                WHERE c.camera_id=? ORDER BY c.slot DESC LIMIT 5
+                """)) {
+            sql.setString(1, cameraId.toString());
+            var entries = new ArrayList<Entry>();
+            try (var row = sql.executeQuery()) {
+                while (row.next()) {
+                    int map = row.getInt(3);
+                    Integer original = row.wasNull() ? null : map;
+                    entries.add(new Entry(row.getInt(1), FilmStock.valueOf(row.getString(2)),
+                            original, row.getString(4) != null));
+                }
+            }
+            return entries;
+        } catch (SQLException ex) {
+            throw failure("无法读取存储卡", ex);
+        }
+    }
+
+    synchronized Optional<CameraRecord> service(UUID id, long revision, CameraBody.Service action) {
+        try (var db = connect()) {
+            db.setAutoCommit(false);
+            try {
+                var current = readCamera(db, id);
+                if (current == null || current.revision() != revision) return rollback(db, Optional.empty());
+                var next = current.body().service(action);
+                if (next.equals(current.body())) return rollback(db, Optional.empty());
+                try (var sql = db.prepareStatement("UPDATE cameras SET revision=revision+1,model=?,charge=?,updated_at=? "
+                        + "WHERE id=? AND revision=?")) {
+                    sql.setString(1, next.model().name());
+                    sql.setInt(2, next.charge());
+                    sql.setLong(3, System.currentTimeMillis());
+                    sql.setString(4, id.toString());
+                    sql.setLong(5, revision);
+                    requireOne(sql.executeUpdate());
+                }
+                if (action == CameraBody.Service.CARD) clearCard(db, id);
+                var result = readCamera(db, id);
+                db.commit();
+                return Optional.of(result);
+            } catch (SQLException | RuntimeException error) {
+                rollbackQuietly(db);
+                throw error;
+            }
+        } catch (SQLException ex) {
+            throw failure("无法维护相机", ex);
+        }
+    }
+
+    private static void clearCard(Connection db, UUID id) throws SQLException {
+        try (var sql = db.prepareStatement("DELETE FROM camera_card WHERE camera_id=?")) {
+            sql.setString(1, id.toString());
+            sql.executeUpdate();
+        }
+    }
+
     synchronized ShotResult reserveShot(UUID cameraId, long expectedRevision, boolean consumeDurability) {
+        return reserveShot(cameraId, expectedRevision, consumeDurability, true);
+    }
+
+    /** 同一事务校验修订号，结算胶卷、磨损和可选的机身消耗。 */
+    synchronized ShotResult reserveShot(UUID cameraId, long expectedRevision, boolean consumeDurability, boolean resources) {
         try (Connection connection = connect()) {
             connection.setAutoCommit(false);
             try {
@@ -310,6 +383,10 @@ final class CameraStore implements AutoCloseable {
                 if (camera.damage() >= camera.maxDamage() || WORN.equals(camera.state())) {
                     return rollback(connection, ShotResult.failure(ShotStatus.WORN, "相机已损坏。"));
                 }
+                if (resources && camera.body().problem(1) != null) {
+                    return rollback(connection, ShotResult.failure(camera.body().charge() == 0
+                            ? ShotStatus.EMPTY : ShotStatus.FULL, camera.body().problem(1)));
+                }
                 RollRecord roll = firstAvailableRoll(connection, cameraId);
                 if (roll == null) {
                     return rollback(connection, ShotResult.failure(ShotStatus.NO_FILM,
@@ -319,16 +396,27 @@ final class CameraStore implements AutoCloseable {
                 String state = damage >= camera.maxDamage() ? WORN : ACTIVE;
                 long now = System.currentTimeMillis();
                 UUID photoId = UUID.randomUUID();
+                if (resources) {
+                    try (var card = connection.prepareStatement(
+                            "INSERT INTO camera_card(camera_id,slot,photo_id,stock) VALUES(?,?,?,?)")) {
+                        card.setString(1, cameraId.toString());
+                        card.setInt(2, camera.body().used() + 1);
+                        card.setString(3, photoId.toString());
+                        card.setString(4, roll.stock().name());
+                        requireOne(card.executeUpdate());
+                    }
+                }
                 int usedExposures = roll.exposures() + 1;
                 boolean rollConsumed = usedExposures >= roll.capacity();
                 try (PreparedStatement statement = connection.prepareStatement(
-                        "UPDATE cameras SET revision=revision+1,state=?,damage=?,shutter_count=shutter_count+1,updated_at=? "
+                        "UPDATE cameras SET revision=revision+1,state=?,damage=?,shutter_count=shutter_count+1,updated_at=?,charge=charge-? "
                                 + "WHERE id=? AND revision=?")) {
                     statement.setString(1, state);
                     statement.setInt(2, damage);
                     statement.setLong(3, now);
-                    statement.setString(4, cameraId.toString());
-                    statement.setLong(5, expectedRevision);
+                    statement.setInt(4, resources ? 1 : 0);
+                    statement.setString(5, cameraId.toString());
+                    statement.setLong(6, expectedRevision);
                     requireOne(statement.executeUpdate());
                 }
                 try (PreparedStatement statement = connection.prepareStatement(
@@ -381,7 +469,7 @@ final class CameraStore implements AutoCloseable {
                 }
             }
             return Optional.of(new CameraRecord(cameraId, expectedRevision + 1, state, damage,
-                    camera.shutterCount(), camera.maxDamage()));
+                    camera.shutterCount(), camera.maxDamage(), camera.body()));
         } catch (SQLException exception) {
             throw failure("No se pudo reparar la cámara", exception);
         }
@@ -994,6 +1082,7 @@ final class CameraStore implements AutoCloseable {
                     rolls.executeUpdate();
                 }
                 int changed;
+                clearCard(connection, cameraId);
                 try (PreparedStatement camera = connection.prepareStatement(
                         "DELETE FROM cameras WHERE id=? AND revision=?")) {
                     camera.setString(1, cameraId.toString());
@@ -1094,14 +1183,18 @@ final class CameraStore implements AutoCloseable {
     }
 
     private CameraRecord readCamera(Connection connection, UUID id) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement("SELECT * FROM cameras WHERE id=?")) {
+        try (PreparedStatement statement = connection.prepareStatement(
+                "SELECT cameras.*,(SELECT COUNT(*) FROM camera_card WHERE camera_id=cameras.id) AS used "
+                        + "FROM cameras WHERE id=?")) {
             statement.setString(1, id.toString());
             try (ResultSet result = statement.executeQuery()) {
                 if (!result.next()) {
                     return null;
                 }
                 return new CameraRecord(id, result.getLong("revision"), result.getString("state"),
-                        result.getInt("damage"), result.getInt("shutter_count"), result.getInt("max_damage"));
+                        result.getInt("damage"), result.getInt("shutter_count"), result.getInt("max_damage"),
+                        new CameraBody(CameraBody.Model.valueOf(result.getString("model")),
+                                result.getInt("charge"), result.getInt("used")));
             }
         }
     }
@@ -1184,7 +1277,11 @@ final class CameraStore implements AutoCloseable {
         // 每次操作都自行关闭短连接，这里没有常驻连接需要释放。
     }
 
-    record CameraRecord(UUID id, long revision, String state, int damage, int shutterCount, int maxDamage) {
+    record CameraRecord(UUID id, long revision, String state, int damage, int shutterCount, int maxDamage,
+                        CameraBody body) {
+        CameraRecord(UUID id, long revision, String state, int damage, int shutterCount, int maxDamage) {
+            this(id, revision, state, damage, shutterCount, maxDamage, CameraBody.STANDARD);
+        }
     }
 
     /** exposures 表示已使用次数，capacity 为总容量；装载时另记所属相机与顺序。 */
@@ -1253,7 +1350,7 @@ final class CameraStore implements AutoCloseable {
         }
     }
 
-    enum ShotStatus { OK, UNKNOWN, DUPLICATE, WORN, NO_FILM }
+    enum ShotStatus { OK, UNKNOWN, DUPLICATE, WORN, NO_FILM, EMPTY, FULL }
 
     record ShotResult(ShotStatus status, String message, UUID photoId, CameraRecord camera,
                       RollRecord roll, boolean rollConsumed) {

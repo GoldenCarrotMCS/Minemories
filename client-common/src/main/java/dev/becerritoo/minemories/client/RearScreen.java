@@ -27,6 +27,7 @@ final class RearScreen extends Screen {
     private final int session, slot;
     private RearLayout layout;
     private Protocol.RearState state;
+    private Protocol.BodyState bodyState;
     private MouseButtonEvent dragPoint;
     private boolean immersive, previousFull, ignoreWarp, immersionKey;
     private HalfPress half;
@@ -107,6 +108,14 @@ final class RearScreen extends Screen {
     }
 
     RearLayout layout() { return layout; }
+
+    void bodyState(Protocol.BodyState value) {
+        if (value.session() == session) bodyState = value;
+    }
+
+    private boolean maintenance() {
+        return bodyState != null && bodyState.enabled() && bodyState.body().problem(1) != null;
+    }
 
     void confirm(Protocol.RearState value) {
         if (value.session() != session) return;
@@ -205,7 +214,7 @@ final class RearScreen extends Screen {
         if (dragPoint != null || turned) endDrag();
         if (subject != null && CameraAimController.sameCamera(minecraft)) followSubject();
         AbstractWidget.playButtonClickSound(minecraft.getSoundManager());
-        var action = RearRequest.shutterAction(state.camera().frames());
+        var action = maintenance() ? RearAction.PANEL : RearRequest.shutterAction(state.camera().frames());
         LOGGER.log(System.Logger.Level.INFO, "背屏快门按下 · " + action + " · " + shot.sizeTitle());
         finish(action);
     }
@@ -527,7 +536,9 @@ final class RearScreen extends Screen {
         }
         if (immersive) return;
         button(g, layout.viewSwitch(), layout.full() ? "返回机背" : "全屏 EVF", mx, my, PANEL);
-        String label = request.shooting() ? "等待确认…" : state.camera().frames() == 0 ? "请装卷" : "●  快门";
+        String label = request.shooting() ? "等待确认…" : maintenance()
+                ? bodyState.body().charge() == 0 ? "请充电" : "请换卡"
+                : state.camera().frames() == 0 ? "请装卷" : "●  快门";
         button(g, layout.shutter(), label, mx, my, 0xffab4333);
         button(g, layout.exit(), "收起  Esc", mx, my, PANEL);
     }
@@ -546,10 +557,20 @@ final class RearScreen extends Screen {
         var camera = state.camera();
         var hover = layout.at(mx, my);
         int led = 12 + layout.side();
-        g.fill(led, 9, led + 5, 14, MINT);
-        if (led + 12 + font.width("MIRA 01") < layout.aid(0).x()) g.text(font, "MIRA 01", led + 9, 8, MINT, false);
+        var body = bodyState == null ? null : bodyState.body();
+        String model = body == null ? "MIRA 01" : body.model().title;
+        boolean alert = maintenance();
+        g.fill(led, 9, led + 5, 14, alert ? GOLD : MINT);
+        if (led + 12 + font.width(model) < layout.aid(0).x()) g.text(font, model, led + 9, 8, MINT, false);
         String frames = camera.frames() + " 张 · " + camera.durability() + "/" + camera.maximum();
-        g.text(font, frames, width - 8 - font.width(frames), 8, WHITE, false);
+        int room = width - 12 - (layout.aid(2).x() + layout.aid(2).w());
+        if (body != null && bodyState.enabled()) {
+            String compact = camera.frames() + "张 电" + body.percent() + "% 卡余" + body.free();
+            String full = frames + " · " + body.summary();
+            frames = font.width(full) <= room ? full : compact;
+        }
+        if (font.width(frames) > room) frames = camera.frames() + "张";
+        g.text(font, frames, width - 8 - font.width(frames), 8, alert ? GOLD : WHITE, false);
         button(g, layout.aid(0), displayTitle(), mx, my, PANEL);
         button(g, layout.aid(1), gridTitle(), mx, my, PANEL);
         button(g, layout.aid(2), shot.format().title, mx, my, PANEL);
@@ -563,8 +584,8 @@ final class RearScreen extends Screen {
             case DRIVE -> shot.large() ? "多帧请先降低尺寸" : "拍摄模式  左＋ 右－ / 滚轮";
             case SIZE -> shot.drive() == Shot.Drive.SINGLE ? "尺寸  HD / UHD / 4320p" : "多帧尺寸  HD / UHD";
             case GEAR -> "左键或 R 打开器材面板";
-            case SHUTTER -> camera.frames() == 0 ? "左键或回车装卷" : "左键或回车拍摄 · " + shot.drive().title;
-            default -> "左拖 · 右选焦 · 空格半按 · I 沉浸";
+            case SHUTTER -> alert ? body.problem(1) : camera.frames() == 0 ? "左键或回车装卷" : "左键或回车拍摄 · " + shot.drive().title;
+            default -> alert ? body.problem(1) : "左拖 · 右选焦 · 空格半按 · I 沉浸";
         };
         g.centeredText(font, info, width / 2, y - 13, hover == null ? DIM : GOLD);
         var optics = camera.profile().optics();

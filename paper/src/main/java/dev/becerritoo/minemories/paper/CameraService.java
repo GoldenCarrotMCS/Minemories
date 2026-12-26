@@ -1,5 +1,6 @@
 package dev.becerritoo.minemories.paper;
 
+import dev.becerritoo.minemories.common.CameraBody;
 import dev.becerritoo.minemories.common.CaptureSettings;
 import dev.becerritoo.minemories.common.DialLimiter;
 import dev.becerritoo.minemories.common.PhotoProfile;
@@ -334,8 +335,21 @@ final class CameraService implements Listener, AutoCloseable {
         ItemStack item = CameraItems.apply(cameraBase(record), existing);
         item.setAmount(1);
         ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(CameraStore.WORN.equals(record.state())
-                ? "§cMIRA 01 · 已损坏" : "§6MIRA 01");
+        var body = record.body();
+        String title = body.model().title;
+        String old = existing == null ? "" : existing.getItemMeta().getDisplayName();
+        if (old == null || old.isEmpty() || legacyCameraName(old) || old.equals("§6MIRA 01") || old.equals("§6MIRA 02")
+                || old.equals("§cMIRA 01 · 已损坏") || old.equals("§cMIRA 02 · 已损坏")) {
+            meta.setDisplayName(CameraStore.WORN.equals(record.state()) ? "§c" + title + " · 已损坏" : "§6" + title);
+        }
+        // 保留原 camera 物品模型标识，旧模组仍可识别背屏。仅在第二代机身增加外观选择值。
+        if (body.model() == CameraBody.Model.MIRA_02) {
+            var model = meta.getCustomModelDataComponent();
+            var strings = new ArrayList<>(model.getStrings());
+            if (strings.isEmpty() || !"mira_02".equals(strings.getFirst())) strings.addFirst("mira_02");
+            model.setStrings(strings);
+            meta.setCustomModelDataComponent(model);
+        }
         int remaining = Math.max(0, record.maxDamage() - record.damage());
         // 修订号可能已经提交。即使暂时无法刷新展示数据，也必须写回新签名。
         String exposures;
@@ -349,6 +363,8 @@ final class CameraService implements Listener, AutoCloseable {
         lore.add("§7耐久： §f" + remaining + "§7/§f" + record.maxDamage());
         lore.add("§7剩余曝光： §f" + exposures);
         lore.add("§7快门次数： §f" + record.shutterCount());
+        lore.add("§b" + title + " · " + (plugin.settings().bodyResources() ? body.summary() : "机身消耗关闭"));
+        lore.add("§8器材面板 → 机身 · " + (plugin.settings().bodyResources() ? "充电 / 换卡 / 升级" : "信息与升级"));
         if (CameraStore.WORN.equals(record.state())) {
             lore.add("§c相机已损坏，请在铁砧上使用金锭修复");
         } else {
@@ -910,7 +926,11 @@ final class CameraService implements Listener, AutoCloseable {
         var status = new Protocol.CameraStatus(look, store.remainingExposures(camera.id()),
                 camera.maxDamage() - camera.damage(), camera.maxDamage());
         player.sendPluginMessage(plugin, Protocol.CHANNEL, new Protocol.RearState(request.session(), status, panel.state(player)).encode());
-        if (opening) panel.notice(player, request.session(), Protocol.RearHint.READY);
+        if (opening) {
+            player.sendPluginMessage(plugin, Protocol.CHANNEL, new Protocol.BodyState(request.session(),
+                    camera.body(), plugin.settings().bodyResources()).encode());
+            panel.notice(player, request.session(), Protocol.RearHint.READY);
+        }
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -952,6 +972,67 @@ final class CameraService implements Listener, AutoCloseable {
             return false;
         }
         return true;
+    }
+
+    void openBody(Player player, CameraStore.CameraRecord expected, Integer rearSession) {
+        if (!allowPanel(player)) return;
+        if (!stillHeld(player, expected.id(), expected.revision())) {
+            player.sendMessage("§e相机已变更，请重新打开面板。");
+            return;
+        }
+        try {
+            panel.body(player, this, expected, store.recent(expected.id()), rearSession);
+        } catch (IllegalStateException error) {
+            player.sendMessage(unavailable(error.getMessage()));
+        }
+    }
+
+    void serviceBody(Player player, CameraStore.CameraRecord expected, CameraBody.Service action, Integer rearSession) {
+        if (!allowPanel(player)) return;
+        var inventory = player.getInventory();
+        var held = inventory.getItemInMainHand();
+        var check = validateCamera(held);
+        if (!check.valid() || !expected.equals(check.record()) || held.getAmount() != 1) {
+            player.sendMessage("§e相机已变更，请重新打开面板。");
+            return;
+        }
+        if ((!plugin.settings().bodyResources() && action != CameraBody.Service.UPGRADE)
+                || expected.body().equals(expected.body().service(action))) {
+            player.sendMessage("§e当前机身无需此项操作。");
+            return;
+        }
+        var cost = switch (action) {
+            case CHARGE -> Material.COPPER_INGOT;
+            case CARD -> Material.PAPER;
+            case UPGRADE -> Material.DIAMOND;
+        };
+        // 仅消耗背包中的普通材料，不匹配胶卷、底片或其他插件的命名物品。
+        var storage = inventory.getStorageContents();
+        int slot = 0;
+        var plain = new ItemStack(cost);
+        while (slot < storage.length && !plain.isSimilar(storage[slot])) slot++;
+        if (slot == storage.length) {
+            player.sendMessage("§e背包中缺少对应的原版材料，本次未消耗物品。");
+            return;
+        }
+        var result = store.service(expected.id(), expected.revision(), action);
+        if (result.isEmpty()) {
+            player.sendMessage("§e机身状态已变更，请重新打开面板。");
+            return;
+        }
+        var updated = result.get();
+        inventory.setItemInMainHand(cameraItem(updated, held));
+        var material = storage[slot].clone();
+        if (material.getAmount() == 1) {
+            inventory.setItem(slot, null);
+        } else {
+            material.setAmount(material.getAmount() - 1);
+            inventory.setItem(slot, material);
+        }
+        aiming.remove(player.getUniqueId());
+        rear.remove(player.getUniqueId());
+        player.sendMessage("§a" + updated.body().model().title + " · " + updated.body().summary());
+        showPanel(player, updated, rearSession);
     }
 
     void panelAction(Player player, CameraStore.CameraRecord expected, CameraPanel.Action action) {
@@ -1033,7 +1114,7 @@ final class CameraService implements Listener, AutoCloseable {
             return;
         }
         var camera = check.record();
-        if (!cameraReady(player, camera)) return;
+        if (!cameraReady(player, camera, mode.prints())) return;
         if (store.remainingExposures(camera.id()) < mode.prints() || camera.maxDamage() - camera.damage() < mode.prints()) {
             player.sendMessage("§e余片或耐久不足，需要至少 " + mode.prints() + " 张与对应耐久。");
             return;
@@ -1075,8 +1156,17 @@ final class CameraService implements Listener, AutoCloseable {
     }
 
     private boolean cameraReady(Player player, CameraStore.CameraRecord camera) {
+        return cameraReady(player, camera, 1);
+    }
+
+    private boolean cameraReady(Player player, CameraStore.CameraRecord camera, int count) {
         if (CameraStore.WORN.equals(camera.state()) || camera.damage() >= camera.maxDamage()) {
             player.sendMessage("§c相机已损坏，请在铁砧上使用金锭修复。");
+            return false;
+        }
+        String problem = plugin.settings().bodyResources() ? camera.body().problem(count) : null;
+        if (problem != null) {
+            player.sendMessage("§e" + problem + " · /minemories camera");
             return false;
         }
         if (store.remainingExposures(camera.id()) < 1) {
@@ -1340,12 +1430,16 @@ final class CameraService implements Listener, AutoCloseable {
                                                            UUID cameraId, long cameraRevision) {
         int unbreaking = held.getEnchantmentLevel(Enchantment.UNBREAKING);
         boolean consumeDurability = unbreaking < 1 || ThreadLocalRandom.current().nextInt(unbreaking + 1) == 0;
-        CameraStore.ShotResult shot = store.reserveShot(cameraId, cameraRevision, consumeDurability);
+        CameraStore.ShotResult shot = store.reserveShot(cameraId, cameraRevision, consumeDurability, plugin.settings().bodyResources());
         if (!shot.success()) {
             player.sendMessage("§c" + shot.message());
             return Optional.empty();
         }
         player.getInventory().setItemInMainHand(cameraItem(shot.camera(), held));
+        if (plugin.settings().bodyResources()) {
+            var body = shot.camera().body();
+            if (body.free() <= 2 || body.charge() <= 2) player.sendMessage("§e" + body.summary() + " · 器材面板 → 机身");
+        }
         if (shot.rollConsumed()) {
             player.getWorld().playSound(player.getLocation(), Sound.ENTITY_ITEM_BREAK, 0.9f, 1.15f);
             player.sendMessage("§6当前胶卷已用尽。");
@@ -1683,6 +1777,12 @@ final class CameraService implements Listener, AutoCloseable {
         return "§6金胡萝卜 · 摄影相机".equals(name) || "§c金胡萝卜 · 损坏的相机".equals(name);
     }
 
+    private static boolean hasBodyLore(ItemMeta meta, CameraBody body, boolean enabled) {
+        var lore = meta.getLore();
+        String status = body.model().title + " · " + (enabled ? body.summary() : "机身消耗关闭");
+        return lore != null && lore.stream().anyMatch(line -> status.equals(cleanTitle(line)));
+    }
+
     private void migrateInventory(Player player) {
         for (int slot = 0; slot < player.getInventory().getSize(); slot++) {
             ItemStack item = player.getInventory().getItem(slot);
@@ -1690,7 +1790,8 @@ final class CameraService implements Listener, AutoCloseable {
             if (KIND_CAMERA.equals(itemKind)) {
                 CameraValidation validation = validateCamera(item);
                 if (validation.valid() && (!CameraItems.matches(item, cameraBase(validation.record()))
-                        || legacyCameraName(item.getItemMeta().getDisplayName()))) {
+                        || legacyCameraName(item.getItemMeta().getDisplayName())
+                        || !hasBodyLore(item.getItemMeta(), validation.record().body(), plugin.settings().bodyResources()))) {
                     player.getInventory().setItem(slot, cameraItem(validation.record(), item));
                 }
             } else if (KIND_ROLL.equals(itemKind) && !CameraItems.matches(item, items.film())) {

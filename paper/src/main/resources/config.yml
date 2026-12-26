@@ -36,6 +36,8 @@ camera:
   capture-session-seconds: 900
   # 新相机的基础耐久（8–1024）。
   durability: 64
+  # 每次曝光消耗机身电量和存储卡槽位。关闭时冻结两项进度，保留原有胶卷和耐久规则。
+  body-resources: true
   # 每台相机可装载的胶卷数（1–8）。
   roll-slots: 3
   # 新胶卷可用的曝光次数（1–64）。

@@ -50,6 +50,15 @@ jobs:
           done
           pack="build/release/minemories-resource-pack-${version}.zip"
           test -s "$pack" || { echo "::error::文件缺失或为空：$pack"; exit 1; }
+          for path in items/camera.json items/camera_broken.json models/item/mira_02.json models/item/mira_02_broken.json; do
+            asset="assets/minemories/$path"
+            python3 -m json.tool "resource-pack/$asset" > /dev/null
+            unzip -p "$pack" "$asset" | cmp - "resource-pack/$asset"
+            unzip -p "$ce" "minemories/resourcepack/$asset" | cmp - "resource-pack/$asset"
+            for platform in fabric forge neoforge; do
+              unzip -p "build/release/minemories-${platform}-${version}.jar" "$asset" | cmp - "resource-pack/$asset"
+            done
+          done
 
       - name: 上传插件、模组和资源包
         uses: actions/upload-artifact@v7

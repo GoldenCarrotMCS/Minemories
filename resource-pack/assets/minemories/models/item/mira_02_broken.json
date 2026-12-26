@@ -1,0 +1,4 @@
+{
+  "parent": "minemories:item/mira_02",
+  "textures": {"body": "minemories:item/camera_broken", "particle": "#body"}
+}

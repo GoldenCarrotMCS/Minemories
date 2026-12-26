@@ -1,6 +1,11 @@
 {
   "model": {
-    "type": "minecraft:model",
-    "model": "minemories:item/camera_broken"
+    "type": "minecraft:select",
+    "property": "minecraft:custom_model_data",
+    "index": 0,
+    "cases": [
+      { "when": "mira_02", "model": { "type": "minecraft:model", "model": "minemories:item/mira_02_broken" } }
+    ],
+    "fallback": { "type": "minecraft:model", "model": "minemories:item/camera_broken" }
   }
 }

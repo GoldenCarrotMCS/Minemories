@@ -1,5 +1,6 @@
 package dev.becerritoo.minemories.paper;
 
+import dev.becerritoo.minemories.common.CameraBody;
 import dev.becerritoo.minemories.common.CaptureSettings;
 import dev.becerritoo.minemories.common.CaptureSettings.Focus;
 import dev.becerritoo.minemories.common.CaptureSettings.Meter;
@@ -139,7 +140,10 @@ final class CameraPanel implements Listener {
     void open(Player player, CameraItems items, CameraStore.CameraRecord camera, int exposures, FilmStock stock, Integer rearSession) {
         Panel panel = new Panel(camera, items, stock, rearSession);
         int light = player.getEyeLocation().getBlock().getLightLevel();
-        panel.menu.setItem(2, icon(Material.MAP, "余片 · " + exposures + " 张", "耐久 " + (camera.maxDamage() - camera.damage())));
+        panel.menu.setItem(2, icon(items.camera(), "机身 · " + camera.body().model().title,
+                "余片 " + exposures + " 张 · 耐久 " + (camera.maxDamage() - camera.damage()),
+                plugin.settings().bodyResources() ? camera.body().summary() : "机身消耗关闭",
+                "点击查看存储卡与维护机身"));
         panel.menu.setItem(4, icon(items.gear(Gear.BACK), "器材管理", "单击切换，设置保留至离线", "镜头与滤镜只需随身携带"));
         panel.menu.setItem(6, icon(Material.DAYLIGHT_DETECTOR, "环境亮度 · " + light + "/15",
                 light < 6 ? "弱光 · 尝试 +1 EV" : light > 13 ? "强光 · 尝试 -0.5 EV" : "柔光 · 尝试 0 EV"));
@@ -157,6 +161,38 @@ final class CameraPanel implements Listener {
         panel.menu.setItem(44, icon(items.tripod(), "好友合影 · 10 秒", "携带三脚架，固定此刻的视角", "工作室邀请 · 仅已同意的好友可入镜", "松开潜行，走到镜头前，保持手持相机", "仅游戏内交付，不发布至 Discord"));
         draw(player, panel);
         player.openInventory(panel.menu);
+    }
+
+    void body(Player player, CameraService owner, CameraStore.CameraRecord camera,
+              List<CameraStore.Entry> entries, Integer rearSession) {
+        var body = camera.body();
+        var menu = new Studio.Menu(27, body.model().title + " · 机身");
+        var enabled = plugin.settings().bodyResources();
+        menu.inventory.setItem(4, icon(Material.SPYGLASS, body.summary(),
+                enabled ? "满电可拍 " + body.model().battery + " 张 · 余电 " + body.charge() + " 张" : "服主已暂停机身消耗",
+                "快门 " + camera.shutterCount() + " 次 · 最近五次曝光见下方"));
+        int slot = 11;
+        for (var entry : entries) {
+            String label = entry.negative() ? "底片 · 待冲洗"
+                    : entry.mapId() == null ? "无实体成片记录" : "原图地图 #" + entry.mapId();
+            menu.inventory.setItem(slot++, icon(entry.negative() ? Material.PAPER : Material.MAP,
+                    "第 " + entry.slot() + " 张 · " + entry.stock().title, label));
+        }
+        if (entries.isEmpty()) menu.inventory.setItem(13, icon(Material.MAP, "存储卡为空"));
+        if (enabled) {
+            if (body.charge() < body.model().battery)
+                menu.button(20, icon(Material.COPPER_INGOT, "充满电 · 1 铜锭", "不修复机身耐久"),
+                        () -> owner.serviceBody(player, camera, CameraBody.Service.CHARGE, rearSession));
+            if (body.used() > 0)
+                menu.button(22, icon(Material.PAPER, "更换存储卡 · 1 纸", "清空卡内索引，保留照片、底片和档案"),
+                        () -> owner.serviceBody(player, camera, CameraBody.Service.CARD, rearSession));
+        }
+        if (body.model() == CameraBody.Model.MIRA_01)
+            menu.button(24, icon(Material.DIAMOND, "升级 MIRA 02 · 1 钻石", "增加 48 张电量 · 存储扩至 64 张",
+                            "保留胶卷、历史和耐久 · 点击确认升级"),
+                    () -> owner.serviceBody(player, camera, CameraBody.Service.UPGRADE, rearSession));
+        menu.button(26, icon(Material.ARROW, "返回相机面板"), () -> owner.openPanel(player, rearSession));
+        player.openInventory(menu.inventory);
     }
 
     private void draw(Player player, Panel panel) {
@@ -243,14 +279,15 @@ final class CameraPanel implements Listener {
         int step = event.isRightClick() ? -1 : 1;
         int slot = event.getRawSlot();
         switch (slot) {
-            case 4, 36, 37, 38, 40, 41, 42, 44 -> {
+            case 2, 4, 36, 37, 38, 40, 41, 42, 44 -> {
                 panel.pending = true;
                 CameraService owner = plugin.cameras();
                 Bukkit.getScheduler().runTask(plugin, () -> {
                     if (!player.isOnline() || owner == null || plugin.cameras() != owner
                             || player.getOpenInventory().getTopInventory().getHolder() != panel) return;
                     player.closeInventory();
-                    if (slot == 4) equipment(player, owner, panel.rearSession);
+                    if (slot == 2) owner.openBody(player, panel.camera, panel.rearSession);
+                    else if (slot == 4) equipment(player, owner, panel.rearSession);
                     else if (slot == 40) {
                         if (panel.rearSession != null) notice(player, panel.rearSession, RearHint.RESUME);
                     } else if (slot == 41) owner.studio.workshop(player);

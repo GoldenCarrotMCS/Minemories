@@ -26,7 +26,8 @@ processResources {
     inputs.property("version", project.version)
     inputs.property("minecraft_version", minecraft_version)
     from(rootProject.file("resource-pack")) {
-        include("pack.mcmeta", "assets/minemories/**/lens_*", "assets/minemories/**/prime_*", "assets/minemories/**/tripod.*",
+        include("pack.mcmeta", "assets/minemories/items/camera*.json", "assets/minemories/models/item/mira_02*.json",
+                "assets/minemories/**/lens_*", "assets/minemories/**/prime_*", "assets/minemories/**/tripod.*",
                 "assets/minemories/**/film_daylight.*", "assets/minemories/**/film_portrait.*",
                 "assets/minemories/**/film_mono.*", "assets/minemories/**/studio_*")
     }

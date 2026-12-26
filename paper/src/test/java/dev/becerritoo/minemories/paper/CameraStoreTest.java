@@ -1,6 +1,8 @@
 package dev.becerritoo.minemories.paper;
 
+import dev.becerritoo.minemories.common.CameraBody;
 import dev.becerritoo.minemories.common.FilmStock;
+import dev.becerritoo.minemories.common.PhotoProfile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -15,6 +17,101 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class CameraStoreTest {
     @TempDir
     Path temporary;
+
+    @Test
+    void migratesExistingCameraWithoutChangingItsRevision() throws Exception {
+        UUID id = UUID.randomUUID();
+        try (var db = java.sql.DriverManager.getConnection("jdbc:sqlite:" + temporary.resolve("cameras.db"));
+             var sql = db.createStatement()) {
+            sql.execute("""
+                    CREATE TABLE cameras (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, state TEXT NOT NULL,
+                    damage INTEGER NOT NULL, shutter_count INTEGER NOT NULL, max_damage INTEGER NOT NULL,
+                    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)
+                    """);
+            sql.execute("INSERT INTO cameras VALUES('" + id + "',9,'ACTIVE',3,6,64,1,1)");
+        }
+        try (var store = new CameraStore(temporary.toFile())) {
+            assertEquals(new CameraStore.CameraRecord(id, 9, "ACTIVE", 3, 6, 64, CameraBody.STANDARD),
+                    store.camera(id).orElseThrow());
+            assertTrue(store.recent(id).isEmpty());
+        }
+    }
+
+    @Test
+    void fullCardAndEmptyBatteryDoNotSpendFilmOrDamageAndCardChangeKeepsNegatives() {
+        try (var store = new CameraStore(temporary.toFile())) {
+            var camera = store.createCamera(128);
+            var roll = store.createRoll(64, FilmStock.MONO);
+            camera = store.attach(camera.id(), camera.revision(), roll.id(), roll.revision(), 3).camera();
+            for (int cycle = 0; cycle < 2; cycle++) {
+                for (int frame = 1; frame <= 24; frame++) {
+                    var shot = store.reserveShot(camera.id(), camera.revision(), false);
+                    assertTrue(shot.success());
+                    camera = shot.camera();
+                    assertEquals(frame, camera.body().used());
+                    assertEquals(48 - cycle * 24 - frame, camera.body().charge());
+                    if (frame == 24) {
+                        var id = shot.photoId();
+                        var info = new CameraStore.ShotInfo("A", 1, "test", PhotoProfile.CLEAR);
+                        store.saveNegative(new CameraStore.Negative(id, new byte[16384], "A", "B", FilmStock.MONO), info);
+                        var recent = store.recent(camera.id());
+                        assertEquals(5, recent.size());
+                        assertEquals(new CameraStore.Entry(24, FilmStock.MONO, null, true), recent.getFirst());
+                        assertEquals(20, recent.getLast().slot());
+                        if (cycle == 0) {
+                            assertEquals(CameraStore.ShotStatus.FULL, store.reserveShot(camera.id(), camera.revision(), true).status());
+                            assertEquals(camera, store.camera(camera.id()).orElseThrow());
+                            assertEquals(shot.roll(), store.roll(roll.id()).orElseThrow());
+                        }
+                        camera = store.service(camera.id(), camera.revision(), CameraBody.Service.CARD).orElseThrow();
+                        assertTrue(store.recent(camera.id()).isEmpty());
+                        assertTrue(store.negative(id).isPresent());
+                        assertEquals(info, store.archive(id).orElseThrow().info());
+                        assertTrue(store.develop(id, 42 + cycle));
+                        assertEquals(id, store.print(42 + cycle).orElseThrow().photoId());
+                    }
+                }
+            }
+            assertEquals(CameraStore.ShotStatus.EMPTY, store.reserveShot(camera.id(), camera.revision(), true).status());
+            assertEquals(camera, store.camera(camera.id()).orElseThrow());
+            assertEquals(48, store.roll(roll.id()).orElseThrow().exposures());
+            var bypass = store.reserveShot(camera.id(), camera.revision(), true, false);
+            assertTrue(bypass.success());
+            assertEquals(49, bypass.roll().exposures());
+            assertEquals(1, bypass.camera().damage());
+            assertEquals(camera.body(), bypass.camera().body());
+            assertTrue(store.service(camera.id(), camera.revision(), CameraBody.Service.CHARGE).isEmpty());
+            camera = store.service(camera.id(), bypass.camera().revision(), CameraBody.Service.CHARGE).orElseThrow();
+            assertEquals(CameraBody.STANDARD, camera.body());
+            assertTrue(store.service(camera.id(), camera.revision(), CameraBody.Service.CHARGE).isEmpty());
+        }
+    }
+
+    @Test
+    void upgradeSurvivesRepairAndRestartWithRollAndIndexIntact() {
+        CameraStore.CameraRecord repaired;
+        try (var store = new CameraStore(temporary.toFile())) {
+            var camera = store.createCamera(16);
+            var roll = store.createRoll(3);
+            var attached = store.attach(camera.id(), camera.revision(), roll.id(), roll.revision(), 1);
+            var shot = store.reserveShot(camera.id(), attached.camera().revision(), true);
+            var upgraded = store.service(camera.id(), shot.camera().revision(), CameraBody.Service.UPGRADE).orElseThrow();
+            assertEquals(new CameraBody(CameraBody.Model.MIRA_02, 95, 1), upgraded.body());
+            assertEquals(1, upgraded.damage());
+            assertEquals(1, upgraded.shutterCount());
+            assertTrue(store.service(camera.id(), upgraded.revision(), CameraBody.Service.UPGRADE).isEmpty());
+            assertTrue(store.service(camera.id(), shot.camera().revision(), CameraBody.Service.CARD).isEmpty());
+            repaired = store.repair(camera.id(), upgraded.revision(), 0).orElseThrow();
+            assertEquals(upgraded.body(), repaired.body());
+        }
+        try (var store = new CameraStore(temporary.toFile())) {
+            assertEquals(repaired, store.camera(repaired.id()).orElseThrow());
+            assertEquals(2, store.remainingExposures(repaired.id()));
+            assertEquals(1, store.recent(repaired.id()).size());
+            assertTrue(store.destroyCamera(repaired.id(), repaired.revision()));
+            assertTrue(store.recent(repaired.id()).isEmpty());
+        }
+    }
 
     @Test
     void advancesRevisionsAndRejectsAStaleCopy() {
