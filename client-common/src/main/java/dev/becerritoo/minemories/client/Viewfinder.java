@@ -44,7 +44,8 @@ public final class Viewfinder {
         int mm = CameraAimController.focalLength();
         int cw = w, ch = h;
         int aspect = CameraAimController.aspect();
-        var shot = client.gui.screen() instanceof RearScreen rear ? rear.shot() : null;
+        RearScreen rear = client.gui.screen() instanceof RearScreen screen ? screen : null;
+        var shot = rear == null ? null : rear.shot();
         double ratio = shot != null ? shot.ratio() : switch (aspect) {
             case 0 -> MapPaletteCodec.PHOTO_WIDTH / (double) MapPaletteCodec.PHOTO_HEIGHT;
             case 1 -> 1;
@@ -86,8 +87,9 @@ public final class Viewfinder {
         var state = CameraAimController.dialState();
         boolean editing = CameraAimController.editing() && profile != null && state != null;
         if (editing) dialPanel(profile, state);
-        if (CameraAimController.rearActive(client)) {
-            if (shot != null && profile != null) rearGuide(shot, profile, sample, target, focus.measured(), display);
+        if (rear != null) {
+            if (profile != null) rearGuide(shot, profile, sample, target, focus.measured(),
+                    display, rear.frameMm(profile.optics().mm()));
             if (tooClose) label("过近 · 最近 " + distance(near), 4, h == g.guiHeight() ? 26 : 4, WARN);
             if (display != 2 && sample != null && w >= 240 && h >= 145) histogram(sample);
             return;
@@ -209,7 +211,7 @@ public final class Viewfinder {
     }
 
     private void rearGuide(Shot shot, PhotoProfile profile, ViewfinderMeter.Sample sample,
-                           double target, double measured, int display) {
+                           double target, double measured, int display, double focalMm) {
         boolean full = h == g.guiHeight();
         int bottom = h - (full ? 41 : 18);
         var lens = profile.optics();
@@ -227,13 +229,13 @@ public final class Viewfinder {
             meter = profile.settings().meter().label + " " + ev(sample.correction());
         boolean slow = shot.drive().integrate() || shot.drive() == Shot.Drive.TRAIL;
         if (slow || (shot.drive() == Shot.Drive.SINGLE && lens.mode() != Optics.Mode.AUTO
-                && lens.denominator() < lens.handHeldSpeed())) {
-            String hint = shot.drive() == Shot.Drive.PAN ? "跟随主体转动视角" : slow ? "建议固定机位" : "建议 1/" + lens.handHeldSpeed() + "s";
+                && lens.denominator() < lens.handHeldSpeed(focalMm))) {
+            String hint = shot.drive() == Shot.Drive.PAN ? "跟随主体转动视角" : slow ? "建议固定机位" : "建议 1/" + lens.handHeldSpeed(focalMm) + "s";
             rightLabel(hint, bottom - 15, WARN, available);
         }
         if (meter != null) rightLabel(meter, bottom, shot.aeLock() != null ? GOLD : WHITE, available);
         if (target <= 0 || h < 100) return;
-        var range = lens.depthRange(target);
+        var range = lens.depthRange(target, focalMm);
         boolean manual = profile.settings().focus() == CaptureSettings.Focus.MF;
         String guide = "景深约 " + meters(range.near()) + "–" + meters(range.far()) + "m";
         if (manual && measured > 0) guide = (range.contains(measured) ? "范围内" :

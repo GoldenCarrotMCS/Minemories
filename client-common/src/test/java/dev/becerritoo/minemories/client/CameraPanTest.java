@@ -1,6 +1,7 @@
 package dev.becerritoo.minemories.client;
 
 import dev.becerritoo.minemories.client.CameraPan.Angle;
+import dev.becerritoo.minemories.common.LensSpec;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -50,7 +51,7 @@ class CameraPanTest {
 
     @Test void recordingStartsOnlyWhenReadyAndMatchesPreviewEvenAfterMissedFrames() {
         var pan = route();
-        for (int seconds : new int[]{5, 10, 15, 3, 5}) {
+        for (int seconds : new int[]{5, 10, 15, 20, 30, 3, 5}) {
             assertEquals(seconds, pan.seconds());
             long duration = seconds * 1_000_000_000L;
             assertEquals(seconds * MjpegAvi.FPS, ClipCapture.durationFrames(pan.duration()));
@@ -74,6 +75,100 @@ class CameraPanTest {
             assertNull(pan.sample(start + duration));
             pan.cycle();
         }
+    }
+
+    @Test void intermediatePointsAreOrderedBoundedAndEditableEvenAfterSettingAnEnd() {
+        var pan = new CameraPan();
+        pan.insert(new Angle(40, 0));
+        assertFalse(pan.marked());
+        pan.edit(true, new Angle(0, 0));
+        pan.edit(false, new Angle(70, 0));
+        for (int i = 1; i <= 7; i++) pan.insert(new Angle(i * 10, i));
+        assertEquals(7, pan.segments());
+        pan.undo();
+        assertEquals(6, pan.segments());
+        pan.insert(new Angle(60, 0));
+        pan.begin(true, 0);
+        pan.undo();
+        pan.edit(false, new Angle(100, 0));
+        pan.insert(new Angle(100, 0));
+        pan.clear();
+        assertEquals(7, pan.segments());
+        for (int i = 0; i <= 7; i++) {
+            long time = 250_000_000L + Math.round(4_500_000_000.0 * i / 7);
+            assertEquals(i * 10, pan.sample(time).yaw(), 1e-6);
+            assertEquals(i < 6 ? i : 0, pan.sample(time).pitch(), 1e-6);
+        }
+        assertEquals(7, pan.segment(pan.duration()));
+        pan.stop();
+        pan.clear();
+        assertFalse(pan.marked());
+        assertEquals(1, pan.segments());
+    }
+
+    @Test void closedRouteCrossesTheSeamAndContinuesThroughSameDirectionKnots() {
+        var pan = new CameraPan();
+        pan.edit(true, new Angle(170, 0));
+        pan.insert(new Angle(-100, 20));
+        pan.insert(new Angle(-10, 30));
+        pan.insert(new Angle(80, 20));
+        pan.edit(false, new Angle(170, 0));
+        assertNull(pan.problem());
+        pan.begin(true, 0);
+        long center = pan.duration() / 2;
+        assertEquals(new Angle(350, 30), pan.sample(center));
+        double left = 350 - pan.sample(center - 1_000_000).yaw();
+        double right = pan.sample(center + 1_000_000).yaw() - 350;
+        assertTrue(left > .07);
+        assertEquals(left, right, 1e-7);
+        assertEquals(new Angle(530, 0), pan.sample(pan.duration()));
+    }
+
+    @Test void zoomUsesOnlyTheFourZoomStopsAndSupportsNoRotation() {
+        for (LensSpec spec : LensSpec.values()) {
+            boolean zoom = spec.mm == 28 || spec.mm == 40 || spec.mm == 55 || spec.mm == 70;
+            assertEquals(zoom, Angle.mark(0, 0, spec).zoom());
+        }
+        var pan = new CameraPan();
+        pan.edit(true, Angle.mark(4, 3, LensSpec.ZOOM_28));
+        pan.edit(false, Angle.mark(4, 3, LensSpec.STANDARD));
+        pan.insert(Angle.mark(1, 2, LensSpec.BUILT_IN));
+        assertNotNull(pan.problem());
+        assertEquals(1, pan.segments());
+        pan.edit(false, Angle.mark(4, 3, LensSpec.ZOOM_70));
+        assertNull(pan.problem(LensSpec.ZOOM_40));
+        assertNotNull(pan.problem(LensSpec.BUILT_IN));
+        pan.begin(true, 0);
+        assertEquals(new Angle(4, 3, 49), pan.sample(pan.duration() / 2));
+        pan.stop();
+        pan.clear();
+        pan.edit(true, Angle.mark(4, 3, LensSpec.STANDARD));
+        pan.edit(false, Angle.mark(0, 3, LensSpec.ZOOM_40));
+        assertNotNull(pan.problem());
+    }
+
+    @Test void zoomReversalAndHoldDoNotOvershootAndRecordingFollowsPreview() {
+        var pan = new CameraPan();
+        pan.edit(true, new Angle(179, -90, 28));
+        pan.insert(new Angle(-175, 90, 70));
+        pan.insert(new Angle(-175, 90, 70));
+        pan.edit(false, new Angle(-179, 0, 40));
+        pan.begin(true, 0);
+        var preview = new Angle[121];
+        for (int i = 0; i <= 120; i++) {
+            Angle a = preview[i] = pan.sample(i * pan.duration() / 120);
+            assertTrue(a.zoomMm() >= 28 && a.zoomMm() <= 70);
+            assertTrue(a.yaw() >= 179 && a.yaw() <= 185);
+            if (i >= 42 && i <= 78) assertEquals(new Angle(185, 90, 70), a);
+        }
+        pan.stop();
+        pan.begin(false, 0);
+        assertNull(pan.sample(100));
+        long start = 6_000_000_000L;
+        pan.writerReady(start);
+        for (int i = 0; i <= 120; i += 5) assertEquals(preview[i], pan.sample(start + i * pan.duration() / 120));
+        pan.stop();
+        assertNull(pan.sample(start));
     }
 
     @Test void previewAndRecordingRestorePortraitDriveAndRespectAnInvalidatedLock() {

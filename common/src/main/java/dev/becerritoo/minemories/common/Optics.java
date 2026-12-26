@@ -54,8 +54,9 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
     public String speed() { return "1/" + SPEEDS[shutter]; }
     public int denominator() { return SPEEDS[shutter]; }
     /** 全画幅倒数法则，向更快的可用档位取整。 */
-    public int handHeldSpeed() {
-        for (int speed : SPEEDS) if (speed >= mm) return speed;
+    public int handHeldSpeed() { return handHeldSpeed(mm); }
+    public int handHeldSpeed(double focalMm) {
+        for (int speed : SPEEDS) if (speed >= focalMm) return speed;
         return SPEEDS[SPEEDS.length - 1];
     }
 
@@ -64,8 +65,9 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
     }
 
     /** 薄透镜，36 mm 画幅，容许弥散圈直径 0.03 mm。仅作拍摄参考。 */
-    public DepthRange depthRange(double meters) {
-        double f = mm / 1000.0;
+    public DepthRange depthRange(double meters) { return depthRange(meters, mm); }
+    public DepthRange depthRange(double meters, double focalMm) {
+        double f = focalMm / 1000.0;
         double base = f * f / (apertureValue() * .00003);
         double hyper = base + f;
         if (!Double.isFinite(meters)) return new DepthRange(base, Double.POSITIVE_INFINITY, hyper);
@@ -104,7 +106,12 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
 
     /** 直接调整投影，长焦也使用完整帧缓冲。 */
     public static float fieldOfView(float degrees, int mm) {
-        if (mm == 35 || !supported(mm)) return degrees;
+        return supported(mm) ? projectedFov(degrees, mm) : degrees;
+    }
+
+    /** 短片允许两档之间的连续焦距，不把它写回照片档位和器材协议。 */
+    public static float projectedFov(float degrees, double mm) {
+        if (mm == 35 || !(mm > 0) || !Double.isFinite(mm)) return degrees;
         return (float) Math.toDegrees(2 * Math.atan(Math.tan(Math.toRadians(degrees / 2.0)) * 35 / mm));
     }
 
@@ -209,15 +216,21 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
     public double minimumDistance() { return spec().nearDm / 10.0; }
 
     /** 用户开启暗角才生效；内置镜头沿用原曲线，其余镜头收光圈时衰减。 */
-    public double vignetteStrength() {
+    public double vignetteStrength() { return vignetteStrength(mm); }
+    public double vignetteStrength(double focalMm) {
         var lens = spec();
         int closed = Math.max(0, aperture - lens.widest);
-        return mm == 35 ? lens.falloff : lens.falloff / (1 + closed * 0.35);
+        double strength = lens.isZoom() && focalMm != mm ? LensSpec.zoomFalloff(focalMm) : lens.falloff;
+        return mm == 35 ? strength : strength / (1 + closed * 0.35);
     }
 
     /** 弥散圈像素半径 = 此系数 × 物距与焦距平面之间的屈光度差。无穷远对应 0 屈光度。 */
     public double blurScale(double focusDistance, int imageWidth) {
-        double focal = mm / 1000.0;
+        return blurScale(focusDistance, imageWidth, mm);
+    }
+
+    public double blurScale(double focusDistance, int imageWidth, double focalMm) {
+        double focal = focalMm / 1000.0;
         double focus = Math.max(minimumDistance(), focusDistance);
         return focal * focal * imageWidth * 2.4 / (SENSOR_WIDTH_METERS * apertureValue() * (1 - focal / focus));
     }

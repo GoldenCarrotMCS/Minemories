@@ -33,6 +33,8 @@ final class RearScreen extends Screen {
     private HalfPress half;
     private Shot beforeClip;
     private final CameraPan pan = new CameraPan();
+    private double zoomMm;
+    private double projectedMm;
     private final TurnSmoother smoother = new TurnSmoother();
     private final java.util.Set<Integer> motionKeys = new java.util.HashSet<>();
     private net.minecraft.world.entity.LivingEntity subject;
@@ -125,6 +127,10 @@ final class RearScreen extends Screen {
     void confirm(Protocol.RearState value) {
         if (value.session() != session) return;
         var profile = value.camera().profile();
+        if (pan.active() && pan.zoom() && !profile.optics().spec().isZoom()) {
+            stopClip();
+            warn("变焦镜头已移除 · 运镜停止");
+        }
         if (half != null && !profile.equals(state.camera().profile())) releaseHalf();
         if (shot.aeLock() != null && (!Shot.canLock(profile) || state == null
                 || state.camera().profile().settings().meter() != profile.settings().meter()
@@ -191,21 +197,23 @@ final class RearScreen extends Screen {
         if (beforeClip != null) { warn("请先按 C 停止录制"); return; }
         if (!clipReady()) return;
         switch (key) {
-            case InputConstants.KEY_J, InputConstants.KEY_K -> {
+            case InputConstants.KEY_J, InputConstants.KEY_K, InputConstants.KEY_M -> {
                 freezeTurn();
                 var player = minecraft.player;
-                warn(pan.edit(key == InputConstants.KEY_J, new CameraPan.Angle(player.getYRot(), player.getXRot())));
+                var mark = CameraPan.Angle.mark(player.getYRot(), player.getXRot(), state.camera().profile().optics().spec());
+                warn(key == InputConstants.KEY_M ? pan.insert(mark) : pan.edit(key == InputConstants.KEY_J, mark));
             }
+            case InputConstants.KEY_U -> warn(pan.undo());
             case InputConstants.KEY_X -> {
                 pan.clear();
-                warn("已清除运镜起止点");
+                warn("已清除全部运镜点");
             }
             case InputConstants.KEY_T -> {
                 pan.cycle();
-                warn(pan.controls());
+                warn("整段 " + pan.seconds() + " 秒 · T 切换时长");
             }
             case InputConstants.KEY_P, InputConstants.KEY_N -> {
-                String problem = pan.problem();
+                String problem = pan.problem(state.camera().profile().optics().spec());
                 if (problem != null) { warn(problem); return; }
                 if (key == InputConstants.KEY_N) ClipCapture.begin(minecraft, this, pan);
                 else {
@@ -248,6 +256,7 @@ final class RearScreen extends Screen {
         if (beforeClip == null) return;
         boolean preview = pan.preview();
         pan.stop();
+        zoomMm = projectedMm = 0;
         smoother.reset();
         if (minecraft.player == null || minecraft.level == null || minecraft.gui.screen() != this) {
             beforeClip = null;
@@ -302,6 +311,7 @@ final class RearScreen extends Screen {
 
     private void change(Dial dial, int step) {
         if (dial == null || !CameraAimController.sameCamera(minecraft)) return;
+        if (dial == Dial.LENS && pan.active()) { warn("请停止运镜后再切换焦段"); return; }
         var stock = state.camera().profile().stock();
         if (dial == Dial.ISO && stock != FilmStock.INSTANT) {
             warn(stock.label() + " · 感光度固定");
@@ -508,6 +518,7 @@ final class RearScreen extends Screen {
         if (request.busy()) return true;
         switch (event.key()) {
             case InputConstants.KEY_H, InputConstants.KEY_J, InputConstants.KEY_K, InputConstants.KEY_T,
+                    InputConstants.KEY_M, InputConstants.KEY_U,
                     InputConstants.KEY_P, InputConstants.KEY_N, InputConstants.KEY_X, InputConstants.KEY_C -> {
                 if (motionKeys.add(event.key()) && !event.hasControlDownWithQuirk()) {
                     if (event.key() == InputConstants.KEY_C) toggleClip();
@@ -643,6 +654,7 @@ final class RearScreen extends Screen {
             if (GpuViewfinder.unavailable()) { stopClip(); warn("GPU 取景不可用，已停止运镜"); return; }
             var target = pan.sample(now);
             if (target == null) return;
+            zoomMm = target.zoomMm();
             turnBy(CameraPan.shortest(target.yaw() - player.getYRot()) / TurnSmoother.DEGREES,
                     (target.pitch() - player.getXRot()) / TurnSmoother.DEGREES);
             if (pan.finished(now)) stopClip();
@@ -651,6 +663,16 @@ final class RearScreen extends Screen {
             turnBy(delta.horizontal(), delta.vertical());
             if (!smoother.pending() && dragPoint == null) endDrag();
         }
+    }
+
+    // 世界投影可能早于本帧的转向更新。景深与暗角沿用投影时的焦距。
+    double projectionMm() {
+        projectedMm = zoomMm;
+        return projectedMm > 0 ? projectedMm : CameraAimController.focalLength();
+    }
+
+    double frameMm(int original) {
+        return projectedMm > 0 ? projectedMm : original;
     }
 
     private void freezeTurn() {
@@ -688,6 +710,13 @@ final class RearScreen extends Screen {
         if (beforeClip != null) {
             String rec = pan.preview() ? "预览  " + pan.elapsedSeconds(now) + " / " + pan.seconds() + " 秒 · P 停止"
                     : ClipCapture.label(now);
+            if (pan.active() && !pan.arming()) {
+                String progress = pan.segment(now) + "/" + pan.segments() + " 段";
+                if (zoomMm > 0) progress += " · " + Math.round(zoomMm) + "mm";
+                String full = rec + " · " + progress;
+                rec = font.width(full) <= live.w() - 8 ? full
+                        : (pan.preview() ? "预览 " : "REC ") + progress + " · C 停止";
+            }
             int x = width / 2 - font.width(rec) / 2;
             int y = live.y() + (layout.full() ? 8 : 4);
             g.fill(x - 4, y - 2, x + font.width(rec) + 4, y + 11, pan.preview() ? 0xe01c5957 : 0xe090221d);
@@ -761,24 +790,27 @@ final class RearScreen extends Screen {
             case SIZE -> shot.drive() == Shot.Drive.SINGLE ? "尺寸  HD / UHD / 4320p" : "多帧尺寸  HD / UHD";
             case GEAR -> "左键或 R 打开器材面板";
             case SHUTTER -> alert ? body.problem(1) : camera.frames() == 0 ? "左键或回车装卷" : "左键或回车拍摄 · " + shot.drive().title;
-            default -> alert ? body.problem(1) : pan.problem() == null ? pan.controls()
+            default -> alert ? body.problem(1) : pan.marked() ? pan.controls()
                     : "左拖 · 右选焦 · 空格半按 · I 沉浸 · C 录像 · " + steady + " · J/K 运镜";
         };
         if (font.width(info) > live.w()) {
             if (beforeClip != null) info = "C 停止";
-            else if (pan.problem() == null) info = "T " + pan.seconds() + "s · P 预览 · N 录制";
+            else if (pan.problem() == null) info = pan.segments() + "段 T " + pan.seconds() + "s · P 预览 · N 录制";
+            else if (pan.marked()) info = "J 起点 · M 加点 · U 撤销 · K 终点";
             else info = "C 录像 · " + steady + " · J/K 运镜";
         }
         g.centeredText(font, info, width / 2, y - 13, hover == null ? DIM : GOLD);
         var optics = camera.profile().optics();
         String summary = optics.summary();
         if (font.width(summary) > live.w()) summary = optics.mm() + " mm   " + optics.fNumber() + "   " + optics.speed();
+        if (zoomMm > 0) summary = "自动变焦 · " + Math.round(zoomMm) + " mm · " + optics.fNumber();
         if (height - bottom >= 38) g.centeredText(font, summary, width / 2, bottom + 5, WHITE);
         button(g, layout.gear(), "器材 / 装卷", mx, my, PANEL);
     }
 
     private void dial(GuiGraphicsExtractor g, Box b, Dial dial, Dial hover) {
         String value = Viewfinder.dialValue(dial, state.camera().profile(), state.dials());
+        if (dial == Dial.LENS && zoomMm > 0) value = Math.round(zoomMm) + " mm";
         boolean hot = dial == hover;
         g.fill(b.x(), b.y(), b.x() + b.w(), b.y() + b.h(), hot ? 0xff394a50 : PANEL);
         int grip = b.x() < width / 2 ? b.x() : b.x() + b.w() - 3;

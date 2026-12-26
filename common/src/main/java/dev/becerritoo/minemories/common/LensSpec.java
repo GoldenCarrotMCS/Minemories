@@ -30,6 +30,16 @@ public enum LensSpec {
         this.falloff = falloff;
     }
 
+    public boolean isZoom() {
+        return this == ZOOM_28 || this == ZOOM_40 || this == ZOOM_55 || this == ZOOM_70;
+    }
+
+    static double zoomFalloff(double mm) {
+        LensSpec a = mm <= 40 ? ZOOM_28 : mm <= 55 ? ZOOM_40 : ZOOM_55;
+        LensSpec b = mm <= 40 ? ZOOM_40 : mm <= 55 ? ZOOM_55 : ZOOM_70;
+        return a.falloff + (b.falloff - a.falloff) * (mm - a.mm) / (b.mm - a.mm);
+    }
+
     static LensSpec find(int mm) {
         for (var spec : ALL) if (spec.mm == mm) return spec;
         return null;

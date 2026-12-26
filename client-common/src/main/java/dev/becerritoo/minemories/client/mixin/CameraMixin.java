@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class CameraMixin {
     @Inject(method = "calculateFov", at = @At("RETURN"), cancellable = true)
     private void minemories$lensProjection(float partialTick, CallbackInfoReturnable<Float> result) {
-        int mm = CaptureManager.renderingLens(Minecraft.getInstance());
-        if (mm != 35) result.setReturnValue(Optics.fieldOfView(result.getReturnValue(), mm));
+        double mm = CaptureManager.renderingLens(Minecraft.getInstance());
+        if (mm != 35) result.setReturnValue(Optics.projectedFov(result.getReturnValue(), mm));
     }
 }

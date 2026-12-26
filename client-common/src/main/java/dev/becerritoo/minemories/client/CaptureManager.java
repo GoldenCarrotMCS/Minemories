@@ -96,11 +96,11 @@ public final class CaptureManager {
     }
 
     // 面板和定时快门触发时，玩家可能已放下相机。以拍摄令牌确定这一帧的视场。
-    public static int renderingLens(Minecraft client) {
+    public static double renderingLens(Minecraft client) {
         if (waitingForCleanFrame && !captureToken.isEmpty()) return PhotoProfile.fromToken(captureToken).optics().mm();
-        return (CameraAimController.isAimingCamera(client) || CameraAimController.rearActive(client))
-                && client.options.getCameraType().isFirstPerson()
-                ? CameraAimController.focalLength() : 35;
+        if (!client.options.getCameraType().isFirstPerson()) return 35;
+        if (client.gui.screen() instanceof RearScreen rear) return rear.projectionMm();
+        return CameraAimController.isAimingCamera(client) ? CameraAimController.focalLength() : 35;
     }
 
     /** 相机令牌只从世界帧采集。等待普通干净 F2 时也跳过 EVF，但保留帧尾截图时机。 */

@@ -235,6 +235,36 @@ class PhotoLabTest {
         }
     }
 
+    @Test void fractionalZoomDrivesWorldProjectionBlurAndVignetteWithoutChangingTheDial() {
+        var lens = new Optics(28, Optics.Mode.AUTO, 2, 2, 0);
+        var profile = new PhotoProfile(PhotoProfile.Lens.CLEAR, 0, 0, 0, true, lens);
+        var projection = new Matrix4f().setPerspective(1, 1, 256, .05f, true);
+        double previousFov = 180, previousBlur = 0, previousHyper = 0;
+        for (double mm = 28; mm <= 70; mm += .25) {
+            float fov = Optics.projectedFov(70, mm);
+            assertTrue(fov < previousFov);
+            previousFov = fov;
+            var data = ByteBuffer.allocate(96);
+            GpuViewfinder.parameters(data, profile, 0, 5, false, 1920, projection, true, mm);
+            GpuViewfinder.sensor(data.position(80), profile, 0, Shot.DEFAULT, 16.0 / 9, mm);
+            assertTrue(data.getFloat(32) > previousBlur);
+            previousBlur = data.getFloat(32);
+            assertTrue(data.getFloat(84) >= .109 && data.getFloat(84) <= .131);
+            double hyper = lens.depthRange(5, mm).hyperfocal();
+            assertTrue(hyper > previousHyper);
+            previousHyper = hyper;
+            if (mm == 28 || mm == 40 || mm == 55 || mm == 70) {
+                var stop = new Optics((int) mm, Optics.Mode.AUTO, 2, 2, 0);
+                assertEquals(Optics.fieldOfView(70, stop.mm()), fov);
+                assertEquals(stop.blurScale(5, 1920), previousBlur, 1e-4);
+                assertEquals(stop.vignetteStrength(), data.getFloat(84), 1e-6);
+            }
+        }
+        assertEquals(.1125, lens.vignetteStrength(47.5), 1e-8);
+        assertEquals(28, profile.optics().mm());
+        assertThrows(IllegalArgumentException.class, () -> new Optics(49, Optics.Mode.AUTO, 2, 2, 0));
+    }
+
     @Test void viewfinderReconstructsReversedDepthAndKeepsLockedFocusAcrossRecomposition() {
         var settings = new CaptureSettings(CaptureSettings.Meter.OFF, 5500, CaptureSettings.Focus.AFS, 50);
         var lens = new Optics(85, Optics.Mode.A, 0, 4, 0);

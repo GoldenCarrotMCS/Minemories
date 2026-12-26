@@ -102,8 +102,9 @@ class ClipWriterTest {
     @Test
     void preservesPanTimingAndEndpointOrderWhenMostFramesAreMissing() throws Exception {
         var pan = new CameraPan();
-        pan.edit(true, new CameraPan.Angle(170, 0));
-        pan.edit(false, new CameraPan.Angle(-170, 0));
+        pan.edit(true, new CameraPan.Angle(170, 0, 28));
+        pan.insert(new CameraPan.Angle(180, 15, 70));
+        pan.edit(false, new CameraPan.Angle(-170, 0, 40));
         pan.begin(false, 0);
         var writer = new ClipWriter(folder, CaptureOrientation.NORMAL, () -> Long.MAX_VALUE);
         long start = 9_000_000_000L;
@@ -113,8 +114,9 @@ class ClipWriterTest {
             var rgba = ByteBuffer.allocate(WIDTH * HEIGHT * 4);
             // 三个合成灰阶画面分别代表起点、中点和终点。
             for (long elapsed : new long[]{0, pan.duration() / 2, pan.duration() - 100_000_000L}) {
-                double yaw = pan.sample(start + elapsed).yaw();
-                java.util.Arrays.fill(rgba.array(), (byte) Math.round((yaw - 170) * 12));
+                var sample = pan.sample(start + elapsed);
+                assertEquals(elapsed == 0 ? 28 : elapsed == pan.duration() / 2 ? 70 : 40, sample.zoomMm());
+                java.util.Arrays.fill(rgba.array(), (byte) Math.round((sample.yaw() - 170) * 12));
                 assertTrue(writer.offer(ClipCapture.elapsedFrames(elapsed), rgba));
             }
         } finally {

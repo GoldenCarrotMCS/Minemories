@@ -86,14 +86,16 @@ public final class GpuViewfinder {
             return;
         }
         var source = client.gameRenderer.mainRenderTarget();
-        Shot shot = client.gui.screen() instanceof RearScreen screen ? screen.shot() : null;
+        RearScreen rear = client.gui.screen() instanceof RearScreen screen ? screen : null;
+        Shot shot = rear == null ? null : rear.shot();
         ViewfinderMeter.render(source, shot);
         if (unavailable) return;
         try {
             var sample = ViewfinderMeter.sample();
             var profile = status.profile();
             double live = sample == null ? 0 : sample.correction();
-            draw(source, projection, profile, client.gui.screen() instanceof RearScreen rear ? rear.layout() : null,
+            int mm = profile.optics().mm();
+            draw(source, projection, profile, rear == null ? mm : rear.frameMm(mm), rear == null ? null : rear.layout(),
                     shot, shot == null ? live : shot.correction(live),
                     CameraAimController.focusSnapshot().target(profile.settings()), CameraAimController.display() == 0);
         } catch (RuntimeException failure) {
@@ -104,7 +106,7 @@ public final class GpuViewfinder {
         }
     }
 
-    private static void draw(RenderTarget source, Matrix4f projection, PhotoProfile profile, RearLayout rear,
+    private static void draw(RenderTarget source, Matrix4f projection, PhotoProfile profile, double focalMm, RearLayout rear,
                              Shot shot, double correction, double focus, boolean peak) {
         if (!source.hasDepth() || source.getDepthTextureView() == null || source.getColorTextureView() == null
                 || source.getColorTexture().getFormat() != GpuFormat.RGBA8_UNORM)
@@ -125,24 +127,28 @@ public final class GpuViewfinder {
             double aspect = source.width / (double) source.height;
             float w = (float) (1 / Shot.DEFAULT.spanX(aspect)), h = (float) (1 / Shot.DEFAULT.spanY(aspect));
             parameters(DATA.clear(), profile, correction, focus, false, source.width, projection,
-                    device.getDeviceInfo().isZZeroToOne());
+                    device.getDeviceInfo().isZZeroToOne(), focalMm);
             DATA.putFloat((1 - w) / 2).putFloat((1 - h) / 2).putFloat(w).putFloat(h);
-            sensor(DATA, profile, correction, Shot.DEFAULT, aspect);
+            sensor(DATA, profile, correction, Shot.DEFAULT, aspect, focalMm);
             pass(source, target, compiled, FilterMode.LINEAR);
         });
         parameters(DATA.clear(), profile, correction, focus, peak, source.width, projection,
-                device.getDeviceInfo().isZZeroToOne());
+                device.getDeviceInfo().isZZeroToOne(), focalMm);
         if (rear == null) DATA.putFloat(0).putFloat(0).putFloat(1).putFloat(1);
         else rear.writeViewport(DATA);
-        sensor(DATA, profile, correction, shot, source.width / (double) source.height);
+        sensor(DATA, profile, correction, shot, source.width / (double) source.height, focalMm);
         pass(source, output, compiled);
         source.copyColorFrom(output);
     }
 
     static void sensor(ByteBuffer data, PhotoProfile profile, double correction, Shot shot, double aspect) {
+        sensor(data, profile, correction, shot, aspect, profile.optics().mm());
+    }
+
+    static void sensor(ByteBuffer data, PhotoProfile profile, double correction, Shot shot, double aspect, double focalMm) {
         var response = SensorResponse.of(profile, correction, FilmProcess.NORMAL, false);
         data.putFloat((float) response.shoulder())
-                .putFloat(profile.vignette() ? (float) profile.optics().vignetteStrength() : 0)
+                .putFloat(profile.vignette() ? (float) profile.optics().vignetteStrength(focalMm) : 0)
                 .putFloat(shot == null ? 1 : (float) shot.spanX(aspect))
                 .putFloat(shot == null ? 1 : (float) shot.spanY(aspect));
     }
@@ -185,6 +191,11 @@ public final class GpuViewfinder {
     /** 与 viewfinder.fsh 的前四个 std140 vec4 同序。 */
     static void parameters(ByteBuffer data, PhotoProfile profile, double correction, double target, boolean peak,
                            int width, Matrix4f projection, boolean zeroToOne) {
+        parameters(data, profile, correction, target, peak, width, projection, zeroToOne, profile.optics().mm());
+    }
+
+    static void parameters(ByteBuffer data, PhotoProfile profile, double correction, double target, boolean peak,
+                           int width, Matrix4f projection, boolean zeroToOne, double focalMm) {
         var depth = DepthProjection.from(projection, zeroToOne);
         Optics lens = profile.optics();
         boolean known = target > 0;
@@ -193,7 +204,7 @@ public final class GpuViewfinder {
                 .putFloat((float) profile.whiteBalanceBlue()).putFloat(peak && known ? 1 : 0);
         data.putFloat(depth.scale()).putFloat(depth.offset())
                 .putFloat((float) (1 / lens.minimumDistance())).putFloat((float) (1 / focus));
-        data.putFloat((float) lens.blurScale(focus, width)).putFloat(known && lens.depthOfField(profile.settings())
+        data.putFloat((float) lens.blurScale(focus, width, focalMm)).putFloat(known && lens.depthOfField(profile.settings())
                 ? Optics.MAX_BLUR_RADIUS : 0).putFloat(profile.lens().ordinal()).putFloat(profile.stock().ordinal());
         data.putFloat(0.08f).putFloat(0.75f).putFloat(0.10f).putFloat(0.24f); // 峰值：屈光度、像素、对比度起止
     }
