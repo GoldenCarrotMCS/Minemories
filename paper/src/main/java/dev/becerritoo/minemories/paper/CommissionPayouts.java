@@ -46,7 +46,8 @@ final class CommissionPayouts {
     }
 
     private boolean eligible(Player player, String key) {
-        return player.isOnline() && !plugin.isBanned(player.getUniqueId()) && Access.COMMISSION.allowed(player)
+        return player.isOnline() && Bukkit.getPlayer(player.getUniqueId()) == player
+                && !plugin.isBanned(player.getUniqueId()) && Access.COMMISSION.allowed(player)
                 && (!key.endsWith("-career") || plugin.career.enabled() && Access.CAREER.allowed(player))
                 && (!plugin.settings().requireAuthMe() || plugin.isAuthenticated(player));
     }

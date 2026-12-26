@@ -137,10 +137,17 @@ class ProjectionLoadTest {
         assertEquals(1, old.size());
         assertEquals(Video.FRAME, old.getFirst().kind());
         assertEquals(2, old.getFirst().value());
+        // Show.seek 在控制操作时重建发送进度。实际显示由时钟决定，最后发送的是预取帧。
+        targets = targets.stream().map(t -> new Target(new Stream(), t.buffered(), t.send())).toList();
+        modern.clear();
+        old.clear();
         var resumed = new Video.Clock(60, 3, 51_000_000L, false, true);
         broadcast.tick(wall, frames, resumed, 1_000_000_000L, targets);
-        assertEquals(0, modern.getLast().value());
-        assertEquals(0, old.getLast().value());
+        assertEquals(resumed, Video.Clock.decode(modern.getFirst()));
+        assertEquals(0, resumed.frame(0));
+        assertEquals(List.of(0, 1, 2), modern.stream().filter(p -> p.kind() == Video.BUFFER).map(Video::value).toList());
+        assertEquals(1, old.size());
+        assertEquals(0, old.getFirst().value());
         broadcast.tick(wall, frames, resumed, 1_050_000_000L, List.of());
         assertEquals(0, broadcast.bytes);
     }

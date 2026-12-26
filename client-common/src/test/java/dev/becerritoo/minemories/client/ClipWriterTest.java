@@ -1,5 +1,6 @@
 package dev.becerritoo.minemories.client;
 
+import dev.becerritoo.minemories.common.Video;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.nio.ByteBuffer;
@@ -19,6 +20,29 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ClipWriterTest {
     @TempDir Path folder;
+
+    @Test void pausedLoopDisplaysClockFrameEvenWhenLaterFramesAreAlreadyDecoded() throws Exception {
+        var buffer = new PlaybackBuffer(java.util.UUID.randomUUID(), Runnable::run);
+        buffer.sync(new Video.Clock(60, 3, 34_000_000L, true, true), 0L);
+        for (int index : new int[]{2, 0, 1}) {
+            var image = new BufferedImage(Video.WIDTH, Video.HEIGHT, BufferedImage.TYPE_INT_RGB);
+            var graphics = image.createGraphics();
+            try {
+                int gray = 30 + 90 * index;
+                graphics.setColor(new java.awt.Color(gray, gray, gray));
+                graphics.fillRect(0, 0, Video.WIDTH, Video.HEIGHT);
+            } finally { graphics.dispose(); }
+            buffer.offer(index, Video.jpeg(image));
+        }
+        assertEquals(210, buffer.poll(0L)[0] & 255, 2);
+        assertNull(buffer.poll(900_000_000L));
+        buffer.sync(new Video.Clock(60, 3, 51_000_000L, false, true), 1_000_000_000L);
+        assertEquals(30, buffer.poll(1_000_000_000L)[0] & 255, 2);
+        assertEquals(120, buffer.poll(1_017_000_000L)[0] & 255, 2);
+        assertEquals(210, buffer.poll(1_034_000_000L)[0] & 255, 2);
+        assertEquals(30, buffer.poll(1_050_000_000L)[0] & 255, 2);
+        buffer.clear();
+    }
 
     @Test void blackRecordingIsKeptAndItsLinkOpensOnlyTheRecordingDirectory() throws Exception {
         var writer = new ClipWriter(folder.resolve("相机 clips"), CaptureOrientation.NORMAL, () -> Long.MAX_VALUE);
