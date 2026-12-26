@@ -79,12 +79,12 @@ final class PhotoCommissionService {
         var subject = rules.subject(day);
         var grade = info.grade();
         if (grade == null) {
-            player.sendMessage("§e" + subject.title() + " · 未核验到主体。接单后将无遮挡的目标放在中央或三分交点，距离不超过 "
+            player.sendMessage("§e" + subject.title + " · 未核验到主体。接单后将无遮挡的目标放在中央或三分交点，距离不超过 "
                     + rules.distance() + " 格。代拍需开启实体渲染。");
             return;
         }
         int gold = rules.reward(grade.total());
-        player.sendMessage("§6" + subject.title() + " · §f" + grade.summary());
+        player.sendMessage("§6" + subject.title + " · §f" + grade.summary());
         if (gold == 0) player.sendMessage("§e还差 " + (rules.minimum() - grade.total()) + " 分 · " + grade.hint());
         else if (store.completeCareer(player.getUniqueId(), key, photo, info.captured(), new CameraStore.Award(subject, grade, gold)))
             player.sendMessage("§a职业委托达标 · /minemories commission 领取 " + gold + " 个金锭");
@@ -99,7 +99,7 @@ final class PhotoCommissionService {
         var state = store.commissionState(id, key);
         var award = state.completed() ? store.award(id, key).orElse(null) : null;
         var subject = award == null ? rules.subject(today) : award.subject();
-        String title = "职业委托 · " + subject.title();
+        String title = "职业委托 · " + subject.title;
         if (award != null) {
             var item = icon(state.claimed() ? Material.LIME_DYE : Material.GOLD_INGOT, title, award.grade().summary(),
                     (state.claimed() ? "已领取 " : "点击领取 ") + award.gold() + " 个金锭", "服务器午夜轮换");

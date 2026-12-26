@@ -55,8 +55,10 @@ jobs:
           log = Path(os.environ["RUNNER_TEMP"]) / "build.log"
           if log.exists():
               lines = log.read_text(errors="replace").splitlines()
+              seen = set()
               for i, line in enumerate(lines):
-                  if re.search(r"\.java:\d+: error:|Execution failed for task|^What went wrong:|^> Task .* FAILED", line):
+                  if line not in seen and re.search(r"\.java:\d+: error:|^Execution failed for task|^What went wrong:|^> Task .* FAILED", line):
+                      seen.add(line)
                       print("::error::" + " ".join(lines[i:i+5])[:600])
           PY
 
