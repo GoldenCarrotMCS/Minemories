@@ -79,6 +79,7 @@ public final class GpuViewfinder {
     }
 
     public static void render(Minecraft client, Matrix4f projection) {
+        ClipCapture.check(client);
         var status = CameraAimController.status();
         if (status == null || !CameraAimController.visible(client)) {
             if (output != null || uniforms != null || unavailable) release();
@@ -96,6 +97,7 @@ public final class GpuViewfinder {
                     shot, shot == null ? live : shot.correction(live),
                     CameraAimController.focusSnapshot().target(profile.settings()), CameraAimController.display() == 0);
         } catch (RuntimeException failure) {
+            ClipCapture.stop();
             unavailable = true;
             freeBuffers();
             System.getLogger("Minemories").log(System.Logger.Level.WARNING, "GPU 取景不可用，保留原画与测光", failure);
@@ -118,6 +120,16 @@ public final class GpuViewfinder {
                     GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, DATA.capacity());
         }
         calibrate(source, compiled);
+        if (rear != null) ClipCapture.render(target -> {
+            // 用同一个世界颜色和深度独立显影。扩大视口以截取中央 16:9，峰值和 GUI 不入片。
+            double aspect = source.width / (double) source.height;
+            float w = (float) (1 / Shot.DEFAULT.spanX(aspect)), h = (float) (1 / Shot.DEFAULT.spanY(aspect));
+            parameters(DATA.clear(), profile, correction, focus, false, source.width, projection,
+                    device.getDeviceInfo().isZZeroToOne());
+            DATA.putFloat((1 - w) / 2).putFloat((1 - h) / 2).putFloat(w).putFloat(h);
+            sensor(DATA, profile, correction, Shot.DEFAULT, aspect);
+            pass(source, target, compiled, FilterMode.LINEAR);
+        });
         parameters(DATA.clear(), profile, correction, focus, peak, source.width, projection,
                 device.getDeviceInfo().isZZeroToOne());
         if (rear == null) DATA.putFloat(0).putFloat(0).putFloat(1).putFloat(1);
@@ -152,13 +164,18 @@ public final class GpuViewfinder {
     }
 
     private static void pass(RenderTarget source, RenderTarget destination, com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline compiled) {
+        pass(source, destination, compiled, FilterMode.NEAREST);
+    }
+
+    private static void pass(RenderTarget source, RenderTarget destination,
+                             com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline compiled, FilterMode filter) {
         var encoder = RenderSystem.getDevice().createCommandEncoder();
         encoder.writeToBuffer(uniforms.slice(), DATA.flip());
         var nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
         try (var pass = encoder.createRenderPass(() -> "Minemories EVF", destination.getColorTextureView(), Optional.empty())) {
             pass.setPipeline(compiled);
             RenderSystem.bindDefaultUniforms(pass);
-            pass.setUniform("Scene", source.getColorTextureView(), nearest);
+            pass.setUniform("Scene", source.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(filter));
             pass.setUniform("SceneDepth", source.getDepthTextureView(), nearest);
             pass.setUniform("ViewfinderConfig", uniforms);
             pass.draw(3, 1, 0, 0);
@@ -182,6 +199,7 @@ public final class GpuViewfinder {
     }
 
     public static void release() {
+        ClipCapture.stop();
         unavailable = false;
         freeBuffers();
         ViewfinderMeter.release();

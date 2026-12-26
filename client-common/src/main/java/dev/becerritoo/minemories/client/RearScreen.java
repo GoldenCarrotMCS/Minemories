@@ -31,6 +31,8 @@ final class RearScreen extends Screen {
     private MouseButtonEvent dragPoint;
     private boolean immersive, previousFull, ignoreWarp, immersionKey;
     private HalfPress half;
+    private Shot beforeClip;
+    private boolean clipKey;
     private net.minecraft.world.entity.LivingEntity subject;
     private RearRequest.Snapshot requestedShot;
     private ViewfinderMeter.Reference halfReference;
@@ -39,7 +41,7 @@ final class RearScreen extends Screen {
     private Shot shot = Shot.DEFAULT;
     private String notice;
     private long noticeUntil;
-    private void warn(String message) {
+    void warn(String message) {
         notice = message;
         noticeUntil = System.nanoTime() + 3_000_000_000L;
     }
@@ -70,6 +72,7 @@ final class RearScreen extends Screen {
             if (layout.full()) warn(key == InputConstants.KEY_V ? displayTitle() : gridTitle());
             return;
         }
+        if (beforeClip != null) { warn("录制时固定为 16:9"); return; }
         var formats = Shot.Format.values();
         configure(new Shot(formats[(shot.format().ordinal() + 1) % formats.length], shot.scale(), shot.drive(), .5, .5, -1));
         if (layout.full()) warn(shot.format().title + " · " + shot.width() + "×" + shot.height());
@@ -156,7 +159,41 @@ final class RearScreen extends Screen {
     @Override public boolean isPauseScreen() { return false; }
     @Override public void extractBackground(GuiGraphicsExtractor g, int mx, int my, float partial) { }
 
+    private void toggleClip() {
+        if (beforeClip != null) {
+            ClipCapture.stop();
+            return;
+        }
+        if (half != null || waitingSince != 0) { warn("请松开半按，等待拨盘确认"); return; }
+        ClipCapture.begin(minecraft, this);
+    }
+
+    void clipStarted() {
+        beforeClip = shot;
+        Shot wide = shot.format() == Shot.Format.WIDE ? shot : Shot.DEFAULT.exposure(shot.aeLock());
+        configure(new Shot(Shot.Format.WIDE, 1, Shot.Drive.SINGLE, wide.u(), wide.v(), wide.lock(), wide.aeLock()));
+        var source = minecraft.gameRenderer.mainRenderTarget();
+        warn(source.width < MjpegAvi.WIDTH || source.height < MjpegAvi.HEIGHT
+                ? "本地无声 · 当前窗口放大至 1080p" : "本地无声短片 · 1080p 24 FPS");
+    }
+
+    void clipStopped() {
+        if (beforeClip == null) return;
+        if (minecraft.player == null || minecraft.level == null || minecraft.gui.screen() != this) {
+            beforeClip = null;
+            return;
+        }
+        releaseHalf();
+        Shot original = beforeClip;
+        beforeClip = null;
+        // 录制中可能切换了光学档位，不能恢复已经无效的曝光锁。
+        configure(original.exposure(original.aeLock() != null && original.aeLock().equals(shot.aeLock())
+                ? original.aeLock() : null));
+        warn("正在保存短片…");
+    }
+
     @Override public void removed() {
+        if (beforeClip != null) ClipCapture.stop();
         releaseMouse();
         subject = null;
         half = null;
@@ -167,6 +204,7 @@ final class RearScreen extends Screen {
     }
 
     @Override public void tick() {
+        ClipCapture.check(minecraft);
         long now = System.nanoTime();
         if (request.busy()) {
             if (request.expired(now)) {
@@ -206,10 +244,12 @@ final class RearScreen extends Screen {
     }
 
     private void equipment() {
+        if (beforeClip != null) { warn("请先按 C 停止录制"); return; }
         finish(RearAction.PANEL);
     }
 
     void pressShutter() {
+        if (beforeClip != null) { ClipCapture.stop(); return; }
         if (finished || request.busy()) return;
         if (dragPoint != null || turned) endDrag();
         if (subject != null && CameraAimController.sameCamera(minecraft)) followSubject();
@@ -224,6 +264,7 @@ final class RearScreen extends Screen {
     }
 
     private void output(RearLayout.Button button, int step) {
+        if (beforeClip != null) { warn("录制时固定为 1080p 24 FPS"); return; }
         if (button == RearLayout.Button.DRIVE) {
             if (shot.large()) { warn("4320p 仅限单张，请先将尺寸切回 HD 或 UHD"); return; }
             configure(shot.driveStep(step));
@@ -300,7 +341,7 @@ final class RearScreen extends Screen {
             ignoreWarp = true;
             // MouseHandler.grabMouse() 会关闭当前 Screen。这里仅切换 SDL 相对模式。
             InputConstants.grabMouse(window, window.getScreenWidth() * .5, window.getScreenHeight() * .5);
-            warn("右键半按 · 左键拍摄 · Esc 返回");
+            warn(beforeClip == null ? "右键半按 · 左键拍摄 · C 录像 · Esc 返回" : "右键半按 · C 停止 · Esc 返回");
         }
     }
 
@@ -383,6 +424,7 @@ final class RearScreen extends Screen {
     }
 
     @Override public boolean keyReleased(KeyEvent event) {
+        if (event.key() == InputConstants.KEY_C) { clipKey = false; return true; }
         if (event.key() == InputConstants.KEY_I) { immersionKey = false; return true; }
         if (event.key() == InputConstants.KEY_SPACE) {
             if (half != null && !half.mouse()) releaseHalf();
@@ -393,6 +435,11 @@ final class RearScreen extends Screen {
 
     @Override public boolean keyPressed(KeyEvent event) {
         if (request.busy()) return true;
+        if (event.key() == InputConstants.KEY_C) {
+            if (!clipKey && !event.hasControlDownWithQuirk()) toggleClip();
+            clipKey = true;
+            return true;
+        }
         if (event.key() == InputConstants.KEY_I) {
             if (!immersionKey && CameraAimController.sameCamera(minecraft)) toggleImmersion();
             immersionKey = true;
@@ -404,6 +451,7 @@ final class RearScreen extends Screen {
         if (event.key() == InputConstants.KEY_L) { toggleExposure(); return true; }
         if (event.key() == InputConstants.KEY_R) { equipment(); return true; }
         if (event.key() == InputConstants.KEY_O) {
+            if (beforeClip != null) { warn("请在录制前调整方向"); return true; }
             var config = MinemoriesClient.config();
             var modes = CaptureOrientation.values();
             config.cameraOrientation = modes[(config.cameraOrientation.ordinal() + 1) % modes.length];
@@ -519,11 +567,18 @@ final class RearScreen extends Screen {
         if (!layout.full()) body(g, live, mx, my);
         Viewfinder.rear(minecraft, g, live);
         long now = System.nanoTime();
+        if (beforeClip != null) {
+            String rec = ClipCapture.label(now);
+            int x = width / 2 - font.width(rec) / 2;
+            int y = live.y() + (layout.full() ? 8 : 4);
+            g.fill(x - 4, y - 2, x + font.width(rec) + 4, y + 11, 0xe090221d);
+            g.text(font, rec, x, y, WHITE, false);
+        }
         String feedback = notice != null && now < noticeUntil ? notice
                 : waitingSince != 0 && now - waitingSince > 200_000_000L ? "等待拨盘确认…" : null;
         if (request.busy()) feedback = request.shooting() ? "等待快门确认…" : "正在打开器材面板…";
         if (feedback != null) {
-            int half = font.width(feedback) / 2 + 6, y = live.y() + (layout.full() ? 36 : 15);
+            int half = font.width(feedback) / 2 + 6, y = live.y() + (layout.full() ? 36 : beforeClip != null ? 26 : 15);
             g.fill(width / 2 - half, y - 8, width / 2 + half, y + 8, 0xe0101418);
             g.centeredText(font, feedback, width / 2, y - 4, GOLD);
         }
@@ -536,7 +591,7 @@ final class RearScreen extends Screen {
         }
         if (immersive) return;
         button(g, layout.viewSwitch(), layout.full() ? "返回机背" : "全屏 EVF", mx, my, PANEL);
-        String label = request.shooting() ? "等待确认…" : maintenance()
+        String label = beforeClip != null ? "■  停止" : request.shooting() ? "等待确认…" : maintenance()
                 ? bodyState.body().charge() == 0 ? "请充电" : "请换卡"
                 : state.camera().frames() == 0 ? "请装卷" : "●  快门";
         button(g, layout.shutter(), label, mx, my, 0xffab4333);
@@ -574,18 +629,18 @@ final class RearScreen extends Screen {
         button(g, layout.aid(0), displayTitle(), mx, my, PANEL);
         button(g, layout.aid(1), gridTitle(), mx, my, PANEL);
         button(g, layout.aid(2), shot.format().title, mx, my, PANEL);
-        button(g, layout.drive(), shot.large() ? "仅单张" : shot.drive().title, mx, my, PANEL);
-        button(g, layout.size(), shot.sizeTitle(), mx, my, PANEL);
+        button(g, layout.drive(), beforeClip != null ? "24 FPS" : shot.large() ? "仅单张" : shot.drive().title, mx, my, PANEL);
+        button(g, layout.size(), beforeClip != null ? "1080p" : shot.sizeTitle(), mx, my, PANEL);
         for (int i = 0; i < 8; i++) {
             dial(g, layout.dial(false, i), RearLayout.LEFT[i], hover);
             dial(g, layout.dial(true, i), RearLayout.RIGHT[i], hover);
         }
-        String info = hover != null ? hover.label + "  左＋ 右－ / 滚轮" : switch (layout.buttonAt(mx, my)) {
+        String info = beforeClip != null ? "本地短片 · C 停止" : hover != null ? hover.label + "  左＋ 右－ / 滚轮" : switch (layout.buttonAt(mx, my)) {
             case DRIVE -> shot.large() ? "多帧请先降低尺寸" : "拍摄模式  左＋ 右－ / 滚轮";
             case SIZE -> shot.drive() == Shot.Drive.SINGLE ? "尺寸  HD / UHD / 4320p" : "多帧尺寸  HD / UHD";
             case GEAR -> "左键或 R 打开器材面板";
             case SHUTTER -> alert ? body.problem(1) : camera.frames() == 0 ? "左键或回车装卷" : "左键或回车拍摄 · " + shot.drive().title;
-            default -> alert ? body.problem(1) : "左拖 · 右选焦 · 空格半按 · I 沉浸";
+            default -> alert ? body.problem(1) : "左拖 · 右选焦 · 空格半按 · I 沉浸 · C 录像";
         };
         g.centeredText(font, info, width / 2, y - 13, hover == null ? DIM : GOLD);
         var optics = camera.profile().optics();

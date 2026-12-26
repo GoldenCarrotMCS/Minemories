@@ -22,6 +22,18 @@ jobs:
       - name: 测试并构建四个平台和资源包
         run: ./gradlew clean test release --stacktrace
 
+      - name: 解码并检查本地短片样片
+        shell: bash
+        run: |
+          if ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffprobe -v error -count_frames -show_streams -of json fabric/build/verification/mira.avi |
+            jq -e '(.streams | length) == 1 and (.streams[0] |
+              .codec_name == "mjpeg" and .width == 1920 and .height == 1080 and
+              .r_frame_rate == "24/1" and .nb_read_frames == "24" and (.duration | tonumber) == 1)'
+
       - name: 检查发行文件是否齐全
         shell: bash
         run: |

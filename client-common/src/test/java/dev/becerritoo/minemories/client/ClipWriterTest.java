@@ -1,0 +1,139 @@
+package dev.becerritoo.minemories.client;
+
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import javax.imageio.ImageIO;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import static dev.becerritoo.minemories.client.MjpegAvi.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class ClipWriterTest {
+    @TempDir Path folder;
+
+    @Test
+    void usesWallTimeAndLimitsDurationToThirtySeconds() {
+        assertEquals(0, ClipCapture.elapsedFrames(41_666_666L));
+        assertEquals(1, ClipCapture.elapsedFrames(41_666_667L));
+        assertEquals(1, ClipCapture.durationFrames(1));
+        assertEquals(1, ClipCapture.durationFrames(41_666_666L));
+        assertEquals(2, ClipCapture.durationFrames(41_666_667L));
+        assertEquals(24, ClipCapture.durationFrames(1_000_000_000L));
+        assertEquals(719, ClipCapture.elapsedFrames(29_999_999_999L));
+        assertEquals(720, ClipCapture.elapsedFrames(30_000_000_000L));
+        assertEquals(720, ClipCapture.durationFrames(Long.MAX_VALUE));
+    }
+
+    @Test
+    void combinesGpuRowOrderAndCameraOrientationOnce() {
+        var image = new BufferedImage(2, 2, BufferedImage.TYPE_3BYTE_BGR);
+        byte[] rgba = {1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0, 10, 11, 12, 0};
+        ClipWriter.convert(rgba, image, CaptureOrientation.NORMAL);
+        assertEquals(0xff070809, image.getRGB(0, 0));
+        assertEquals(0xff040506, image.getRGB(1, 1));
+        ClipWriter.convert(rgba, image, CaptureOrientation.FLIP_Y);
+        assertEquals(0xff010203, image.getRGB(0, 0));
+        ClipWriter.convert(rgba, image, CaptureOrientation.ROTATE_180);
+        assertEquals(0xff040506, image.getRGB(0, 0));
+        assertEquals(0xff070809, image.getRGB(1, 1));
+    }
+
+    @Test
+    void streamsRealJpegsAndPadsMissingFramesWithoutSpeedingUp() throws Exception {
+        var writer = new ClipWriter(folder, CaptureOrientation.NORMAL, () -> Long.MAX_VALUE);
+        try {
+            writer.ready.get(10, TimeUnit.SECONDS);
+            var rgba = ByteBuffer.allocate(WIDTH * HEIGHT * 4);
+            for (int i = 0; i < rgba.capacity(); i += 4) rgba.put(i, (byte) 255);
+            assertTrue(writer.offer(1, rgba));
+            for (int i = 0; i < rgba.capacity(); i += 4) rgba.putInt(i, 0x0000ffff);
+            assertTrue(writer.offer(12, rgba));
+            assertFalse(writer.offer(720, rgba));
+        } finally {
+            writer.stop(24);
+            writer.stop(25);
+        }
+        var result = writer.result.get(10, TimeUnit.SECONDS);
+        assertEquals(24, result.frames());
+        assertEquals(22, result.repeated());
+        assertFalse(result.storageFull());
+        var video = ByteBuffer.wrap(Files.readAllBytes(result.path())).order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals("RIFF", tag(video, 0));
+        assertEquals(video.limit() - 8, video.getInt(4));
+        assertEquals("AVI ", tag(video, 8));
+        assertEquals(24, video.getInt(48));
+        assertEquals(1, video.getInt(56));
+        assertEquals(WIDTH, video.getInt(64));
+        assertEquals(HEIGHT, video.getInt(68));
+        assertEquals("MJPG", tag(video, 112));
+        assertEquals(1, video.getInt(128));
+        assertEquals(FPS, video.getInt(132));
+        assertEquals(24, video.getInt(140));
+        assertEquals("movi", tag(video, 220));
+        int idx = 220 + video.getInt(216);
+        assertEquals("idx1", tag(video, idx));
+        assertEquals(24 * 16, video.getInt(idx + 4));
+        for (int n : new int[]{0, 11, 12, 23}) {
+            int entry = idx + 8 + 16 * n;
+            int chunk = 220 + video.getInt(entry + 8);
+            assertEquals("00dc", tag(video, chunk));
+            assertEquals(0, chunk % 2);
+            assertEquals(video.getInt(entry + 12), video.getInt(chunk + 4));
+            var image = ImageIO.read(new ByteArrayInputStream(video.array(), chunk + 8, video.getInt(chunk + 4)));
+            assertEquals(WIDTH, image.getWidth());
+            assertEquals(HEIGHT, image.getHeight());
+            int rgb = image.getRGB(100, 100);
+            assertTrue(n < 12 ? (rgb >> 16 & 255) > 240 : (rgb & 255) > 240);
+        }
+        // 仅供 CI 使用独立解码器验证，样片不进入发行包。
+        var directory = Files.createDirectories(Path.of("build", "verification"));
+        Files.copy(result.path(), directory.resolve("mira.avi"), StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private static String tag(ByteBuffer bytes, int offset) {
+        return new String(bytes.array(), offset, 4, StandardCharsets.US_ASCII);
+    }
+
+    @Test
+    void keepsCompleteChunksWhenDiskRunsLowAndPadsOddSizes() throws Exception {
+        var free = new AtomicLong(Long.MAX_VALUE);
+        Path path;
+        try (var avi = new MjpegAvi(folder, free::get)) {
+            assertTrue(avi.append(new byte[]{1, 2, 3}));
+            free.set(RESERVE);
+            assertFalse(avi.append(new byte[]{4, 5}));
+            path = avi.finish();
+        }
+        var data = ByteBuffer.wrap(Files.readAllBytes(path)).order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(1, data.getInt(48));
+        assertEquals(3, data.getInt(228));
+        assertEquals(0, data.get(235));
+        assertEquals("idx1", tag(data, 236));
+        assertEquals(4, data.getInt(252));
+        assertEquals(3, data.getInt(256));
+    }
+
+    @Test
+    void rejectsLowDiskAndDiscardsEmptyOrAbortedClips() throws Exception {
+        var denied = new ClipWriter(folder, CaptureOrientation.NORMAL, () -> 0);
+        var result = denied.result.get(10, TimeUnit.SECONDS);
+        assertTrue(result.storageFull());
+        assertNull(result.path());
+        var empty = new ClipWriter(folder, CaptureOrientation.NORMAL, () -> Long.MAX_VALUE);
+        empty.stop(1);
+        assertNull(empty.result.get(10, TimeUnit.SECONDS).path());
+        try (var avi = new MjpegAvi(folder, () -> Long.MAX_VALUE)) {
+            assertTrue(avi.append(new byte[32]));
+        }
+        try (var paths = Files.list(folder)) { assertEquals(0, paths.count()); }
+    }
+}
