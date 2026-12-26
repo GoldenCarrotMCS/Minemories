@@ -121,7 +121,7 @@ final class ServerSceneRenderer {
         return result;
     }
 
-    private static double verticalSlope(PhotoProfile profile) {
+    static double verticalSlope(PhotoProfile profile) {
         return Math.tan(Math.toRadians(35)) / profile.optics().zoom();
     }
 

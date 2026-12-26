@@ -109,11 +109,11 @@ final class ServerCaptureService implements AutoCloseable {
             return;
         }
         active = true;
-        sample(pending, 0, new ArrayList<>(), null, pending.profile());
+        sample(pending, 0, new ArrayList<>(), null, pending.profile(), null);
     }
 
     private void sample(PendingCapture pending, int index, List<BufferedImage> frames,
-                        CameraService.CaptureReservation previous, PhotoProfile initial) {
+                        CameraService.CaptureReservation previous, PhotoProfile initial, CameraStore.ShotInfo first) {
         if (closed) return;
         try {
             Player player = pending.session();
@@ -136,7 +136,7 @@ final class ServerCaptureService implements AutoCloseable {
                 finishFailure(pending, "请在曝光期间保持手持同一台相机。");
                 return;
             }
-            renderSample(player, pending, index, frames, shot, profile);
+            renderSample(player, pending, index, frames, shot, profile, first);
         } catch (RuntimeException failure) {
             plugin.getLogger().warning("曝光失败：" + safeMessage(failure));
             finishFailure(pending, "无法继续曝光，请稍后重试。");
@@ -144,7 +144,7 @@ final class ServerCaptureService implements AutoCloseable {
     }
 
     private void renderSample(Player player, PendingCapture pending, int index, List<BufferedImage> frames,
-                              CameraService.CaptureReservation shot, PhotoProfile profile) {
+                              CameraService.CaptureReservation shot, PhotoProfile profile, CameraStore.ShotInfo first) {
         Location location = pending.anchor() == null ? player.getLocation() : pending.anchor();
         UUID worldId = player.getWorld().getUID();
         String playerName = player.getName();
@@ -158,7 +158,9 @@ final class ServerCaptureService implements AutoCloseable {
         CameraStore.ShotInfo info;
         ServerSceneRenderer.Scene scene;
         try {
-            info = CameraService.shotInfo(player, location, profile);
+            // 堆栈合成沿用第一帧的时间与核验结果。连拍每张都是独立快门。
+            info = first != null ? first : cameras.shotInfo(player,
+                    pending.anchor() == null ? player.getEyeLocation() : location, profile, true);
             scene = ServerSceneRenderer.capture(player, settings, pending.anchor(),
                     pending.anchor() == null ? Set.of() : cameras.studio.consumeGuests(player), profile);
         } catch (RuntimeException exception) {
@@ -188,7 +190,7 @@ final class ServerCaptureService implements AutoCloseable {
                 frames.add(ServerSceneRenderer.frame(scene, profile, lights));
                 StudioMode mode = pending.mode();
                 if (mode != null && mode != StudioMode.BURST && index + 1 < mode.frames) {
-                    next(pending, index, frames, shot, profile, sampled);
+                    next(pending, index, frames, shot, profile, sampled, info);
                     return;
                 }
                 BufferedImage photo = mode == null ? frames.getFirst() : mode.merge(frames);
@@ -232,10 +234,10 @@ final class ServerCaptureService implements AutoCloseable {
     }
 
     private void next(PendingCapture pending, int index, List<BufferedImage> frames,
-                      CameraService.CaptureReservation shot, PhotoProfile profile, long sampled) {
+                      CameraService.CaptureReservation shot, PhotoProfile profile, long sampled, CameraStore.ShotInfo first) {
         if (closed || !plugin.isEnabled()) return;
         long elapsedTicks = (System.nanoTime() - sampled) / 50_000_000;
-        Bukkit.getScheduler().runTaskLater(plugin, () -> sample(pending, index + 1, frames, shot, profile),
+        Bukkit.getScheduler().runTaskLater(plugin, () -> sample(pending, index + 1, frames, shot, profile, first),
                 Math.max(1, pending.mode().ticks - elapsedTicks));
     }
 
@@ -260,14 +262,15 @@ final class ServerCaptureService implements AutoCloseable {
             boolean printed = print && world != null && cameras.deliverPrint(player, location, shot.photoId(),
                     result.mapPixels(), playerName, pending.caption(), shot.stock(), info);
             DeliveryResult status = DeliveryResult.of(print, printed, result.published(), result.delivery(), shot.stock());
-            if (printed || status.success()) cameras.commissions.recordProfessional(pending.playerId(), info);
+            if (printed || result.published() && result.delivery().success())
+                cameras.commissions.delivered(pending.playerId(), shot.photoId(), info);
             if (player != null) player.sendMessage((status.success() ? "§a" : "§e") + status.message()
                     + (result.archiveFailed() ? " 真彩副本未保存。" : ""));
             plugin.getLogger().info("Render fotográfico de " + playerName + ": "
                     + result.elapsedMillis() + " ms, " + humanBytes(result.imageBytes())
                     + (result.published() ? ", Discord=" + result.delivery().success() : "") + ".");
             if (printed && pending.mode() == StudioMode.BURST && index + 1 < pending.mode().frames) {
-                next(pending, index, new ArrayList<>(), null, pending.profile(), sampled);
+                next(pending, index, new ArrayList<>(), null, pending.profile(), sampled, null);
                 more = true;
             }
         } finally {
@@ -302,8 +305,9 @@ final class ServerCaptureService implements AutoCloseable {
         if (settings.requireAuthMe() && !plugin.isAuthenticated(player)) {
             return "请先登录再拍摄。";
         }
-        if (allowPublish && !settings.serverRendererGiveMap() && settings.serverRendererPublish()
-                && !Access.SHARE.allowed(player)) return "没有发布权限且本服未启用相纸。";
+        if (!settings.serverRendererGiveMap() && !(allowPublish && settings.serverRendererPublish()
+                && discord != null && Access.SHARE.allowed(player)))
+            return "没有可用的相纸或发布目的地，未扣胶卷。";
         if (allowPublish && Access.SHARE.allowed(player) && settings.serverRendererPublish() && discord != null
                 && settings.requireDiscordLink() && plugin.discordId(player) == null) {
             return "请先通过 DiscordSRV 绑定账号再发布。";

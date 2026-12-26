@@ -4,7 +4,8 @@ main: dev.becerritoo.minemories.paper.MinemoriesPlugin
 # Paper API 目标版本，与构建参数和服务端环境一同核对。
 api-version: '26.3'
 authors: [Becerritoo]
-description: 服务器摄影、实体照片与相册管理。
+description: 服务器摄影、实体照片与相册管理。 NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
+website: https://github.com/GoldenCarrotMCS/Minemories
 depend: [CraftEngine]
 softdepend: [DiscordSRV, AuthMe, FastLogin]
 commands:
@@ -79,6 +80,9 @@ permissions:
     default: true
   minemories.task.challenge:
     description: 每周主题与领奖
+    default: true
+  minemories.task.career:
+    description: 允许在摄影委托中领取、评分和结算职业任务，还需 task.commission。
     default: true
   minemories.task.commission:
     description: 委托与领奖

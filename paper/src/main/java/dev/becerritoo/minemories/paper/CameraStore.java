@@ -124,6 +124,16 @@ final class CameraStore implements AutoCloseable {
                     + "player_uuid TEXT NOT NULL, commission_key TEXT NOT NULL, status INTEGER NOT NULL, "
                     + "accepted_at INTEGER NOT NULL, completed_at INTEGER, claimed_at INTEGER, "
                     + "PRIMARY KEY(player_uuid,commission_key))");
+            // 增量表，旧版仍可以按原字段读取相机、底片和普通委托。
+            statement.execute("""
+                    CREATE TABLE IF NOT EXISTS career_results (
+                      player_uuid TEXT NOT NULL, commission_key TEXT NOT NULL,
+                      photo_id TEXT NOT NULL UNIQUE, subject TEXT NOT NULL,
+                      composition INTEGER NOT NULL, focus INTEGER NOT NULL, exposure INTEGER NOT NULL,
+                      gold INTEGER NOT NULL CHECK(gold BETWEEN 1 AND 64),
+                      PRIMARY KEY(player_uuid,commission_key)
+                    )
+                    """);
             statement.execute("CREATE TABLE IF NOT EXISTS negatives (id TEXT PRIMARY KEY, pixels BLOB NOT NULL, "
                     + "author TEXT NOT NULL, caption TEXT NOT NULL, stock TEXT NOT NULL)");
             statement.execute("CREATE TABLE IF NOT EXISTS album_pages (album TEXT NOT NULL, "
@@ -483,7 +493,11 @@ final class CameraStore implements AutoCloseable {
         }
     }
 
-    record ShotInfo(String author, long captured, String environment, PhotoProfile profile) { }
+    record ShotInfo(String author, long captured, String environment, PhotoProfile profile, Career.Grade grade) {
+        ShotInfo(String author, long captured, String environment, PhotoProfile profile) {
+            this(author, captured, environment, profile, null);
+        }
+    }
     record Archive(ShotInfo info, int originalMap) { }
 
     private static void archive(Connection db, UUID id, ShotInfo info, Integer original) throws SQLException {
@@ -568,6 +582,23 @@ final class CameraStore implements AutoCloseable {
         }
     }
 
+    // 一次读取本次快门前已接、仍在进行的任务。避免为未接单的玩家逐项打开数据库。
+    synchronized java.util.Set<String> pendingCommissions(UUID player, long captured, String daily, String pro, String career) {
+        try (var db = connect(); var query = db.prepareStatement("SELECT commission_key FROM photo_commissions "
+                + "WHERE player_uuid=? AND commission_key IN (?,?,?) AND status=1 AND accepted_at<=?")) {
+            query.setString(1, player.toString());
+            query.setString(2, daily);
+            query.setString(3, pro);
+            query.setString(4, career);
+            query.setLong(5, captured);
+            var keys = new java.util.HashSet<String>();
+            try (var result = query.executeQuery()) {
+                while (result.next()) keys.add(result.getString(1));
+            }
+            return java.util.Set.copyOf(keys);
+        } catch (SQLException ex) { throw failure("无法读取快门委托", ex); }
+    }
+
     synchronized CommissionState commissionState(UUID player, String commissionKey) {
         try (Connection db = connect(); PreparedStatement query = db.prepareStatement(
                 "SELECT status FROM photo_commissions WHERE player_uuid=? AND commission_key=?")) {
@@ -610,6 +641,53 @@ final class CameraStore implements AutoCloseable {
         } catch (SQLException ex) {
             throw failure("无法完成摄影委托", ex);
         }
+    }
+
+    record Award(Career.Subject subject, Career.Grade grade, int gold) {}
+
+    synchronized Optional<Award> award(UUID player, String key) {
+        try (var db = connect(); var select = db.prepareStatement(
+                "SELECT * FROM career_results WHERE player_uuid=? AND commission_key=?")) {
+            select.setString(1, player.toString());
+            select.setString(2, key);
+            try (var row = select.executeQuery()) {
+                if (!row.next()) return Optional.empty();
+                return Optional.of(new Award(Career.Subject.valueOf(row.getString("subject")),
+                        new Career.Grade(row.getInt("composition"), row.getInt("focus"), row.getInt("exposure")),
+                        row.getInt("gold")));
+            }
+        } catch (SQLException ex) { throw failure("无法读取职业评分", ex); }
+    }
+
+    synchronized boolean completeCareer(UUID player, String key, UUID photo, long captured, Award award) {
+        try (var db = connect()) {
+            db.setAutoCommit(false);
+            try (var update = db.prepareStatement("UPDATE photo_commissions SET status=2,completed_at=? "
+                    + "WHERE player_uuid=? AND commission_key=? AND status=1 AND accepted_at<=?");
+                 var insert = db.prepareStatement("INSERT INTO career_results "
+                    + "(player_uuid,commission_key,photo_id,subject,composition,focus,exposure,gold) "
+                    + "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING")) {
+                update.setLong(1, System.currentTimeMillis());
+                update.setString(2, player.toString());
+                update.setString(3, key);
+                update.setLong(4, captured);
+                if (update.executeUpdate() != 1) return rollback(db, false);
+                insert.setString(1, player.toString());
+                insert.setString(2, key);
+                insert.setString(3, photo.toString());
+                insert.setString(4, award.subject().name());
+                insert.setInt(5, award.grade().composition());
+                insert.setInt(6, award.grade().focus());
+                insert.setInt(7, award.grade().exposure());
+                insert.setInt(8, award.gold());
+                if (insert.executeUpdate() != 1) return rollback(db, false);
+                db.commit();
+                return true;
+            } catch (SQLException | RuntimeException ex) {
+                rollbackQuietly(db);
+                throw ex;
+            }
+        } catch (SQLException ex) { throw failure("无法保存职业评分", ex); }
     }
 
     synchronized boolean claimCommission(UUID player, String commissionKey) {

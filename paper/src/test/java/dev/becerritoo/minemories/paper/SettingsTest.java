@@ -8,6 +8,26 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SettingsTest {
+    @Test void newInstallsKeepCoordinatesAndAutomaticPublishingOffAndRespectExplicitChoices() throws Exception {
+        var config = new YamlConfiguration();
+        for (int i = 0; i < 2; i++) {
+            var defaults = Settings.load(config);
+            assertTrue(defaults.serverRendererGiveMap());
+            org.junit.jupiter.api.Assertions.assertFalse(defaults.allowCoordinates());
+            org.junit.jupiter.api.Assertions.assertFalse(defaults.showPlayerUuid());
+            org.junit.jupiter.api.Assertions.assertFalse(defaults.serverRendererPublish());
+            assertTrue(Career.Rules.load(config).enabled());
+            if (i == 0) try (var stream = getClass().getResourceAsStream("/config.yml")) {
+                org.junit.jupiter.api.Assertions.assertNotNull(stream);
+                config.load(new java.io.InputStreamReader(stream, java.nio.charset.StandardCharsets.UTF_8));
+            }
+        }
+        config.set("camera.server-renderer.publish-to-discord", true);
+        config.set("privacy.allow-coordinates", true);
+        assertTrue(Settings.load(config).serverRendererPublish());
+        assertTrue(Settings.load(config).allowCoordinates());
+    }
+
     @Test
     void maximumIsFixedAndOldConfigurationCannotRaiseIt() {
         var config = baseConfig();

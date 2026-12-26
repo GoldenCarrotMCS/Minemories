@@ -30,6 +30,7 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
     private final UploadRateLimiter rateLimiter = new UploadRateLimiter();
     private final DiscordWebhook webhook = new DiscordWebhook();
     private Settings settings;
+    Career.Rules career;
     private CameraItems items;
     private MinecraftUploadService uploadService;
     private PhotoAssetStore assets;
@@ -99,6 +100,12 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
             getLogger().severe("No se pudo leer config.yml: " + error.getMessage());
             return false;
         }
+        Career.Rules rules;
+        try { rules = Career.Rules.load(config); }
+        catch (IllegalArgumentException error) {
+            getLogger().warning(error.getMessage());
+            return false;
+        }
         Settings candidate = Settings.load(config);
         if (candidate.validationError() != null) {
             getLogger().warning("Revisa config.yml: " + candidate.validationError());
@@ -113,6 +120,7 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
         if (assets != null) { assets.close(); assets = null; }
         stopCameraService();
         tickets.clear();
+        career = rules;
         settings = candidate;
         reloadServices();
         if (items != null) startCameraService();

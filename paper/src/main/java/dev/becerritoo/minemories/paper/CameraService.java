@@ -1438,7 +1438,7 @@ final class CameraService implements Listener, AutoCloseable {
         purgeExpiredCaptures();
         String token = profile.captureToken(token() + (rearId == 0 ? "" : ".rear" + rearId));
         CaptureSession session = new CaptureSession(player.getUniqueId(), camera.id(), camera.revision(),
-                System.currentTimeMillis() + plugin.settings().cameraCaptureSessionSeconds() * 1_000L, shotInfo(player, player.getEyeLocation(), profile));
+                System.currentTimeMillis() + plugin.settings().cameraCaptureSessionSeconds() * 1_000L, shotInfo(player, player.getEyeLocation(), profile, false));
         String previous = captureByPlayer.put(player.getUniqueId(), token);
         if (previous != null) {
             captures.remove(previous);
@@ -1505,15 +1505,16 @@ final class CameraService implements Listener, AutoCloseable {
             player.sendMessage("§6当前胶卷已用尽。");
         }
         challenges.record(player, player.getLocation(), shot.photoId());
-        commissions.record(player, player.getLocation(), shot.photoId());
         return Optional.of(new CaptureReservation(shot.photoId(), shot.camera().id(), shot.roll().id(), shot.roll().stock()));
     }
 
-    static CameraStore.ShotInfo shotInfo(Player player, Location origin, PhotoProfile profile) {
+    CameraStore.ShotInfo shotInfo(Player player, Location origin, PhotoProfile profile, boolean server) {
         var world = origin.getWorld();
         String sky = world.isThundering() ? "雷雨" : world.hasStorm() ? "降水" : "晴朗";
         String biome = origin.getBlock().getBiome().getKey().getKey();
-        return new CameraStore.ShotInfo(player.getName(), System.currentTimeMillis(), biome + " · " + sky, profile);
+        long captured = System.currentTimeMillis();
+        var grade = commissions.sample(player, origin, profile, captured, server);
+        return new CameraStore.ShotInfo(player.getName(), captured, biome + " · " + sky, profile, grade);
     }
 
     boolean deliverPrint(Player player, org.bukkit.Location origin, UUID photoId, byte[] pixels,

@@ -1,0 +1,13 @@
+Minemories · MIRA
+NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
+
+This independent community fork is maintained at
+https://github.com/GoldenCarrotMCS/Minemories
+Original Minemories project by Becerritoo
+https://github.com/Becerritoo/Minemories
+
+See LICENSE for the MIT terms. Minecraft, its assets and external dependencies
+remain subject to their respective terms. This distribution does not include
+the game. A server's operator is responsible for its data and sharing settings.
+For data handling, compatibility and known release limits see
+https://github.com/GoldenCarrotMCS/Minemories/blob/feature/optics-depth/docs/RELEASE-CHECK.md

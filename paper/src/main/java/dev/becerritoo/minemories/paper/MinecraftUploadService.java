@@ -231,8 +231,9 @@ final class MinecraftUploadService implements AutoCloseable {
                             upload.photoId, upload.instaxPixels, ticket.playerName(), upload.caption, upload.stock, ticket.capture().info());
                 }
                 DeliveryResult status = DeliveryResult.of(print, delivered, ticket.publishToDiscord(), result, upload.stock);
-                if (upload.photoId != null && (delivered || status.success())) {
-                    cameras.commissions.recordProfessional(ticket.playerId(), ticket.capture().info());
+                if (upload.photoId != null && (delivered || ticket.publishToDiscord() && result.success()
+                        || !print && !ticket.publishToDiscord() && !archiveFailed)) {
+                    cameras.commissions.delivered(ticket.playerId(), upload.photoId, ticket.capture().info());
                 }
                 String message = archiveFailed ? status.message() + " 高清副本未保存。" : status.message();
                 sendResult(ticket.playerId(), upload.requestId, status.success(), message);

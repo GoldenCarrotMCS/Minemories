@@ -3,9 +3,9 @@
   "id": "minemories",
   "version": "${version}",
   "name": "Minemories",
-  "description": "Captura tus aventuras y comparte tus recuerdos en Discord.",
+  "description": "MIRA cameras, photography and silent movies. NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.",
   "authors": ["Becerritoo"],
-  "contact": {},
+  "contact": {"homepage": "https://github.com/GoldenCarrotMCS/Minemories"},
   "license": "MIT",
   "environment": "client",
   "entrypoints": {

@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.2.0-review.1.dev.57]
+
+- Added server-verified wildlife assignments, scoring and configurable in-game rewards. Commissions settle after delivery.
+- Reuse projection packets per tick and verify storage upgrades and rollback against dev.56. Include notices and a release inventory.
+- New configurations disable automatic server capture sharing and coordinate disclosure by default. Explicit settings are preserved. This development build has not been playtested or published.
+
 ## [2.2.0-review.1.dev.33]
 
 Versión de desarrollo, no publicada. Mejora la compatibilidad con Bedrock y controles táctiles: los menús de la cámara aceptan el toque por ranura del inventario en lugar de depender del tipo LEFT/RIGHT; los jugadores sin el mod Java pueden disparar con un segundo toque o usar `/minemories shoot` y `/minemories capture`. El disparo táctil fuerza la ruta de captura de Paper. Se añade una prueba del intervalo de toque y se conserva la ruta del protocolo de la pantalla trasera Java. Pendientes la validación real de Bedrock, la calidad y el rendimiento.

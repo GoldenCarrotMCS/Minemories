@@ -6,10 +6,11 @@ license="MIT"
 modId="minemories"
 version="${version}"
 displayName="Minemories"
-displayURL="https://modrinth.com/project/minemories"
+displayURL="https://github.com/GoldenCarrotMCS/Minemories"
 authors="Becerritoo"
 description='''
-Capture your Minecraft adventures as Instax memories and share them with Discord.
+MIRA cameras, photography and silent movies.
+NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
 '''
 
 [[mixins]]

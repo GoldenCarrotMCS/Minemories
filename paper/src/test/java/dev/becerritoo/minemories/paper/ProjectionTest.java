@@ -51,6 +51,18 @@ class ProjectionTest {
         assertThrows(IllegalArgumentException.class, () -> new Video.Clock(30, 60, 0, false, false));
     }
 
+    @Test void simultaneousViewersReuseOnePacketPerFrameWithinATick() {
+        var frames = new byte[1800][];
+        frames[1799] = new byte[Video.BYTES];
+        frames[0] = new byte[]{7};
+        var batch = new ProjectionService.FrameBatch(id, frames);
+        var last = batch.frame(1799);
+        for (int viewer = 0; viewer < 100; viewer++) assertSame(last, batch.frame(1799));
+        assertEquals(1799, Video.decode(last).value());
+        assertArrayEquals(frames[0], Video.decode(batch.frame(0)).image());
+        assertNotSame(last, new ProjectionService.FrameBatch(id, frames).frame(1799));
+    }
+
     @Test void oldServerFilesRemainEightFps(@TempDir Path folder) throws Exception {
         var clip = new VideoLibrary.Clip(UUID.randomUUID(), id);
         var jpeg = Video.jpeg(new BufferedImage(Video.WIDTH, Video.HEIGHT, BufferedImage.TYPE_INT_RGB));

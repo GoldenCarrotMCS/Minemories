@@ -26,6 +26,20 @@ limits:
   # 并行接收或处理的客户端上传数（1–16），不同于代拍队列长度。
   max-concurrent-uploads: 2
 
+# 职业委托独立于每日、专业委托。服务器午夜轮换，已达标的奖励不会因重载而改变。
+career:
+  # 关闭后隐藏入口并跳过主体检测，不删除既有领奖记录。
+  enabled: true
+  # ROTATE 每日轮换，也可固定为 ANIMAL 动物、VILLAGER 村民、MONSTER 怪物或 MOB 任意生物（不含玩家）。
+  subject: ROTATE
+  # 快门检测距离，4–32 格。代拍还受渲染距离与实体开关限制。
+  max-distance: 16
+  # 合格分 1–100。只以首次达标的作品结算，90 分及以上另加奖金。
+  min-score: 70
+  # 每份报酬至少 1 个金锭，奖金可为 0，总计不可超过 64。
+  gold: 3
+  bonus: 2
+
 # 实体相机像工具一样磨损，“耐久”附魔可延长使用寿命。
 camera:
   # 启用相机、配方、地图恢复及相关事件。
@@ -59,14 +73,14 @@ camera:
     # 在代拍画面中绘制实体轮廓。
     render-entities: true
     # 普通代拍没有客户端预览，启用后在有可用目的地时自动发布到 Discord。工作室和三脚架合影除外。
-    publish-to-discord: true
-    # 另发一张 Instax 风格的 Minecraft 地图；也影响客户端实体相机的打印。
+    publish-to-discord: false
+    # 在游戏内交付相纸或底片，也影响客户端实体相机的打印。
     give-map: true
 
 # 以下设置针对服务器管理的发布，不控制玩家的个人 webhook。
 privacy:
   # 允许附带坐标，客户端还需选择包含坐标。
-  allow-coordinates: true
+  allow-coordinates: false
   # 在 Discord 消息中显示玩家 UUID。
   show-player-uuid: false
 

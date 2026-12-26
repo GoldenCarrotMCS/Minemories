@@ -24,6 +24,7 @@ enum Access {
     REMOTE("studio.remote"),
     CHALLENGE("task.challenge"),
     COMMISSION("task.commission"),
+    CAREER("task.career"),
     SHARE("share.discord"),
     RECORD("video.record"),
     UPLOAD("video.upload"),

@@ -249,6 +249,10 @@ final class ProjectionService {
         if (viewers.isEmpty()) return;
         var ids = List.copyOf(viewers.keySet());
         int budget = 256 * 1024;
+        // 仅在当前游戏刻内复用编码结果。相同墙面、相同帧的观众共用同一份字节，
+        // 每个连接仍独立扣减下行预算，下一刻不持有旧帧。
+        var batch = new FrameBatch(s.wall, s.frames);
+        byte[] clockPacket = null;
         for (int i = 0; i < ids.size() && budget >= Video.BYTES + 64; i++) {
             s.cursor %= ids.size();
             var id = ids.get(s.cursor++);
@@ -280,10 +284,10 @@ final class ProjectionService {
                 continue;
             }
             if (now >= stream.sync) {
-                var clock = new Video.Clock(s.fps, s.frames.length, elapsed, s.paused, s.loop);
-                var packet = clock.encode(s.wall);
-                send(viewer, packet);
-                budget -= packet.length;
+                if (clockPacket == null)
+                    clockPacket = new Video.Clock(s.fps, s.frames.length, elapsed, s.paused, s.loop).encode(s.wall);
+                send(viewer, clockPacket);
+                budget -= clockPacket.length;
                 stream.sync = now + 500_000_000L;
             }
             // 每 tick 可送多帧。慢连接错过的帧不追补，避免持续落后于放映时钟。
@@ -291,13 +295,27 @@ final class ProjectionService {
             int end = bufferEnd(slot, s.frames.length, s.fps, s.loop);
             for (int n = 0; n < 6 && stream.next < end; n++) {
                 int index = stream.next % s.frames.length;
-                byte[] jpeg = s.frames[index];
-                if (budget < jpeg.length + 20) break;
-                var data = new Video(Video.BUFFER, s.wall, index, jpeg).encode();
+                var data = batch.frame(index);
+                if (budget < data.length) break;
                 send(viewer, data);
                 budget -= data.length;
                 stream.next++;
             }
+        }
+    }
+
+    static final class FrameBatch {
+        private final UUID wall;
+        private final byte[][] source;
+        private final Map<Integer, byte[]> packets = new HashMap<>();
+
+        FrameBatch(UUID wall, byte[][] source) {
+            this.wall = wall;
+            this.source = source;
+        }
+
+        byte[] frame(int index) {
+            return packets.computeIfAbsent(index, n -> new Video(Video.BUFFER, wall, n, source[n]).encode());
         }
     }
 

@@ -19,6 +19,18 @@ jobs:
           distribution: temurin
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v6
+      - name: 准备 dev.56 存档双向兼容测试
+        shell: bash
+        run: |
+          set -euo pipefail
+          previous=5b6092e9a2c5d2b56fd89e3d0fd3dd039053ac0e
+          git fetch --no-tags --depth=1 origin "$previous"
+          pkg=java/dev/becerritoo/minemories/paper
+          for type in CameraStore VideoLibrary; do
+            git show "$previous:paper/src/main/$pkg/$type.java" |
+              sed "s/$type/Dev56$type/g" > "paper/src/test/$pkg/Dev56$type.java"
+          done
+          cp "paper/src/compatTest/$pkg/UpgradeRollbackTest.java" "paper/src/test/$pkg/"
       - name: 测试并构建四个平台和资源包
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
@@ -73,6 +85,59 @@ jobs:
               unzip -p "build/release/minemories-${platform}-${version}.jar" "$asset" | cmp - "resource-pack/$asset"
             done
           done
+
+      - name: 核对许可、发行包内容、升级回滚和测试结果
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/review
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import hashlib, xml.etree.ElementTree as ET
+          output = Path("build/review")
+          inventory = []
+          packages = sorted(Path("build/release").glob("minemories-*"))
+          if len(packages) != 6:
+              raise SystemExit("预期为四个 JAR 和两个资源 ZIP")
+          for path in packages:
+              with ZipFile(path) as package:
+                  prefix = "META-INF/minemories/" if path.suffix == ".jar" else (
+                      "minemories/" if "craftengine" in path.name else "")
+                  for notice in ("LICENSE", "NOTICE.txt"):
+                      if package.read(prefix + notice) != Path(notice).read_bytes():
+                          raise SystemExit(f"{path.name} 的 {notice} 与源码不一致")
+                  for entry in sorted(package.namelist()):
+                      if entry.startswith(("net/minecraft/", "com/mojang/", "assets/minecraft/")) or (
+                          Path(entry).name in {"security.yml", "minemories.json", "cameras.db", "bans.yml"}
+                          or entry.endswith((".avi", ".mmv", ".db-wal", ".db-shm"))):
+                          raise SystemExit(f"意外发行内容 {path.name} {entry}")
+                      if "/assets/" in entry or entry.startswith("assets/"):
+                          if entry.endswith("/"):
+                              continue
+                          digest = hashlib.sha256(package.read(entry)).hexdigest()
+                          inventory.append(f"{path.name}\t{entry}\t{digest}")
+          (output / "assets.tsv").write_text("package\tentry\tsha256\n" + "\n".join(inventory) + "\n")
+          results = []
+          required = {"CareerTest", "UpgradeRollbackTest", "ProjectionTest", "ClipWriterTest", "AccessTest"}
+          for report in sorted(Path(".").glob("*/build/test-results/test/TEST-*.xml")):
+              suite = ET.parse(report).getroot()
+              name = suite.attrib["name"].split(".")[-1]
+              if name in required and int(suite.attrib["tests"]) > 0 and not int(suite.attrib["skipped"]):
+                  required.remove(name)
+              results.append("\t".join(suite.attrib[k] for k in ("name","tests","skipped","failures","errors","time")))
+          if required:
+              raise SystemExit(f"关键测试未完整运行 {required}")
+          (output / "tests.tsv").write_text("class\ttests\tskipped\tfailures\terrors\tseconds\n" + "\n".join(results) + "\n")
+          PY
+          (cd build/release && sha256sum *.jar *.zip > SHA256SUMS && sha256sum -c SHA256SUMS)
+          cp docs/RELEASE-CHECK.md LICENSE NOTICE.txt build/review/
+      - name: 上传发行复核记录
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-review-${{ github.sha }}
+          path: build/review/*
+          if-no-files-found: error
 
       - name: 核对合成成像样图
         run: |

@@ -13,7 +13,7 @@ CE 注册 `minemories:camera`、`minemories:camera_broken`、`minemories:film_ro
 本分支的 Paper 插件必须安装 [CraftEngine 26.11](https://github.com/Xiao-MoMi/craft-engine/releases)。升级前停服，成套备份世界、插件目录（含 `cameras.db` 及其 WAL、`security.yml`）。请使用本分支同一次构建的 Paper JAR 与 CE 包，而非上游旧包。
 
 1. 将 CE 插件放入 `plugins/`，解压 `minemories-craftengine-<version>.zip` 到 `plugins/CraftEngine/resources/`，确认 `minemories/pack.yml`、`minemories/configuration/items.yml`、`minemories/configuration/furniture.yml` 和 `minemories/resourcepack/assets/` 同级归属。将 `minemories-paper-<version>.jar` 放入服务器 `plugins/`，重启一次，检查 `plugins/Minemories/config.yml`。已安装的服务器请对照[带中文注释的默认配置](../paper/src/main/resources/config.yml)手动合并，勿覆盖自己的设置。
-2. 不发布到 Discord 时，保持 webhook 为空、保留地图发放并关闭代拍自动发布。若已装 DiscordSRV，机器人仍可能用作客户端主动发布的目的地。下例是要合并的片段，**不要重复定义同名 YAML 节点**。
+2. dev.57 的新配置默认关闭代拍自动发布和附带坐标。升级时已有配置优先。不发布到 Discord 时，保持 webhook 为空、保留地图发放并关闭代拍自动发布。若已装 DiscordSRV，机器人仍可能用作客户端主动发布的目的地。下例是要合并的片段，**不要重复定义同名 YAML 节点**。
 
 ```yaml
 server-name: "Minemories"
@@ -342,9 +342,29 @@ Java 模组第一人称举机时，GPU 根据已确认的参数实时预览曝�
 
 档案另有手持安全速度与景深参考。AF-S 和 MF 显示服务器记录的距离，AF-C 不推断最终焦平面。Java 本地 JSON 另存胶片、测光方式、光圈值、快门分母、ISO 和超焦距。固定距离 `focusDm` 以分米记录，0 表示无穷远，AF-C 为 `null`。服务器档案不会读取本地的调色和试印选择。
 
+### 职业摄影委托
+
+**职业委托（dev.57）**　在 `/minemories commission` 菜单下排点击「职业委托」的望远镜接单。主手持相机，把目标放在取景中心或四个三分交点之一，建议对焦后让主体高度占画面的 25%–70%。玩家、盔甲架和被实墙遮挡的目标不计入。正常提交照片，收到相纸或底片后即可查看分数，达标后回原位置点金锭领奖。背包空间不足会保留领取资格。只保存到本地或取消预览不计入。
+
+默认按服务器日期在动物、村民、怪物、任意 Mob 中轮换。服务端在快门时检查目标、距离、视线和拍摄参数。用 124∶112 的相纸视角估算主体高度，构图 40 分。按镜头景深和主体距离算合焦 35 分。曝光 25 分，以机身参数和曝光补偿相对基准的偏差计算。它不分析实际照片像素，光影、手动裁切、自由选焦、主体动作和后期处理可能使结果与肉眼不同。代拍需要启用实体渲染。
+
+默认满 70 分奖励 3 个金锭，满 90 分再加 2 个，按当天首次达标的成绩结算。未达标可重拍，复印、冲洗、重复回调或放大不会重复领奖。每日、专业、职业委托各自独立，同一快门可以同时满足不同类别。领取、拍摄、成功交付和领奖都应在同一服务器日期内完成，玩家需保持在线。服务器确认上传归档（仅归档模式）或成功发布也可完成委托，不要求使用 Discord。
+
+服主在 Paper 的 `config.yml` 顶层合并以下配置，执行 `/minemories reload`。关闭入口不会清空旧记录。已达标的金额保持不变，未完成的任务按当前规则核验。换题材不会重置当天的领奖资格。
+
+```yaml
+career:
+  enabled: true
+  subject: ROTATE    # 可固定为 ANIMAL、VILLAGER、MONSTER、MOB
+  max-distance: 16   # 4–32 格
+  min-score: 70      # 1–100
+  gold: 3            # 基础金锭至少 1
+  bonus: 2           # 90 分及以上奖金，合计不超过 64
+```
+
 ### 专业摄影委托
 
-从摄影中心的「摄影委托」或 `/minemories commission` 进入，点击中间的望远镜切到专业委托。两类可以同时接单，分别领奖。先领取，再拍摄并提交到服务器。专业委托检查本次快门参数，完成后回到专业页领取 4 个金锭。服务器午夜轮换，请当天领奖。
+从摄影中心的「摄影委托」或 `/minemories commission` 进入，点击中间的望远镜切到专业委托。三类可以同时接单，分别领奖。先领取，再拍摄并提交到服务器。专业委托检查本次快门参数，完成后回到专业页领取 4 个金锭。服务器午夜轮换，请当天领奖。
 
 | 主题 | 35 mm 内置镜头的练习方法 |
 | --- | --- |
@@ -436,7 +456,7 @@ discord:
   webhook-url: "https://discord.com/api/webhooks/ID/TOKEN"
 ```
 
-例如消息可显示“玩家名 · 花了三天，灯塔终于完工了”、服务器、可选位置和绑定状态，附 JPEG。`privacy.allow-coordinates` 默认开启，玩家仍须选择；`privacy.show-player-uuid` 默认关闭。具体投递和内容审核见[安全说明](SECURITY.md)。
+例如消息可显示“玩家名 · 花了三天，灯塔终于完工了”、服务器、可选位置和绑定状态，附 JPEG。`privacy.allow-coordinates` 默认关闭，服主开启后玩家仍须选择；`privacy.show-player-uuid` 默认关闭。具体投递和内容审核见[安全说明](SECURITY.md)。
 
 ## 墙面放映
 
@@ -477,7 +497,7 @@ dev.56 保留 320×180 放映尺寸，新录像和放映均以 60 FPS 为目标�
 |`/minemories help`|列出当前权限可用的子命令|
 |`/minemories camera`|主手持相机打开机背|
 |`/minemories info`|主手持照片查看拍摄档案|
-|`/minemories commission`|领取每日或专业摄影委托，查看条件与领取报酬|
+|`/minemories commission`|领取每日、专业或职业摄影委托，查看条件与领取报酬|
 |`/minemories size [宽 高]`|手动调整墙贴尺寸，不传尺寸则打开菜单，传 `auto` 恢复自动适配|
 |`/minemories view`|手持单张照片查看母图或打开分区菜单|
 |`/minemories note <留言>`|主手持照片，消耗普通墨囊题赠|
@@ -515,6 +535,7 @@ dev.56 保留 320×180 放映尺寸，新录像和放映均以 60 FPS 为目标�
 |`studio`|使用工作室与灯光|所有人|
 |`studio.remote`|三脚架和无线快门|所有人|
 |`task.challenge`|每周主题与领奖|所有人|
+|`task.career`|职业委托，另需 task.commission|所有人|
 |`task.commission`|委托与领奖|所有人|
 |`share.discord`|通过服务器发布到Discord|所有人|
 |`video.record`|在本服使用背屏录像|OP|

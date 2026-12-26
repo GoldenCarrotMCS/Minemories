@@ -29,6 +29,11 @@ subprojects {
         withSourcesJar()
     }
 
+    tasks.withType(Jar).configureEach {
+        from(rootProject.file("LICENSE")) { into("META-INF/minemories") }
+        from(rootProject.file("NOTICE.txt")) { into("META-INF/minemories") }
+    }
+
     tasks.withType(JavaCompile).configureEach {
         options.encoding = "UTF-8"
         options.release = 25
@@ -67,6 +72,7 @@ tasks.register("release", Copy) {
 tasks.register("craftEnginePack", Zip) {
     into("minemories") {
         from("craftengine")
+        from("LICENSE", "NOTICE.txt")
         into("resourcepack/assets") { from("resource-pack/assets") }
     }
     archiveFileName = "minemories-craftengine-${project.version}.zip"
@@ -75,6 +81,7 @@ tasks.register("craftEnginePack", Zip) {
 
 tasks.register("resourcePack", Zip) {
     from("resource-pack")
+    from("LICENSE", "NOTICE.txt")
     archiveFileName = "minemories-resource-pack-${project.version}.zip"
     destinationDirectory = layout.buildDirectory.dir("distributions")
 }
