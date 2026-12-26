@@ -12,6 +12,8 @@ class ClientConfigTest {
         Files.writeString(file, "{}");
         var config = ClientConfig.load(file);
         assertEquals(0, config.rearScale);
+        assertEquals(PhotoCaptureMode.AUTO, config.photoCaptureMode);
+        config.photoCaptureMode = PhotoCaptureMode.SAFE;
         assertEquals(CaptureOrientation.AUTO, config.cameraOrientation);
         assertFalse(config.rearStabilization);
         config.rearStabilization = true;
@@ -20,7 +22,16 @@ class ClientConfigTest {
         config.save();
         assertTrue(ClientConfig.load(file).rearStabilization);
         assertEquals(2, ClientConfig.load(file).rearScale);
+        assertEquals(PhotoCaptureMode.SAFE, ClientConfig.load(file).photoCaptureMode);
         assertEquals(CaptureOrientation.ROTATE_180, ClientConfig.load(file).cameraOrientation);
+    }
+
+    @Test void invalidCaptureModeRestoresDetectionAndKeepsDesktopScale(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("minemories.json");
+        Files.writeString(file, "{\"photoCaptureMode\":\"unknown\",\"rearScale\":4}");
+        var loaded = ClientConfig.load(file);
+        assertEquals(PhotoCaptureMode.AUTO, loaded.photoCaptureMode);
+        assertEquals(4, loaded.rearScale);
     }
 
     @Test void preservesUnreadableConfigEvenAfterSave(@TempDir Path dir) throws Exception {

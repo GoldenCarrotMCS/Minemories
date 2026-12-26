@@ -25,6 +25,7 @@ final class RearScreen extends Screen {
     private final DialLimiter steps = new DialLimiter(5);
     private final RearRequest request = new RearRequest();
     private final int session, slot;
+    private final boolean safe = MinemoriesClient.config().photoCaptureMode.safe();
     private RearLayout layout;
     private Protocol.RearState state;
     private Protocol.BodyState bodyState;
@@ -53,6 +54,7 @@ final class RearScreen extends Screen {
     boolean filming() { return beforeClip != null; }
 
     void configure(Shot value) {
+        if (safe) value = PhotoCaptureMode.single(value);
         if (value != shot) notice = null;
         shot = value;
         if (state != null) {
@@ -79,8 +81,9 @@ final class RearScreen extends Screen {
         }
         if (beforeClip != null) { warn("短片固定为 16:9"); return; }
         var formats = Shot.Format.values();
-        configure(new Shot(formats[(shot.format().ordinal() + 1) % formats.length], shot.scale(), shot.drive(), .5, .5, -1));
-        if (layout.full()) warn(shot.format().title + " · " + shot.width() + "×" + shot.height());
+        var next = new Shot(formats[(shot.format().ordinal() + 1) % formats.length],
+                shot.scale(), shot.drive(), .5, .5, -1, shot.aeLock());
+        if (applyOutput(next) && (safe || layout.full())) warn(shot.format().title + " · " + dimensions());
     }
 
     private static String displayTitle() {
@@ -103,7 +106,10 @@ final class RearScreen extends Screen {
     }
 
     @Override protected void init() {
-        if (layout == null) {
+        if (layout == null && safe) {
+            shot = Shot.DEFAULT;
+            warn("兼容拍摄 · 单张 · 最高 HD");
+        } else if (layout == null) {
             int scale = MinemoriesClient.config().rearScale;
             var candidate = new Shot(Shot.Format.WIDE, scale == 0 ? 2 : scale, Shot.Drive.SINGLE, .5, .5, -1);
             if (PhotoTarget.sizeProblem(candidate, minecraft.gameRenderer) == null) shot = candidate;
@@ -349,18 +355,43 @@ final class RearScreen extends Screen {
         if (request.acceptTrigger(session, token, System.nanoTime())) complete(RearAction.SHOOT);
     }
 
+    private String dimensions() {
+        if (!safe) return shot.width() + "×" + shot.height();
+        var source = minecraft.gameRenderer.mainRenderTarget();
+        if (source.width <= 0 || source.height <= 0) return "等待窗口就绪";
+        var crop = PhotoCrop.fit(shot.format(), source.width, source.height);
+        return crop.width() + "×" + crop.height();
+    }
+
+    private boolean applyOutput(Shot next) {
+        String problem = PhotoTarget.sizeProblem(next, minecraft.gameRenderer);
+        if (problem != null) { warn(problem); return false; }
+        configure(next);
+        return true;
+    }
+
     private void output(RearLayout.Button button, int step) {
         if (beforeClip != null) { warn("短片固定为 1080p 24 FPS"); return; }
-        if (button == RearLayout.Button.DRIVE) {
-            if (shot.large()) { warn("4320p 仅限单张，请先将尺寸切回 HD 或 UHD"); return; }
-            configure(shot.driveStep(step));
-        } else configure(shot.sizeStep(step));
-        String problem = PhotoTarget.sizeProblem(shot, minecraft.gameRenderer);
-        if (problem != null) { warn(problem); return; }
-        if (button == RearLayout.Button.SIZE) {
+        if (safe) { warn("兼容拍摄 · 单张 · " + dimensions()); return; }
+        if (button == RearLayout.Button.DRIVE && shot.large()) {
+            warn("4320p 仅限单张，请先将尺寸切回 HD 或 UHD");
+            return;
+        }
+        boolean size = button == RearLayout.Button.SIZE;
+        var next = size ? shot.sizeStep(step) : shot.driveStep(step);
+        String skipped = null;
+        if (size && shot.drive() == Shot.Drive.SINGLE && shot.scale() != 1 && next.scale() != 1
+                && PhotoTarget.sizeProblem(next, minecraft.gameRenderer) != null) {
+            // 不支持更大尺寸时，触屏玩家连续点按也能回到 HD。
+            skipped = next.sizeTitle();
+            next = shot.sizeStep(-step);
+        }
+        if (!applyOutput(next)) return;
+        if (size) {
             MinemoriesClient.config().rearScale = shot.scale();
             preferencesChanged = true;
         }
+        if (skipped != null) { warn(skipped + " 不可用 · 已切回 HD"); return; }
         notice = shot.drive().title + " · " + shot.width() + "×" + shot.height() + (shot.large() ? " · 高显存" : "");
         noticeUntil = System.nanoTime() + 1_200_000_000L;
     }
@@ -793,7 +824,7 @@ final class RearScreen extends Screen {
         button(g, layout.aid(1), gridTitle(), mx, my, PANEL);
         button(g, layout.aid(2), shot.format().title, mx, my, PANEL);
         button(g, layout.drive(), beforeClip != null ? "24 FPS" : shot.large() ? "仅单张" : shot.drive().title, mx, my, PANEL);
-        button(g, layout.size(), beforeClip != null ? "1080p" : shot.sizeTitle(), mx, my, PANEL);
+        button(g, layout.size(), beforeClip != null ? "1080p" : safe ? "兼容 HD" : shot.sizeTitle(), mx, my, PANEL);
         for (int i = 0; i < 8; i++) {
             dial(g, layout.dial(false, i), RearLayout.LEFT[i], hover);
             dial(g, layout.dial(true, i), RearLayout.RIGHT[i], hover);
@@ -801,8 +832,8 @@ final class RearScreen extends Screen {
         String steady = MinemoriesClient.config().rearStabilization ? "H 防抖开" : "H 防抖关";
         String info = ClipCapture.preparing() ? "录像准备中 · C 取消" : pan.active() ? "自动运镜 · C 停止" : beforeClip != null ? steady + " · C 停止"
                 : hover != null ? hover.label + "  左＋ 右－ / 滚轮" : switch (layout.buttonAt(mx, my)) {
-            case DRIVE -> shot.large() ? "多帧请先降低尺寸" : "拍摄模式  左＋ 右－ / 滚轮";
-            case SIZE -> shot.drive() == Shot.Drive.SINGLE ? "尺寸  HD / UHD / 4320p" : "多帧尺寸  HD / UHD";
+            case DRIVE -> safe ? "兼容拍摄 · 仅单张" : shot.large() ? "多帧请先降低尺寸" : "拍摄模式  左＋ 右－ / 滚轮";
+            case SIZE -> safe ? "窗口裁切 · " + dimensions() : shot.drive() == Shot.Drive.SINGLE ? "尺寸  HD / UHD / 4320p" : "多帧尺寸  HD / UHD";
             case GEAR -> "左键或 R 打开器材面板";
             case SHUTTER -> alert ? body.problem(1) : camera.frames() == 0 ? "左键或回车装卷" : "左键或回车拍摄 · " + shot.drive().title;
             default -> alert ? body.problem(1) : pan.marked() ? pan.controls()

@@ -10,6 +10,7 @@ final class Exposure {
         for (int i = 0; i < LINEAR.length; i++) LINEAR[i] = valueOf(i);
     }
     final Shot shot;
+    final boolean safe;
     private CaptureOrientation orientation;
     private final ViewfinderMeter.Reference referenceFrame;
     BracketLight light;
@@ -27,14 +28,23 @@ final class Exposure {
     GpuDepthPlane reference() { return reference; }
     Exposure(Shot shot) { this(shot, CaptureOrientation.NORMAL, null); }
     Exposure(Shot shot, CaptureOrientation orientation, ViewfinderMeter.Reference referenceFrame) {
-        this.shot = shot;
+        this(shot, orientation, referenceFrame, false);
+    }
+
+    Exposure(Shot shot, CaptureOrientation orientation, ViewfinderMeter.Reference referenceFrame, boolean safe) {
+        this.safe = safe;
+        this.shot = safe ? PhotoCaptureMode.single(shot) : shot;
         this.orientation = orientation;
         this.referenceFrame = referenceFrame;
     }
 
     CaptureOrientation orientation(long now, java.util.function.IntBinaryOperator pixel) {
+        return orientation(now, shot.width(), shot.height(), pixel);
+    }
+
+    CaptureOrientation orientation(long now, int width, int height, java.util.function.IntBinaryOperator pixel) {
         if (count == 0 && orientation == CaptureOrientation.NORMAL && referenceFrame != null
-                && referenceFrame.inverted(shot, now, pixel)) orientation = CaptureOrientation.ROTATE_180;
+                && referenceFrame.inverted(shot, now, width, height, pixel)) orientation = CaptureOrientation.ROTATE_180;
         return orientation;
     }
 

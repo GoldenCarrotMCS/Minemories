@@ -86,6 +86,19 @@ public final class PhotoTarget {
             renderer.renderLevel();
             return;
         }
+        if (run.safe) {
+            // 沿用原版世界帧，不替换主目标、投影或光照贴图，也不绘制快门回显。
+            CaptureManager.trace("兼容模式 · 绘制窗口世界帧");
+            var scene = renderer.gameRenderState().levelRenderState;
+            boolean outlines = scene.shouldShowEntityOutlines;
+            try {
+                scene.shouldShowEntityOutlines = false;
+                renderer.renderLevel();
+            } finally {
+                scene.shouldShowEntityOutlines = outlines;
+            }
+            return;
+        }
         var window = renderer.mainRenderTarget();
         var shot = run.shot;
         String problem = run.count == 0 ? sizeProblem(shot, renderer) : null;
@@ -96,6 +109,7 @@ public final class PhotoTarget {
         }
         boolean bracket = shot.drive() == Shot.Drive.BRACKET;
         int frame = run.count;
+        if (frame == 0) CaptureManager.trace("独立目标 · " + shot.width() + "×" + shot.height());
         try {
             if (target != null && (target.width != shot.width() || target.height != shot.height())) release();
             if (target == null) target = new TextureTarget("Minemories sensor", shot.width(), shot.height(),

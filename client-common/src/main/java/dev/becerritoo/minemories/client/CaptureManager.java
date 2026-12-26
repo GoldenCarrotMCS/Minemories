@@ -13,6 +13,9 @@ import org.joml.Matrix4f;
 
 /** 协调截图、隐藏和恢复 HUD，并把原图交给预览界面。 */
 public final class CaptureManager {
+    private static final System.Logger LOGGER = System.getLogger("Minemories");
+    static void trace(String stage) { LOGGER.log(System.Logger.Level.INFO, "相机采集 · " + stage); }
+
     private static final AtomicBoolean CAPTURING = new AtomicBoolean();
     private static volatile boolean waitingForCleanFrame;
     private static volatile boolean previousHudHidden;
@@ -76,7 +79,9 @@ public final class CaptureManager {
         captureToken = cameraCaptureToken == null ? "" : cameraCaptureToken;
         if (!captureToken.isEmpty()) {
             boolean rear = armed != null && RearRequest.matchesTrigger(session, captureToken);
-            exposure = rear ? new Exposure(armed, GpuViewfinder.orientation(), reference) : null;
+            var mode = MinemoriesClient.config().photoCaptureMode;
+            exposure = rear ? new Exposure(armed, GpuViewfinder.orientation(), reference, mode.safe()) : null;
+            trace("收到快门 · " + (rear ? "背屏" : "普通") + " · " + mode + " · 兼容=" + mode.safe());
             armed = null;
             reference = null;
             camera = client.player.getMainHandItem().copy();
@@ -103,10 +108,16 @@ public final class CaptureManager {
         return CameraAimController.isAimingCamera(client) ? CameraAimController.focalLength() : 35;
     }
 
+    public static boolean safeWorld() {
+        var run = exposure;
+        return waitingForCleanFrame && run != null && run.safe;
+    }
+
     /** 相机令牌只从世界帧采集。等待普通干净 F2 时也跳过 EVF，但保留帧尾截图时机。 */
     public static boolean captureWorld(Minecraft client, Matrix4f projection) {
         if (!waitingForCleanFrame) return false;
-        if (!captureToken.isEmpty() && (exposure == null || PhotoTarget.current() != null)) finishWaiting(client, projection);
+        if (!captureToken.isEmpty() && (exposure == null || PhotoTarget.current() != null
+                || safeWorld() && ready() != null)) finishWaiting(client, projection);
         return true;
     }
 
@@ -161,15 +172,26 @@ public final class CaptureManager {
             if (run != null) run.reading = true;
             boolean align = run != null && run.shot.drive().align();
             boolean focus = last && projection != null && profile.optics().depthOfField(profile.settings());
-            boolean needsDepth = align || focus;
+            boolean safe = run != null ? run.safe : !token.isEmpty() && MinemoriesClient.config().photoCaptureMode.safe();
+            boolean needsDepth = !safe && (align || focus);
+            if (safe && focus && run != null) {
+                var window = client.gameRenderer.mainRenderTarget();
+                projection = run.shot.projection(projection, window.width / (double) window.height);
+            }
             // 41×25 的回退射线可用于景深，不足以判断运动遮挡，不能冒充逐帧 GPU 深度。
             DepthPlane fallback = focus && !align ? FocusPlane.capture(client, projection) : null;
             pending = new PendingCapture(client, token, sequence, fallback, run, now, last, focus);
+            if (!token.isEmpty() && (run == null || run.count == 0)) {
+                var source = client.gameRenderer.mainRenderTarget();
+                trace("读回前 · " + source.width + "×" + source.height
+                        + (needsDepth ? " · GPU 深度" : focus ? " · 射线景深" : " · 仅颜色"));
+            }
             boolean depthScheduled = needsDepth && GpuDepthPlane.capture(client.gameRenderer.mainRenderTarget(),
                     projection, pending::depthReady);
             if (!depthScheduled) {
                 pending.depthReady(fallback);
             }
+            if (safe) trace("提交窗口颜色截图");
             if (run != null && run.shot.large()) PhotoTarget.readLarge(run, pending::imageReady);
             else Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget(), pending::imageReady);
         } catch (RuntimeException exception) {
@@ -216,6 +238,8 @@ public final class CaptureManager {
                 image.close();
                 return;
             }
+            if (!token.isEmpty() && (run == null || run.count == 0))
+                trace("颜色已返回 · " + image.getWidth() + "×" + image.getHeight());
             this.image = image;
             imageReady = true;
             finishIfReady();
@@ -244,33 +268,51 @@ public final class CaptureManager {
             image = null;
             if (sequence != captureSequence) { result.close(); return; }
             if (token.isEmpty()) { onImage(client, result, resultPlane, token, sequence, null); return; }
-            java.util.concurrent.CompletableFuture.runAsync(() -> {
-                try {
-                    var orientation = run == null ? singleOrientation : run.orientation(now, result::getPixel);
-                    orientation.correct(result.getPixelBytes(), result.getWidth(), result.getHeight());
-                    // 射线回退本来就是屏幕坐标，不跟随 GPU 行序转换。
-                    if (resultPlane instanceof GpuDepthPlane gpu) gpu.orient(orientation);
-                    if (run == null) { onImage(client, result, resultPlane, token, sequence, null); return; }
-                    Exposure.Result data = null;
-                    if (run.shot.drive() != Shot.Drive.SINGLE) {
-                        int[] pixels = result.getPixels();
-                        run.add(pixels, now, pose, resultPlane instanceof GpuDepthPlane gpu ? gpu : null);
-                        if (!last) { result.close(); run.reading = false; return; }
-                        data = run.finish(pixels, result.getWidth(), result.getHeight());
-                        for (int y = 0, i = 0; y < result.getHeight(); y++)
-                            for (int x = 0; x < result.getWidth(); x++) result.setPixel(x, y, pixels[i++]);
-                    } else {
-                        if (run.shot.large()) StripReadback.opaque(result.getPixelBytes());
-                        data = new Exposure.Result(run.shot, 1, 0, null, 0);
-                    }
-                    DepthPlane output = run.shot.drive().align() ? run.reference() : resultPlane;
-                    onImage(client, result, focus ? output : null, token, sequence, data);
-                } catch (RuntimeException error) {
-                    result.close();
-                    client.execute(() -> { if (sequence == captureSequence) fail(error); });
-                }
-            });
+            java.util.concurrent.CompletableFuture.runAsync(() -> process(result, resultPlane));
         }
+
+        private void process(NativeImage result, DepthPlane resultPlane) {
+            try {
+                if (run != null && run.safe) result = crop(result, run.shot.format());
+                var orientation = run == null ? singleOrientation
+                        : run.orientation(now, result.getWidth(), result.getHeight(), result::getPixel);
+                orientation.correct(result.getPixelBytes(), result.getWidth(), result.getHeight());
+                // 射线回退本来就是屏幕坐标，不跟随 GPU 行序转换。
+                if (resultPlane instanceof GpuDepthPlane gpu) gpu.orient(orientation);
+                if (run == null) { onImage(client, result, resultPlane, token, sequence, null); return; }
+                Exposure.Result data = null;
+                if (run.shot.drive() != Shot.Drive.SINGLE) {
+                    int[] pixels = result.getPixels();
+                    run.add(pixels, now, pose, resultPlane instanceof GpuDepthPlane gpu ? gpu : null);
+                    if (!last) { result.close(); run.reading = false; return; }
+                    data = run.finish(pixels, result.getWidth(), result.getHeight());
+                    for (int y = 0, i = 0; y < result.getHeight(); y++)
+                        for (int x = 0; x < result.getWidth(); x++) result.setPixel(x, y, pixels[i++]);
+                } else {
+                    if (run.shot.large()) StripReadback.opaque(result.getPixelBytes());
+                    data = new Exposure.Result(run.shot, 1, 0, null, 0);
+                }
+                DepthPlane output = run.shot.drive().align() ? run.reference() : resultPlane;
+                onImage(client, result, focus ? output : null, token, sequence, data);
+            } catch (RuntimeException error) {
+                result.close();
+                client.execute(() -> { if (sequence == captureSequence) fail(error); });
+            }
+        }
+    }
+
+    private static NativeImage crop(NativeImage source, Shot.Format format) {
+        var crop = PhotoCrop.fit(format, source.getWidth(), source.getHeight());
+        if (crop.unchanged(source.getWidth(), source.getHeight())) return source;
+        var output = new NativeImage(crop.width(), crop.height(), false);
+        try {
+            crop.copy(source.getPixelBytes(), source.getWidth(), output.getPixelBytes());
+        } catch (RuntimeException error) {
+            output.close();
+            throw error;
+        }
+        source.close();
+        return output;
     }
 
     /** 通过临时文件取得 PNG 字节；成功打开预览后由界面负责释放原图。 */
@@ -281,6 +323,7 @@ public final class CaptureManager {
         }
         Path temporary = null;
         try {
+            if (!token.isEmpty()) trace("编码 PNG · " + image.getWidth() + "×" + image.getHeight());
             temporary = Files.createTempFile("minemories-preview-", ".png");
             image.writeToFile(temporary);
             byte[] bytes = Files.readAllBytes(temporary);
@@ -299,6 +342,7 @@ public final class CaptureManager {
                     image.close();
                     return;
                 }
+                if (!token.isEmpty()) trace("打开照片预览");
                 PhotoProfile profile = photo.profile();
                 if (profile.equals(PhotoProfile.CLEAR)) {
                     client.gui.setScreen(new PreviewScreen(photo, image));

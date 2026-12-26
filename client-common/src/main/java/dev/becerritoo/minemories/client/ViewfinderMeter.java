@@ -55,6 +55,10 @@ public final class ViewfinderMeter {
     /** 只对照最近一次未调色的取景缩略图。构图变化、对称场景及低反差画面不触发转向。 */
     record Reference(int[] pixels, double aspect, long time) {
         boolean inverted(Shot shot, long now, java.util.function.IntBinaryOperator pixel) {
+            return inverted(shot, now, shot.width(), shot.height(), pixel);
+        }
+
+        boolean inverted(Shot shot, long now, int width, int height, java.util.function.IntBinaryOperator pixel) {
             if (now < time || now - time > 1_000_000_000L) return false;
             int direct = 0, rotated = 0;
             for (int y = 0; y < 12; y++) for (int x = 0; x < 16; x++) {
@@ -62,7 +66,7 @@ public final class ViewfinderMeter {
                 int sx = (int) ((.5 + (u - .5) * shot.spanX(aspect)) * W);
                 int sy = (int) ((.5 + (v - .5) * shot.spanY(aspect)) * H);
                 int i = sy * W + sx;
-                int rgb = pixel.applyAsInt((int) (u * shot.width()), (int) (v * shot.height()));
+                int rgb = pixel.applyAsInt((int) (u * width), (int) (v * height));
                 direct += distance(rgb, pixels[i]);
                 rotated += distance(rgb, pixels[pixels.length - 1 - i]);
             }

@@ -53,7 +53,7 @@ abstract class GameRendererMixin {
 
     @Inject(method = "shouldRenderBlockOutline", at = @At("HEAD"), cancellable = true)
     private void minemories$outline(CallbackInfoReturnable<Boolean> result) {
-        if (PhotoTarget.current() != null || CameraAimController.rearActive(minecraft)) result.setReturnValue(false);
+        if (PhotoTarget.current() != null || CaptureManager.safeWorld() || CameraAimController.rearActive(minecraft)) result.setReturnValue(false);
     }
 
     @Inject(method = "render", at = @At("HEAD"))
