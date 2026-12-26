@@ -225,9 +225,9 @@ public final class Viewfinder {
                     : sample == null ? "M · 测光中" : "M " + ev(profile.exposureStops(0) - sample.correction());
         } else if (sample != null && profile.settings().meter() != CaptureSettings.Meter.OFF)
             meter = profile.settings().meter().label + " " + ev(sample.correction());
-        boolean slow = shot.drive() == Shot.Drive.SLOW || shot.drive() == Shot.Drive.TRAIL;
+        boolean slow = shot.drive().integrate() || shot.drive() == Shot.Drive.TRAIL;
         if (slow || lens.denominator() < lens.handHeldSpeed()) {
-            String hint = slow ? "建议固定机位" : "建议 1/" + lens.handHeldSpeed() + "s";
+            String hint = shot.drive() == Shot.Drive.PAN ? "跟随主体转动视角" : slow ? "建议固定机位" : "建议 1/" + lens.handHeldSpeed() + "s";
             rightLabel(hint, bottom - 15, WARN, available);
         }
         if (meter != null) rightLabel(meter, bottom, shot.aeLock() != null ? GOLD : WHITE, available);

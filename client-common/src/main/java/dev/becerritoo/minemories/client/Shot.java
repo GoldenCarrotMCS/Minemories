@@ -28,10 +28,11 @@ record Shot(Format format, int scale, Drive drive, double u, double v, int lock,
     }
     enum Drive {
         SINGLE("单张", 1, 0), SLOW("慢门 1s", 24, 1000), TRAIL("光轨 2s", 48, 2000),
-        STACK("降噪 ×4", 4, 0), DOUBLE("双曝 2s", 2, 2000), BRACKET("光照包围", 4, 0);
+        STACK("降噪 ×4", 4, 0), DOUBLE("双曝 2s", 2, 2000), BRACKET("光照包围", 4, 0), PAN("追随 ¼s", 7, 250);
         final String title;
         final int count, millis;
         Drive(String title, int count, int millis) { this.title = title; this.count = count; this.millis = millis; }
+        boolean integrate() { return this == SLOW || this == PAN; }
         boolean align() { return this == STACK || this == BRACKET; }
         float gain(int index) { return this != BRACKET || index == 0 ? 1 : index < 3 ? 0.5f : 2; }
     }

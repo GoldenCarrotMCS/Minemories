@@ -87,7 +87,7 @@ final class ServerSceneRenderer {
                         bounds.getMinY(),
                         (bounds.getMinZ() + bounds.getMaxZ()) * 0.5,
                         Math.max(0.25, bounds.getWidthX()),
-                        Math.max(0.25, bounds.getHeight()), primary.getRGB()));
+                        Math.max(0.25, bounds.getHeight()), primary.getRGB(), vec(entity.getVelocity())));
             }
         }
         return new Scene(eye.getX(), eye.getY(), eye.getZ(), vec(forward), vec(right), vec(up),
@@ -222,7 +222,7 @@ final class ServerSceneRenderer {
             }
         }
         accentTerrainEdges(photograph, depth);
-        drawEntities(scene, photograph, depth, tanHorizontal, tanVertical);
+        exposeEntities(scene, photograph, depth, tanHorizontal, tanVertical, profile.optics());
         if (!lights.isEmpty()) {
             Vec eye = new Vec(scene.x(), scene.y(), scene.z());
             for (int y = 0; y < IMAGE_HEIGHT; y++) for (int x = 0; x < IMAGE_WIDTH; x++) {
@@ -371,10 +371,41 @@ final class ServerSceneRenderer {
         return null;
     }
 
+    private static void exposeEntities(Scene scene, BufferedImage photograph, double[] depth,
+                                       double tanHorizontal, double tanVertical, Optics lens) {
+        if (lens.mode() != Optics.Mode.AUTO && lens.denominator() <= 125
+                && scene.entities().stream().anyMatch(e -> e.velocity().dot(e.velocity()) > .0001)) {
+            // 快门中点给景深和灯光提供深度。曝光两端各自以同一地形作遮挡测试。
+            int[] terrain = photograph.getRGB(0, 0, IMAGE_WIDTH, IMAGE_HEIGHT, null, 0, IMAGE_WIDTH);
+            double[] layer = depth.clone();
+            double halfTicks = 10.0 / lens.denominator();
+            drawEntities(scene, photograph, layer, tanHorizontal, tanVertical, -halfTicks);
+            int[] start = photograph.getRGB(0, 0, IMAGE_WIDTH, IMAGE_HEIGHT, null, 0, IMAGE_WIDTH);
+            photograph.setRGB(0, 0, IMAGE_WIDTH, IMAGE_HEIGHT, terrain, 0, IMAGE_WIDTH);
+            System.arraycopy(depth, 0, layer, 0, depth.length);
+            drawEntities(scene, photograph, layer, tanHorizontal, tanVertical, halfTicks);
+            int[] end = photograph.getRGB(0, 0, IMAGE_WIDTH, IMAGE_HEIGHT, null, 0, IMAGE_WIDTH);
+            photograph.setRGB(0, 0, IMAGE_WIDTH, IMAGE_HEIGHT, terrain, 0, IMAGE_WIDTH);
+            drawEntities(scene, photograph, depth, tanHorizontal, tanVertical, 0);
+            for (int i = 0; i < start.length; i++) {
+                int x = i % IMAGE_WIDTH, y = i / IMAGE_WIDTH;
+                int mid = photograph.getRGB(x, y);
+                if (start[i] == mid && end[i] == mid) continue;
+                int rgb = 0;
+                for (int shift = 0; shift <= 16; shift += 8) {
+                    int channel = (start[i] >> shift & 255) + 2 * (mid >> shift & 255) + (end[i] >> shift & 255);
+                    rgb |= (channel + 2) / 4 << shift;
+                }
+                photograph.setRGB(x, y, rgb);
+            }
+        } else drawEntities(scene, photograph, depth, tanHorizontal, tanVertical, 0);
+    }
+
     private static void drawEntities(Scene scene, BufferedImage image, double[] depth,
-                                     double tanHorizontal, double tanVertical) {
+                                     double tanHorizontal, double tanVertical, double ticks) {
         for (EntitySnapshot entity : scene.entities()) {
-            Vec relative = new Vec(entity.x() - scene.x(), entity.y() - scene.y(), entity.z() - scene.z());
+            Vec relative = new Vec(entity.x() - scene.x(), entity.y() - scene.y(), entity.z() - scene.z())
+                    .add(entity.velocity().multiply(ticks));
             double cameraZ = relative.dot(scene.forward());
             if (cameraZ <= 0.25 || cameraZ > scene.distance()) {
                 continue;
@@ -672,7 +703,7 @@ final class ServerSceneRenderer {
     }
 
     record EntitySnapshot(EntityType type, double x, double y, double z, double width, double height,
-                          int primaryRgb) {
+                          int primaryRgb, Vec velocity) {
     }
 
     record Vec(double x, double y, double z) {

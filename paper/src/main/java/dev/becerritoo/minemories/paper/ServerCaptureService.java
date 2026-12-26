@@ -190,6 +190,8 @@ final class ServerCaptureService implements AutoCloseable {
                     return;
                 }
                 BufferedImage photo = mode == null ? frames.getFirst() : mode.merge(frames);
+                if (mode == null || mode == StudioMode.SINGLE || mode == StudioMode.BURST)
+                    dev.becerritoo.minemories.common.CameraMotion.handHeld(photo, profile.optics(), pending.anchor() != null);
                 ServerSceneRenderer.Rendered rendered = ServerSceneRenderer.develop(photo, profile);
                 if (closed) return;
                 DiscordDelivery.Result delivery = new DiscordDelivery.Result(true, "");

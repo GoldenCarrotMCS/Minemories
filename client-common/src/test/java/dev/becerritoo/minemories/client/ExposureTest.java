@@ -18,6 +18,20 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ExposureTest {
+    @Test void panUsesTimedFramesAndKeepsStationarySubjectsSharp() {
+        var run = new Exposure(new Shot(Shot.Format.WIDE, 1, Shot.Drive.PAN, .5, .5, -1));
+        run.add(new int[]{0xffffff, 0}, 1, null, null);
+        assertFalse(run.due(20_000_001));
+        assertTrue(run.due(125_000_001));
+        run.add(new int[]{0xffffff, 0xffffff}, 125_000_001, null, null);
+        assertTrue(run.finalFrame(250_000_001));
+        run.add(new int[]{0xffffff, 0}, 250_000_001, null, null);
+        var result = run.finish(new int[2], 2, 1);
+        assertEquals(250, result.millis());
+        assertEquals(65535, result.linear()[0] & 65535);
+        assertEquals(32768, result.linear()[3] & 65535, 1);
+    }
+
     @Test void bottomControlsCycleBothWaysWithoutMovingTheFocusPoint() {
         for (var format : Shot.Format.values()) {
             for (int scale : new int[]{1, 2}) {

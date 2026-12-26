@@ -87,7 +87,7 @@ final class Exposure {
                 int code = pixels[source] >> shift & 255;
                 float value = LINEAR[code];
                 switch (mode) {
-                    case SLOW -> { if (count > 0) sum[j] += dt * .5f * (value + LINEAR[previous[i] >> shift & 255]); }
+                    case SLOW, PAN -> { if (count > 0) sum[j] += dt * .5f * (value + LINEAR[previous[i] >> shift & 255]); }
                     case TRAIL -> sum[j] = Math.max(sum[j], value);
                     case BRACKET -> {
                         // 复用累积器暂存已配准的对照码值，负号区分缺失样本，避免再分配整张 UHD 帧。
@@ -111,8 +111,8 @@ final class Exposure {
         }
         if (alignment != null && accepted * 2 < pixels.length)
             throw new FrameAlignment.Failure("多帧重合区域不足，请稳定机位后重拍。");
-        if (mode == Shot.Drive.SLOW) previous = pixels;
-        weight = switch (mode) { case SLOW -> weight + dt; case TRAIL, BRACKET -> 1; default -> count + 1; };
+        if (mode.integrate()) previous = pixels;
+        weight = switch (mode) { case SLOW, PAN -> weight + dt; case TRAIL, BRACKET -> 1; default -> count + 1; };
         last = now;
         count++;
     }

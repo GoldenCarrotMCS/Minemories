@@ -56,7 +56,9 @@ final class PhotoLab {
         var image = decode(source);
         var original = thumbnail(image);
         double correction = prepare(source, image, profile);
-        return new Proof(original, source.plane() == null ? original : thumbnail(image), null, correction);
+        return new Proof(original, source.plane() == null && (source.exposure() == null
+                || dev.becerritoo.minemories.common.CameraMotion.radius(profile.optics(),
+                Math.max(image.getWidth(), image.getHeight()), false) == 0) ? original : thumbnail(image), null, correction);
     }
 
     private static LinearRgb linear(PhotoData source) {
@@ -80,6 +82,8 @@ final class PhotoLab {
             var field = source.plane().field(image.getWidth(), image.getHeight());
             profile.optics().focus(image, field, profile.settings(), source.shot().u(), source.shot().v());
         }
+        if (source.exposure() != null && source.shot().drive() == Shot.Drive.SINGLE)
+            dev.becerritoo.minemories.common.CameraMotion.handHeld(image, profile.optics(), false);
         return correction;
     }
 

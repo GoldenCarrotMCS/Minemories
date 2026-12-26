@@ -63,6 +63,27 @@ class ServerSceneRendererTest {
         assertEquals((center & 255) * 0x010101, center & 0xffffff);
     }
 
+    @Test void movingSubjectsLeaveTrailsOnlyWithSlowShutters() {
+        var zero = new ServerSceneRenderer.Vec(0, 0, 0);
+        var east = new ServerSceneRenderer.Vec(1, 0, 0);
+        java.util.function.Function<ServerSceneRenderer.Vec, ServerSceneRenderer.Scene> scene = velocity ->
+                new ServerSceneRenderer.Scene(0, 64, 0, new ServerSceneRenderer.Vec(0, 0, -1), east,
+                        new ServerSceneRenderer.Vec(0, 1, 0), -64, 320, 12, World.Environment.NORMAL, 6000, false,
+                        Map.of(), List.of(new ServerSceneRenderer.EntitySnapshot(org.bukkit.entity.EntityType.SHEEP,
+                        0, 63, -5, 1, 2, 0xffffff, velocity)));
+        for (int shutter : new int[]{0, 6}) {
+            var lens = new dev.becerritoo.minemories.common.Optics(35,
+                    dev.becerritoo.minemories.common.Optics.Mode.M, 6, shutter, 0);
+            var p = new PhotoProfile(PhotoProfile.Lens.CLEAR, 0, 0, 0, false, lens);
+            var still = ServerSceneRenderer.frame(scene.apply(zero), p, List.of());
+            var moving = ServerSceneRenderer.frame(scene.apply(east), p, List.of());
+            int differences = 0;
+            for (int y = 0; y < 448; y++) for (int x = 0; x < 496; x++)
+                if (still.getRGB(x, y) != moving.getRGB(x, y)) differences++;
+            assertEquals(shutter == 0, differences > 0);
+        }
+    }
+
     @Test void developmentStartsBlankAndEndsOnTheExactPaletteIndex() {
         byte black = 119;
         assertEquals(Development.color(black, 0), Development.color((byte) 34, 0));
