@@ -34,7 +34,31 @@ jobs:
       - name: 测试并构建四个平台和资源包
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
-        run: xvfb-run -a ./gradlew clean test release -PverifyPhotoTransfer --stacktrace
+        shell: bash
+        run: |
+          set -o pipefail
+          xvfb-run -a ./gradlew clean test release -PverifyPhotoTransfer --stacktrace 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: 标出失败的测试与编译位置
+        if: failure()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, re, xml.etree.ElementTree as ET
+          from pathlib import Path
+          for file in Path(".").glob("*/build/test-results/test/TEST-*.xml"):
+              for test in ET.parse(file).iter("testcase"):
+                  failure = test.find("failure")
+                  if failure is not None:
+                      brief = " ".join((failure.text or "").splitlines()[:5])
+                      print(f"::error::{test.get('classname')}.{test.get('name')} {brief[:700]}")
+          log = Path(os.environ["RUNNER_TEMP"]) / "build.log"
+          if log.exists():
+              lines = log.read_text(errors="replace").splitlines()
+              for i, line in enumerate(lines):
+                  if re.search(r"\.java:\d+: error:|Execution failed for task|^What went wrong:|^> Task .* FAILED", line):
+                      print("::error::" + " ".join(lines[i:i+5])[:600])
+          PY
 
       - name: 解码并检查本地短片样片
         shell: bash
