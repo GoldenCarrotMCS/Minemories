@@ -34,7 +34,7 @@ jobs:
           cd dist
           sha256sum "${files[@]}" > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" "${files[@]}" SHA256SUMS --verify-tag --prerelease \
-            --title "Minemories · Golden Carrot $version" --notes-file ../notes.md
+            --title "Minemories $version" --notes-file ../notes.md
 
   release:
     if: "!contains(github.ref_name, '-review.')"

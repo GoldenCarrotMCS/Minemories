@@ -1678,13 +1678,19 @@ final class CameraService implements Listener, AutoCloseable {
         invalidateCapture(playerId);
     }
 
+    // 只迁移曾经发放的默认名称。自定义名字即使含有旧服名也不匹配。
+    static boolean legacyCameraName(String name) {
+        return "§6金胡萝卜 · 摄影相机".equals(name) || "§c金胡萝卜 · 损坏的相机".equals(name);
+    }
+
     private void migrateInventory(Player player) {
         for (int slot = 0; slot < player.getInventory().getSize(); slot++) {
             ItemStack item = player.getInventory().getItem(slot);
             String itemKind = kind(item);
             if (KIND_CAMERA.equals(itemKind)) {
                 CameraValidation validation = validateCamera(item);
-                if (validation.valid() && !CameraItems.matches(item, cameraBase(validation.record()))) {
+                if (validation.valid() && (!CameraItems.matches(item, cameraBase(validation.record()))
+                        || legacyCameraName(item.getItemMeta().getDisplayName()))) {
                     player.getInventory().setItem(slot, cameraItem(validation.record(), item));
                 }
             } else if (KIND_ROLL.equals(itemKind) && !CameraItems.matches(item, items.film())) {
