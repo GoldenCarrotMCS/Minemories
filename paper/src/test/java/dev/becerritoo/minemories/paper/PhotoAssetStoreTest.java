@@ -51,6 +51,7 @@ class PhotoAssetStoreTest {
         for (int w : new int[]{1920, 1080}) {
             store.persist(id, chart(w, 3000 - w));
             var first = store.printImage(print, 0);
+            assertSame(first, store.printImage(print, 0));
             var image = WallPhoto.decode(first.jpeg(), WallPhoto.PrintRequest.EDGE);
             assertEquals(image.getWidth(), image.getHeight());
             assertTrue(image.getWidth() >= 896);
@@ -74,6 +75,7 @@ class PhotoAssetStoreTest {
         for (int i = 0; i < 4; i++) {
             var print = new CameraStore.PrintRecord(i, id, new byte[16384], 2, i % 2, i / 2);
             var result = store.printImage(print, revision);
+            assertSame(result, store.printImage(print, 0));
             assertNotEquals(revision, result.revision());
             revision = result.revision();
             var image = WallPhoto.decode(result.jpeg(), 1024);
@@ -140,6 +142,7 @@ class PhotoAssetStoreTest {
         store.persist(id, source);
         var first = store.wallImage(tag, 512, 0);
         assertNotEquals(0, first.revision());
+        assertSame(first, store.wallImage(tag, 512, 0));
         var square = WallPhoto.decode(first.jpeg(), 512);
         assertEquals(32, square.getWidth());
         assertEquals(32, square.getHeight());
@@ -151,8 +154,49 @@ class PhotoAssetStoreTest {
         assertEquals(0, store.wallImage(tag, 1081, 0).revision());
         byte[] changed = source.bytes().clone();
         changed[changed.length - 1] = 0;
-        Files.write(root.resolve("photos").resolve(id.toString()).resolve("original.jpg"), changed);
+        var file = root.resolve("photos").resolve(id.toString()).resolve("original.jpg");
+        var modified = Files.getLastModifiedTime(file);
+        Files.write(file, changed);
+        Files.setLastModifiedTime(file, modified);
+        assertEquals(0, store.wallImage(tag, 512, 0).revision());
         assertEquals(0, store.wallImage(tag, 512, first.revision()).revision());
+    }
+
+    @Test void wallCacheSeparatesCropsTiersAndRevisions(@TempDir Path root) throws Exception {
+        var store = new PhotoAssetStore(root);
+        var id = UUID.randomUUID();
+        var square = new WallPhoto.Tag(UUID.randomUUID(), id, 4, 4);
+        var wide = new WallPhoto.Tag(UUID.randomUUID(), id, 4, 2);
+        store.persist(id, chart(1024, 512));
+        var first = store.wallImage(square, 512, 0);
+        assertEquals(512, WallPhoto.decode(first.jpeg(), 512).getHeight());
+        assertEquals(256, WallPhoto.decode(store.wallImage(wide, 512, 0).jpeg(), 512).getHeight());
+        assertEquals(128, WallPhoto.decode(store.wallImage(square, 128, 0).jpeg(), 128).getWidth());
+        assertSame(first, store.wallImage(square, 512, 0));
+        store.persist(id, smallPhoto());
+        var revised = store.wallImage(square, 512, first.revision());
+        assertNotEquals(first.revision(), revised.revision());
+        assertEquals(32, WallPhoto.decode(revised.jpeg(), 512).getWidth());
+    }
+
+    @Test void cacheEvictsLeastRecentlyUsedImagesByByteBudget(@TempDir Path root) throws Exception {
+        var source = smallPhoto();
+        var tags = new WallPhoto.Tag[3];
+        for (int i = 0; i < tags.length; i++) {
+            tags[i] = new WallPhoto.Tag(UUID.randomUUID(), UUID.randomUUID(), 1, 1);
+        }
+        var writer = new PhotoAssetStore(root);
+        for (var tag : tags) writer.persist(tag.photo(), source);
+        int bytes = writer.wallImage(tags[0], 128, 0).jpeg().length;
+        var store = new PhotoAssetStore(root, 2 * bytes);
+        var first = store.wallImage(tags[0], 128, 0);
+        var second = store.wallImage(tags[1], 128, 0);
+        assertSame(first, store.wallImage(tags[0], 128, 0));
+        store.wallImage(tags[2], 128, 0);
+        assertSame(first, store.wallImage(tags[0], 128, 0));
+        assertNotSame(second, store.wallImage(tags[1], 128, 0));
+        store.close();
+        assertNotSame(first, store.wallImage(tags[0], 128, 0));
     }
 
     private static ImageSanitizer.SanitizedImage smallPhoto() throws Exception {

@@ -17,6 +17,7 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.UUID;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
@@ -24,12 +25,22 @@ import java.util.regex.Pattern;
 /** 由服务端管理的摄影底库。资源以稳定照片 ID 命名，写入采用临时文件和幂等清单。 */
 final class PhotoAssetStore implements AutoCloseable {
     private static final int[] SIZES = {128, 512, 1024};
+    private static final int MAX_CACHE_ENTRIES = 1024;
     private static final Pattern MANIFEST = Pattern.compile(
             "[{]\"photoId\":\"([0-9a-f-]{36})\",\"sha256\":\"([0-9a-f]{64})\","
             + "\"width\":([1-9][0-9]{0,3}),\"height\":([1-9][0-9]{0,3}),\"revision\":\"([0-9a-f]{16})\"[}]");
     private final Path root;
+    private final LinkedHashMap<ImageKey, WallImage> images = new LinkedHashMap<>(32, 0.75f, true);
+    private final int cacheLimit;
+    private long cacheBytes;
+    private boolean closed;
 
     PhotoAssetStore(Path dataFolder) {
+        this(dataFolder, 16 * 1024 * 1024);
+    }
+
+    PhotoAssetStore(Path dataFolder, int cacheLimit) {
+        this.cacheLimit = cacheLimit;
         root = dataFolder.resolve("photos");
     }
 
@@ -96,8 +107,9 @@ final class PhotoAssetStore implements AutoCloseable {
         static final WallImage UNAVAILABLE = new WallImage(0, new byte[0]);
     }
 
-    private record Original(byte[] bytes, int width, int height, long revision) {
+    private record Original(byte[] bytes, AssetManifest manifest, long revision) {
         Rectangle center(int x, int y) {
+            int width = manifest.width(), height = manifest.height();
             int w = Math.min(width, Math.max(1, height * x / y));
             int h = Math.min(height, Math.max(1, width * y / x));
             return new Rectangle((width - w) / 2, (height - h) / 2, w, h);
@@ -108,7 +120,7 @@ final class PhotoAssetStore implements AutoCloseable {
             var reader = ImageIO.getImageReadersByFormatName("JPEG").next();
             try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
                 reader.setInput(input, true, true);
-                if (reader.getWidth(0) != width || reader.getHeight(0) != height)
+                if (reader.getWidth(0) != manifest.width() || reader.getHeight(0) != manifest.height())
                     throw new IOException("原片与清单尺寸不符");
                 var param = reader.getDefaultReadParam();
                 param.setSourceRegion(crop);
@@ -119,6 +131,7 @@ final class PhotoAssetStore implements AutoCloseable {
         }
     }
 
+    // 即使命中展示图也复核原片内容，等长替换和时间戳不变都不能跳过校验。
     private synchronized Original original(UUID id) throws IOException {
         var size = manifest(id);
         if (size == null) return null;
@@ -129,7 +142,24 @@ final class PhotoAssetStore implements AutoCloseable {
         String digest = sha256(bytes);
         if (!size.sha256().equals(digest)) return null;
         long revision = Long.parseUnsignedLong(digest, 0, 16, 16);
-        return new Original(bytes, size.width(), size.height(), revision == 0 ? 1 : revision);
+        return new Original(bytes, size, revision == 0 ? 1 : revision);
+    }
+
+    private synchronized WallImage cached(ImageKey key) {
+        return images.get(key);
+    }
+
+    // 解码、缩放和编码均在锁外完成。只共享最终输出，按 JPEG 字节数和条目数双重限额。
+    private synchronized WallImage cache(ImageKey key, WallImage image) {
+        int bytes = image.jpeg().length;
+        if (closed || bytes == 0 || bytes > cacheLimit) return image;
+        WallImage previous = images.putIfAbsent(key, image);
+        if (previous != null) return previous;
+        cacheBytes += bytes;
+        while (cacheBytes > cacheLimit || images.size() > MAX_CACHE_ENTRIES) {
+            cacheBytes -= images.pollFirstEntry().getValue().jpeg().length;
+        }
+        return image;
     }
 
     /** 仅提供墙面实际展示的中心裁切，不把裁切范围外的私人画面发给旁观者。 */
@@ -139,11 +169,15 @@ final class PhotoAssetStore implements AutoCloseable {
         if (source == null) return WallImage.UNAVAILABLE;
         if (knownRevision == source.revision) return new WallImage(source.revision, new byte[0]);
         var crop = source.center(tag.width(), tag.height());
-        if (crop.width == source.width && crop.height == source.height && Math.max(crop.width, crop.height) <= limit
-                && Math.min(crop.width, crop.height) <= 1080) return new WallImage(source.revision, source.bytes);
+        if (crop.width == source.manifest.width() && crop.height == source.manifest.height()
+                && Math.max(crop.width, crop.height) <= limit && Math.min(crop.width, crop.height) <= 1080)
+            return new WallImage(source.revision, source.bytes);
+        var key = new WallKey(source.manifest, tag.width(), tag.height(), limit);
+        WallImage cached = cached(key);
+        if (cached != null) return cached;
         var region = source.read(crop);
         int[] dimensions = fit(crop.width, crop.height, limit);
-        return encode(source.revision, PhotoResize.rgb(region, dimensions[0], dimensions[1]));
+        return cache(key, encode(source.revision, PhotoResize.rgb(region, dimensions[0], dimensions[1])));
     }
 
     /** 地图编号、拼块坐标均来自登记记录。单张保留相纸，拼块只发送属于该格的正方形区域。 */
@@ -155,6 +189,9 @@ final class PhotoAssetStore implements AutoCloseable {
         long revision = source.revision ^ ((long) (n * 16 + y * 4 + x) << 48);
         if (revision == 0) revision = 1;
         if (knownRevision == revision) return new WallImage(revision, new byte[0]);
+        var key = new PrintKey(source.manifest, n, x, y);
+        WallImage cached = cached(key);
+        if (cached != null) return cached;
         if (n == 1) {
             var crop = source.center(MapPaletteCodec.PHOTO_WIDTH, MapPaletteCodec.PHOTO_HEIGHT);
             int scale = Math.min(WallPhoto.PrintRequest.EDGE / MapPaletteCodec.MAP_SIZE,
@@ -162,7 +199,7 @@ final class PhotoAssetStore implements AutoCloseable {
             if (scale < 2) return WallImage.UNAVAILABLE;
             var image = PhotoResize.rgb(source.read(crop), MapPaletteCodec.PHOTO_WIDTH * scale,
                     MapPaletteCodec.PHOTO_HEIGHT * scale);
-            return encode(revision, PhotoResize.instax(image, scale));
+            return cache(key, encode(revision, PhotoResize.instax(image, scale)));
         }
         var square = source.center(1, 1);
         int side = square.width / n;
@@ -170,7 +207,7 @@ final class PhotoAssetStore implements AutoCloseable {
         int offset = (square.width - side * n) / 2;
         var crop = new Rectangle(square.x + offset + x * side, square.y + offset + y * side, side, side);
         int edge = Math.min(side, WallPhoto.PrintRequest.EDGE);
-        return encode(revision, PhotoResize.rgb(source.read(crop), edge, edge));
+        return cache(key, encode(revision, PhotoResize.rgb(source.read(crop), edge, edge)));
     }
 
     private static WallImage encode(long revision, BufferedImage image) throws IOException {
@@ -214,6 +251,14 @@ final class PhotoAssetStore implements AutoCloseable {
         catch (NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
     }
 
-    @Override public void close() { }
+    @Override public synchronized void close() {
+        closed = true;
+        images.clear();
+        cacheBytes = 0;
+    }
+
+    private sealed interface ImageKey { }
+    private record WallKey(AssetManifest source, int width, int height, int limit) implements ImageKey { }
+    private record PrintKey(AssetManifest source, int grid, int x, int y) implements ImageKey { }
     record AssetManifest(UUID photoId, String sha256, int width, int height) { }
 }

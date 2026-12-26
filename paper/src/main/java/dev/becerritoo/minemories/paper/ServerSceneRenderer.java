@@ -187,22 +187,36 @@ final class ServerSceneRenderer {
         double[] depth = new double[IMAGE_WIDTH * IMAGE_HEIGHT];
         double tanVertical = verticalSlope(profile);
         double tanHorizontal = tanVertical * IMAGE_WIDTH / (double) IMAGE_HEIGHT;
+        // 每列只算一次水平分量，保留原来的向量加法顺序。
+        Vec[] columns = new Vec[IMAGE_WIDTH];
+        for (int x = 0; x < IMAGE_WIDTH; x++) {
+            double screenX = (2.0 * ((x + 0.5) / IMAGE_WIDTH) - 1.0) * tanHorizontal;
+            columns[x] = scene.forward().add(scene.right().multiply(screenX));
+        }
         for (int y = 0; y < IMAGE_HEIGHT; y++) {
             double screenY = (1.0 - 2.0 * ((y + 0.5) / IMAGE_HEIGHT)) * tanVertical;
+            Vec row = scene.up().multiply(screenY);
+            int skyRgb = sky(scene, y / SCALE).getRGB();
             for (int x = 0; x < IMAGE_WIDTH; x++) {
-                double screenX = (2.0 * ((x + 0.5) / IMAGE_WIDTH) - 1.0) * tanHorizontal;
-                Vec direction = scene.forward().add(scene.right().multiply(screenX))
-                        .add(scene.up().multiply(screenY)).normalize();
-                Hit hit = cast(scene, direction);
+                double rayX = columns[x].x() + row.x();
+                double rayY = columns[x].y() + row.y();
+                double rayZ = columns[x].z() + row.z();
+                double length = Math.sqrt(rayX * rayX + rayY * rayY + rayZ * rayZ);
+                double inverseLength = length == 0 ? 1.0 : 1.0 / length;
+                rayX *= inverseLength;
+                rayY *= inverseLength;
+                rayZ *= inverseLength;
+                Hit hit = cast(scene, rayX, rayY, rayZ);
                 int rgb;
                 if (hit == null) {
-                    rgb = sky(scene, y / SCALE).getRGB();
+                    rgb = skyRgb;
                     depth[y * IMAGE_WIDTH + x] = Double.POSITIVE_INFINITY;
                 } else {
                     rgb = shade(blockColor(hit.material()), hit.brightness() * hit.variation(),
                             hit.distance(), scene.distance()).getRGB();
-                    depth[y * IMAGE_WIDTH + x] = Optics.viewDistance(hit.distance(),
-                            direction.dot(scene.forward()));
+                    double forward = rayX * scene.forward().x() + rayY * scene.forward().y()
+                            + rayZ * scene.forward().z();
+                    depth[y * IMAGE_WIDTH + x] = Optics.viewDistance(hit.distance(), forward);
                 }
                 photograph.setRGB(x, y, rgb);
             }
@@ -298,19 +312,19 @@ final class ServerSceneRenderer {
         return result;
     }
 
-    private static Hit cast(Scene scene, Vec ray) {
+    private static Hit cast(Scene scene, double rayX, double rayY, double rayZ) {
         int x = floor(scene.x());
         int y = floor(scene.y());
         int z = floor(scene.z());
-        int stepX = ray.x() < 0 ? -1 : 1;
-        int stepY = ray.y() < 0 ? -1 : 1;
-        int stepZ = ray.z() < 0 ? -1 : 1;
-        double deltaX = ray.x() == 0 ? Double.POSITIVE_INFINITY : Math.abs(1.0 / ray.x());
-        double deltaY = ray.y() == 0 ? Double.POSITIVE_INFINITY : Math.abs(1.0 / ray.y());
-        double deltaZ = ray.z() == 0 ? Double.POSITIVE_INFINITY : Math.abs(1.0 / ray.z());
-        double maxX = boundary(scene.x(), x, stepX, ray.x());
-        double maxY = boundary(scene.y(), y, stepY, ray.y());
-        double maxZ = boundary(scene.z(), z, stepZ, ray.z());
+        int stepX = rayX < 0 ? -1 : 1;
+        int stepY = rayY < 0 ? -1 : 1;
+        int stepZ = rayZ < 0 ? -1 : 1;
+        double deltaX = rayX == 0 ? Double.POSITIVE_INFINITY : Math.abs(1.0 / rayX);
+        double deltaY = rayY == 0 ? Double.POSITIVE_INFINITY : Math.abs(1.0 / rayY);
+        double deltaZ = rayZ == 0 ? Double.POSITIVE_INFINITY : Math.abs(1.0 / rayZ);
+        double maxX = boundary(scene.x(), x, stepX, rayX);
+        double maxY = boundary(scene.y(), y, stepY, rayY);
+        double maxZ = boundary(scene.z(), z, stepZ, rayZ);
         double distance = 0;
         double face = 1.0;
         // 同一条射线只在跨区块时查表，避免高采样下每个方块都装箱区块坐标。

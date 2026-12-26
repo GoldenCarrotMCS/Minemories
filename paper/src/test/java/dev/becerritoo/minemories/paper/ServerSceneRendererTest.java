@@ -41,6 +41,11 @@ class ServerSceneRendererTest {
         var frame = ServerSceneRenderer.frame(scene, PhotoProfile.CLEAR, List.of());
         assertEquals(496, frame.getWidth());
         assertEquals(448, frame.getHeight());
+        // 白昼天空渐变按相纸行计算，同一行左右边缘颜色一致。
+        for (int x : new int[]{0, 248, 495}) {
+            assertEquals(0x689ed6, frame.getRGB(x, 0) & 0xffffff);
+            assertEquals(0x7eb0e3, frame.getRGB(x, 447) & 0xffffff);
+        }
         var rendered = ServerSceneRenderer.develop(frame, PhotoProfile.CLEAR);
 
         assertEquals(128, rendered.image().getWidth());
