@@ -1,6 +1,7 @@
 package dev.becerritoo.minemories.paper;
 
 import dev.becerritoo.minemories.common.PhotoProfile;
+import dev.becerritoo.minemories.common.PhotoResize;
 import dev.becerritoo.minemories.common.Optics;
 import dev.becerritoo.minemories.common.MapPaletteCodec;
 import org.bukkit.ChunkSnapshot;
@@ -14,8 +15,6 @@ import org.bukkit.util.BoundingBox;
 import org.bukkit.util.Vector;
 
 import java.awt.Color;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -247,40 +246,21 @@ final class ServerSceneRenderer {
         profile.developCapture(photograph);
 
         // 两次精确减半，单张相纸的每个像素汇聚 4×4 条射线。先缩小，最后才加框和量化。
-        var half = resize(photograph, IMAGE_WIDTH / 2, IMAGE_HEIGHT / 2);
-        var instax = border(resize(half, MapPaletteCodec.PHOTO_WIDTH, MapPaletteCodec.PHOTO_HEIGHT), 1);
+        var instax = share(photograph, 1);
         int[] rgb = instax.getRGB(0, 0, MAP_SIZE, MAP_SIZE, null, 0, MAP_SIZE);
         return new Rendered(instax, MapPaletteCodec.quantizeDithered(rgb, MAP_SIZE, MAP_SIZE));
     }
 
     static BufferedImage share(BufferedImage photograph, int scale) {
-        return border(resize(photograph, MapPaletteCodec.PHOTO_WIDTH * scale,
+        return PhotoResize.instax(PhotoResize.rgb(photograph, MapPaletteCodec.PHOTO_WIDTH * scale,
                 MapPaletteCodec.PHOTO_HEIGHT * scale), scale);
-    }
-
-    private static BufferedImage border(BufferedImage photograph, int scale) {
-        int size = MAP_SIZE * scale;
-        BufferedImage instax = new BufferedImage(size, size, BufferedImage.TYPE_INT_RGB);
-        Graphics2D g = instax.createGraphics();
-        try {
-            g.setColor(new Color(244, 238, 219));
-            g.fillRect(0, 0, size, size);
-            g.setColor(new Color(83, 77, 65));
-            g.fillRect(scale, scale, photograph.getWidth() + 2 * scale, photograph.getHeight() + 2 * scale);
-            g.drawImage(photograph, IMAGE_X * scale, IMAGE_Y * scale, null);
-            g.setColor(new Color(103, 95, 79));
-            g.fillRect(54 * scale, 121 * scale, 20 * scale, scale);
-        } finally {
-            g.dispose();
-        }
-        return instax;
     }
 
     static byte[] mural(BufferedImage photograph) {
         int side = MapPaletteCodec.MURAL_SIZE;
         int h = photograph.getHeight();
         var center = photograph.getSubimage((photograph.getWidth() - h) / 2, 0, h, h);
-        var square = resize(center, side, side);
+        var square = PhotoResize.rgb(center, side, side);
         return MapPaletteCodec.quantizeDithered(square.getRGB(0, 0, side, side, null, 0, side), side, side);
     }
 
@@ -295,21 +275,6 @@ final class ServerSceneRenderer {
             for (int x = 0; x < side; x++) square[y * side + x] = pixels[offset + x * crop / side];
         }
         return square;
-    }
-
-    private static BufferedImage resize(BufferedImage source, int width, int height) {
-        if (width == source.getWidth() && height == source.getHeight()) return source;
-        BufferedImage result = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-        Graphics2D graphics = result.createGraphics();
-        try {
-            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
-                    width < source.getWidth() ? RenderingHints.VALUE_INTERPOLATION_BILINEAR
-                            : RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-            graphics.drawImage(source, 0, 0, width, height, null);
-        } finally {
-            graphics.dispose();
-        }
-        return result;
     }
 
     private static Hit cast(Scene scene, double rayX, double rayY, double rayZ) {

@@ -331,25 +331,47 @@ final class CameraService implements Listener, AutoCloseable {
         return CameraStore.WORN.equals(record.state()) ? items.broken() : items.camera();
     }
 
+    static String cameraName(CameraStore.CameraRecord record) {
+        String title = record.body().model().title;
+        return CameraStore.WORN.equals(record.state()) ? "§c" + title + " · 已损坏" : "§6" + title;
+    }
+
+    static boolean defaultCameraName(String name) {
+        return name == null || name.isEmpty() || legacyCameraName(name) || name.equals("§6MIRA 01") || name.equals("§6MIRA 02")
+                || name.equals("§cMIRA 01 · 已损坏") || name.equals("§cMIRA 02 · 已损坏");
+    }
+
+    static List<String> cameraModelStrings(CameraBody.Model model, List<String> current) {
+        var strings = new ArrayList<>(current);
+        while (!strings.isEmpty() && "mira_02".equals(strings.getFirst())) strings.removeFirst();
+        if (model == CameraBody.Model.MIRA_02) strings.addFirst("mira_02");
+        return strings;
+    }
+
+    static void applyAppearance(ItemMeta meta, CameraStore.CameraRecord record) {
+        String name = cameraName(record);
+        meta.setItemName(name);
+        if (defaultCameraName(meta.getDisplayName())) meta.setDisplayName(name);
+        // 保留 CE 物品标识和其他组件，只更新资源包读取的型号选择值。
+        var model = meta.getCustomModelDataComponent();
+        var strings = cameraModelStrings(record.body().model(), model.getStrings());
+        if (!strings.equals(model.getStrings())) {
+            model.setStrings(strings);
+            meta.setCustomModelDataComponent(model);
+        }
+    }
+
     private ItemStack cameraItem(CameraStore.CameraRecord record, ItemStack existing) {
+        return cameraItem(record, existing, false);
+    }
+
+    private ItemStack cameraItem(CameraStore.CameraRecord record, ItemStack existing, boolean repairPreview) {
         ItemStack item = CameraItems.apply(cameraBase(record), existing);
         item.setAmount(1);
         ItemMeta meta = item.getItemMeta();
         var body = record.body();
         String title = body.model().title;
-        String old = existing == null ? "" : existing.getItemMeta().getDisplayName();
-        if (old == null || old.isEmpty() || legacyCameraName(old) || old.equals("§6MIRA 01") || old.equals("§6MIRA 02")
-                || old.equals("§cMIRA 01 · 已损坏") || old.equals("§cMIRA 02 · 已损坏")) {
-            meta.setDisplayName(CameraStore.WORN.equals(record.state()) ? "§c" + title + " · 已损坏" : "§6" + title);
-        }
-        // 保留原 camera 物品模型标识，旧模组仍可识别背屏。仅在第二代机身增加外观选择值。
-        if (body.model() == CameraBody.Model.MIRA_02) {
-            var model = meta.getCustomModelDataComponent();
-            var strings = new ArrayList<>(model.getStrings());
-            if (strings.isEmpty() || !"mira_02".equals(strings.getFirst())) strings.addFirst("mira_02");
-            model.setStrings(strings);
-            meta.setCustomModelDataComponent(model);
-        }
+        applyAppearance(meta, record);
         int remaining = Math.max(0, record.maxDamage() - record.damage());
         // 修订号可能已经提交。即使暂时无法刷新展示数据，也必须写回新签名。
         String exposures;
@@ -381,6 +403,12 @@ final class CameraService implements Listener, AutoCloseable {
         }
         PersistentDataContainer data = meta.getPersistentDataContainer();
         clearIdentity(data);
+        // 铁砧预览不提前签发新修订号。玩家取出且数据库更新成功后才登记物品。
+        if (repairPreview) {
+            data.set(repairTargetKey, PersistentDataType.INTEGER, record.damage());
+            item.setItemMeta(meta);
+            return item;
+        }
         data.set(kindKey, PersistentDataType.STRING, KIND_CAMERA);
         data.set(idKey, PersistentDataType.STRING, record.id().toString());
         data.set(revisionKey, PersistentDataType.LONG, record.revision());
@@ -981,7 +1009,7 @@ final class CameraService implements Listener, AutoCloseable {
             return;
         }
         try {
-            panel.body(player, this, expected, store.recent(expected.id()), rearSession);
+            panel.body(player, this, items, expected, store.recent(expected.id()), rearSession);
         } catch (IllegalStateException error) {
             player.sendMessage(unavailable(error.getMessage()));
         }
@@ -1012,7 +1040,12 @@ final class CameraService implements Listener, AutoCloseable {
         var plain = new ItemStack(cost);
         while (slot < storage.length && !plain.isSimilar(storage[slot])) slot++;
         if (slot == storage.length) {
-            player.sendMessage("§e背包中缺少对应的原版材料，本次未消耗物品。");
+            String material = switch (action) {
+                case CHARGE -> "铜锭";
+                case CARD -> "纸";
+                case UPGRADE -> "钻石";
+            };
+            player.sendMessage("§e背包中需要 1 个普通" + material + "，本次未消耗物品。");
             return;
         }
         var result = store.service(expected.id(), expected.revision(), action);
@@ -1678,13 +1711,7 @@ final class CameraService implements Listener, AutoCloseable {
         int materials = Math.min(second.getAmount(),
                 (validation.record().damage() + perGold - 1) / perGold);
         int target = Math.max(0, validation.record().damage() - materials * perGold);
-        ItemStack preview = cameraItem(validation.record(), first);
-        ItemMeta meta = preview.getItemMeta();
-        meta.getPersistentDataContainer().set(repairTargetKey, PersistentDataType.INTEGER, target);
-        if (meta instanceof Damageable damageable) {
-            damageable.setDamage(target);
-        }
-        preview.setItemMeta(meta);
+        ItemStack preview = cameraItem(validation.record().repaired(target), first, true);
         event.getView().setRepairItemCountCost(materials);
         event.getView().setRepairCost(1 + materials);
         event.getView().setMaximumRepairCost(1000);
@@ -1777,6 +1804,11 @@ final class CameraService implements Listener, AutoCloseable {
         return "§6金胡萝卜 · 摄影相机".equals(name) || "§c金胡萝卜 · 损坏的相机".equals(name);
     }
 
+    private static boolean hasCameraModel(ItemMeta meta, CameraBody.Model model) {
+        var strings = meta.getCustomModelDataComponent().getStrings();
+        return strings.equals(cameraModelStrings(model, strings));
+    }
+
     private static boolean hasBodyLore(ItemMeta meta, CameraBody body, boolean enabled) {
         var lore = meta.getLore();
         String status = body.model().title + " · " + (enabled ? body.summary() : "机身消耗关闭");
@@ -1791,6 +1823,8 @@ final class CameraService implements Listener, AutoCloseable {
                 CameraValidation validation = validateCamera(item);
                 if (validation.valid() && (!CameraItems.matches(item, cameraBase(validation.record()))
                         || legacyCameraName(item.getItemMeta().getDisplayName())
+                        || !cleanTitle(cameraName(validation.record())).equals(cleanTitle(item.getItemMeta().getItemName()))
+                        || !hasCameraModel(item.getItemMeta(), validation.record().body().model())
                         || !hasBodyLore(item.getItemMeta(), validation.record().body(), plugin.settings().bodyResources()))) {
                     player.getInventory().setItem(slot, cameraItem(validation.record(), item));
                 }

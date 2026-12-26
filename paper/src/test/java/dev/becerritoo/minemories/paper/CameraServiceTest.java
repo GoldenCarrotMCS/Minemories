@@ -1,10 +1,29 @@
 package dev.becerritoo.minemories.paper;
 
+import dev.becerritoo.minemories.common.CameraBody;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class CameraServiceTest {
+    @Test void upgradedCameraKeepsCustomNameAndModelOnRepair() {
+        var model = CameraBody.Model.MIRA_02;
+        var body = new CameraBody(model, 4, 17);
+        var worn = new CameraStore.CameraRecord(java.util.UUID.randomUUID(), 8, CameraStore.WORN, 64, 70, 64, body);
+        assertEquals("§cMIRA 02 · 已损坏", CameraService.cameraName(worn));
+        var repaired = worn.repaired(56);
+        assertEquals("§6MIRA 02", CameraService.cameraName(repaired));
+        assertEquals(body, repaired.body());
+        assertEquals(true, CameraService.defaultCameraName(CameraService.cameraName(worn)));
+        assertEquals(false, CameraService.defaultCameraName("§6MIRA 01 · 山海"));
+        var values = List.of("mira_02", "custom");
+        assertEquals(values, CameraService.cameraModelStrings(model, List.of("custom")));
+        assertEquals(values, CameraService.cameraModelStrings(model, values));
+        assertEquals(List.of("custom"), CameraService.cameraModelStrings(
+                CameraBody.Model.MIRA_01, values));
+    }
+
     @Test
     void onlyOriginalIssuedCameraNamesTriggerRename() {
         assertEquals(true, CameraService.legacyCameraName("§6金胡萝卜 · 摄影相机"));

@@ -92,7 +92,7 @@ final class RearScreen extends Screen {
     }
 
     RearScreen(int session, int slot) {
-        super(Component.literal("MIRA 01"));
+        super(Component.literal("MIRA"));
         this.session = session;
         this.slot = slot;
     }
@@ -613,7 +613,7 @@ final class RearScreen extends Screen {
         var hover = layout.at(mx, my);
         int led = 12 + layout.side();
         var body = bodyState == null ? null : bodyState.body();
-        String model = body == null ? "MIRA 01" : body.model().title;
+        String model = body == null ? "MIRA" : body.model().title;
         boolean alert = maintenance();
         g.fill(led, 9, led + 5, 14, alert ? GOLD : MINT);
         if (led + 12 + font.width(model) < layout.aid(0).x()) g.text(font, model, led + 9, 8, MINT, false);

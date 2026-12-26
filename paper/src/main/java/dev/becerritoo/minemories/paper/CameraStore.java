@@ -306,8 +306,9 @@ final class CameraStore implements AutoCloseable {
 
     synchronized List<Entry> recent(UUID cameraId) {
         try (var db = connect(); var sql = db.prepareStatement("""
-                SELECT c.slot,c.stock,s.original_map,n.id FROM camera_card c
+                SELECT c.slot,c.stock,p.map_id,n.id FROM camera_card c
                 LEFT JOIN shot_info s ON s.id=c.photo_id LEFT JOIN negatives n ON n.id=c.photo_id
+                LEFT JOIN prints p ON p.map_id=s.original_map AND p.photo_id=c.photo_id AND p.grid_size=1
                 WHERE c.camera_id=? ORDER BY c.slot DESC LIMIT 5
                 """)) {
             sql.setString(1, cameraId.toString());
@@ -455,12 +456,11 @@ final class CameraStore implements AutoCloseable {
             if (camera == null || camera.revision() != expectedRevision) {
                 return Optional.empty();
             }
-            int damage = Math.max(0, Math.min(camera.maxDamage(), newDamage));
-            String state = damage >= camera.maxDamage() ? WORN : ACTIVE;
+            var repaired = camera.repaired(newDamage);
             try (PreparedStatement statement = connection.prepareStatement(
                     "UPDATE cameras SET revision=revision+1,state=?,damage=?,updated_at=? WHERE id=? AND revision=?")) {
-                statement.setString(1, state);
-                statement.setInt(2, damage);
+                statement.setString(1, repaired.state());
+                statement.setInt(2, repaired.damage());
                 statement.setLong(3, System.currentTimeMillis());
                 statement.setString(4, cameraId.toString());
                 statement.setLong(5, expectedRevision);
@@ -468,8 +468,7 @@ final class CameraStore implements AutoCloseable {
                     return Optional.empty();
                 }
             }
-            return Optional.of(new CameraRecord(cameraId, expectedRevision + 1, state, damage,
-                    camera.shutterCount(), camera.maxDamage(), camera.body()));
+            return Optional.of(repaired);
         } catch (SQLException exception) {
             throw failure("No se pudo reparar la cámara", exception);
         }
@@ -1279,6 +1278,12 @@ final class CameraStore implements AutoCloseable {
 
     record CameraRecord(UUID id, long revision, String state, int damage, int shutterCount, int maxDamage,
                         CameraBody body) {
+        CameraRecord repaired(int target) {
+            int value = Math.clamp(target, 0, maxDamage);
+            return new CameraRecord(id, revision + 1, value >= maxDamage ? WORN : ACTIVE,
+                    value, shutterCount, maxDamage, body);
+        }
+
         CameraRecord(UUID id, long revision, String state, int damage, int shutterCount, int maxDamage) {
             this(id, revision, state, damage, shutterCount, maxDamage, CameraBody.STANDARD);
         }

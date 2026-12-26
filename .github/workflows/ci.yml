@@ -20,7 +20,7 @@ jobs:
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v6
       - name: 测试并构建四个平台和资源包
-        run: ./gradlew clean test release --stacktrace
+        run: ./gradlew clean test release -PverifyPhotoTransfer --stacktrace
 
       - name: 解码并检查本地短片样片
         shell: bash
@@ -71,6 +71,24 @@ jobs:
               unzip -p "build/release/minemories-${platform}-${version}.jar" "$asset" | cmp - "resource-pack/$asset"
             done
           done
+
+      - name: 核对合成成像样图
+        run: |
+          for file in 01-source.png 02-proof.png 03-export.png 04-upload.jpg 05-map.png; do
+            test -s "fabric/build/verification/photos/$file"
+          done
+          for file in 06-print.jpg 07-wall.jpg; do
+            test -s "paper/build/verification/photos/$file"
+          done
+
+      - name: 上传合成样图（非游戏截图）
+        uses: actions/upload-artifact@v7
+        with:
+          name: imaging-synthetic-${{ github.sha }}
+          path: |
+            fabric/build/verification/photos/*
+            paper/build/verification/photos/*
+          if-no-files-found: error
 
       - name: 上传插件、模组和资源包
         uses: actions/upload-artifact@v7

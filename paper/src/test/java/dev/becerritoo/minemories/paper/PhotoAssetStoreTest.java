@@ -18,6 +18,66 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PhotoAssetStoreTest {
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "minemories.verifyPhotoTransfer", matches = "true")
+    void clientChartSurvivesSanitizingPrintingAndWallTransfer(@TempDir Path root) throws Exception {
+        var upload = Files.readAllBytes(Path.of("../fabric/build/verification/photos/04-upload.jpg"));
+        var settings = Settings.load(new org.bukkit.configuration.file.YamlConfiguration());
+        var image = ImageSanitizer.sanitize(upload, "image/jpeg", settings, true);
+        var id = UUID.randomUUID();
+        try (var store = new PhotoAssetStore(root)) {
+            store.persist(id, image);
+            var print = new CameraStore.PrintRecord(42, id, new byte[16384], 1, 0, 0);
+            var paper = store.printImage(print, 0).jpeg();
+            var wall = store.wallImage(new WallPhoto.Tag(UUID.randomUUID(), id, 16, 9), 1920, 0).jpeg();
+            var directory = Files.createDirectories(Path.of("build", "verification", "photos"));
+            Files.write(directory.resolve("06-print.jpg"), paper);
+            Files.write(directory.resolve("07-wall.jpg"), wall);
+            var hand = WallPhoto.decode(paper, 1024);
+            var placed = WallPhoto.decode(wall, 1920);
+            assertEquals(1024, hand.getWidth());
+            assertEquals(1920, placed.getWidth());
+            assertEquals(1080, placed.getHeight());
+            for (var frame : new BufferedImage[]{hand, placed}) {
+                int w = frame.getWidth(), h = frame.getHeight();
+                assertTrue((frame.getRGB(w / 4, h / 4) >> 16 & 255) > 150);
+                assertTrue((frame.getRGB(w * 3 / 4, h / 4) >> 8 & 255) > 140);
+                assertTrue((frame.getRGB(w / 4, h * 2 / 3) & 255) > 150);
+                int transitions = 0;
+                for (int x = w / 2; x < w * 3 / 4; x++) {
+                    if ((frame.getRGB(x, h / 2) & 255) < 100 && (frame.getRGB(x + 1, h / 2) & 255) >= 100)
+                        transitions++;
+                }
+                assertTrue(transitions > 20, "真彩展示应保留地图无法分辨的线对");
+            }
+        }
+    }
+
+    @Test void serverRenderKeepsTrueColorWithoutBakingInThePaperBorder(@TempDir Path root) throws Exception {
+        var frame = new BufferedImage(496, 448, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < 448; y++) for (int x = 0; x < 496; x++)
+            frame.setRGB(x, y, y < 224 ? 0x1122ee : 0xcc2211);
+        var id = UUID.randomUUID();
+        var logger = java.util.logging.Logger.getAnonymousLogger();
+        try (var store = new PhotoAssetStore(root)) {
+            assertTrue(store.tryPersistRender(id, frame, logger));
+            assertEquals(new WallSize.Source(496, 448), store.wallSource(id));
+            var print = new CameraStore.PrintRecord(42, id, new byte[16384], 1, 0, 0);
+            var hand = WallPhoto.decode(store.printImage(print, 0).jpeg(), 1024);
+            assertEquals(512, hand.getWidth());
+            assertTrue((hand.getRGB(256, 480) & 255) > 160);
+            var tag = new WallPhoto.Tag(UUID.randomUUID(), id, 1, 1);
+            var wall = WallPhoto.decode(store.wallImage(tag, 512, 0).jpeg(), 512);
+            assertEquals(448, wall.getHeight());
+            assertTrue((wall.getRGB(0, 0) & 255) > 200);
+            assertTrue((wall.getRGB(447, 447) & 255) < 50);
+        }
+        var blocked = Files.createFile(root.resolve("blocked"));
+        try (var store = new PhotoAssetStore(blocked)) {
+            assertFalse(store.tryPersistRender(id, frame, logger));
+        }
+    }
+
     private static ImageSanitizer.SanitizedImage chart(int w, int h) throws Exception {
         var image = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
         var g = image.createGraphics();

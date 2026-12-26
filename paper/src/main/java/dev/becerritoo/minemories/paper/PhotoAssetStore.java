@@ -64,6 +64,19 @@ final class PhotoAssetStore implements AutoCloseable {
         } catch (IOException | IllegalArgumentException invalid) { return null; }
     }
 
+    /** 代拍在后台保存已冲洗、未加相纸边框的原尺寸画面，不从地图色板反推。 */
+    boolean tryPersistRender(UUID photoId, BufferedImage frame, Logger logger) {
+        try {
+            byte[] bytes = ImageSanitizer.encodeForTarget(frame, 0.95f, WallPhoto.MAX_BYTES);
+            if (bytes == null) throw new IOException("代拍图像超限");
+            persist(photoId, new ImageSanitizer.SanitizedImage(bytes, frame.getWidth(), frame.getHeight(), "image/jpeg", "jpg"));
+            return true;
+        } catch (IOException | RuntimeException error) {
+            logger.warning("代拍真彩归档失败，继续基础交付：" + photoId + " (" + error.getMessage() + ")");
+            return false;
+        }
+    }
+
     /** 相机已结算。只有高清副本可降级，格式校验与相纸交付仍由上传流程处理。 */
     boolean tryPersist(UUID photoId, ImageSanitizer.SanitizedImage image, Logger logger) {
         try {
@@ -109,10 +122,7 @@ final class PhotoAssetStore implements AutoCloseable {
 
     private record Original(byte[] bytes, AssetManifest manifest, long revision) {
         Rectangle center(int x, int y) {
-            int width = manifest.width(), height = manifest.height();
-            int w = Math.min(width, Math.max(1, height * x / y));
-            int h = Math.min(height, Math.max(1, width * y / x));
-            return new Rectangle((width - w) / 2, (height - h) / 2, w, h);
+            return PhotoResize.centerCrop(manifest.width(), manifest.height(), x, y);
         }
 
         // 仅在底库中允许大原片。先复核 JPEG 头，再按授权区域限量解码。

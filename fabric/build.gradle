@@ -25,6 +25,7 @@ sourceSets {
 // 测试从 Gradle 缓存恢复时也要包含 ffprobe 使用的样片。
 tasks.named("test") {
     outputs.file(layout.buildDirectory.file("verification/mira.avi"))
+    outputs.dir(layout.buildDirectory.dir("verification/photos"))
 }
 
 processResources {

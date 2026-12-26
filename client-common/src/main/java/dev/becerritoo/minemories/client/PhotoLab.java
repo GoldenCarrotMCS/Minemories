@@ -3,8 +3,7 @@ package dev.becerritoo.minemories.client;
 import dev.becerritoo.minemories.common.PhotoProfile;
 import dev.becerritoo.minemories.common.FilmProcess;
 import dev.becerritoo.minemories.common.LinearRgb;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
+import dev.becerritoo.minemories.common.PhotoResize;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -40,7 +39,7 @@ final class PhotoLab {
             if (linear != null) return profile.developLinear(linear, correction, process, samples);
             var copy = new BufferedImage(focused.getWidth(), focused.getHeight(), BufferedImage.TYPE_INT_RGB);
             copy.setData(focused.getRaster());
-            profile.developCapture(copy, correction, process);
+            profile.developOpticalImage(copy, correction, process);
             return copy;
         }
 
@@ -78,9 +77,11 @@ final class PhotoLab {
         var image = decode(source);
         var original = thumbnail(image);
         double correction = prepare(source, image, profile);
-        return new Proof(original, source.plane() == null && (source.exposure() == null
-                || dev.becerritoo.minemories.common.CameraMotion.radius(profile.optics(),
-                Math.max(image.getWidth(), image.getHeight()), false) == 0) ? original : thumbnail(image), null, correction, null);
+        boolean motion = source.exposure() != null && source.shot().drive() == Shot.Drive.SINGLE
+                && dev.becerritoo.minemories.common.CameraMotion.radius(profile.optics(),
+                Math.max(image.getWidth(), image.getHeight()), false) > 0;
+        boolean optical = source.plane() != null || motion || profile.optics().mm() != 35;
+        return new Proof(original, optical ? thumbnail(image) : original, null, correction, null);
     }
 
     private static LinearRgb linear(PhotoData source) {
@@ -106,21 +107,14 @@ final class PhotoLab {
         }
         if (source.exposure() != null && source.shot().drive() == Shot.Drive.SINGLE)
             dev.becerritoo.minemories.common.CameraMotion.handHeld(image, profile.optics(), false);
+        profile.optics().applyLensEffects(image);
         return correction;
     }
 
     private static BufferedImage thumbnail(BufferedImage image) {
         double scale = proofScale(image.getWidth(), image.getHeight());
-        BufferedImage proof = new BufferedImage(Math.max(1, (int) (image.getWidth() * scale)),
-                Math.max(1, (int) (image.getHeight() * scale)), BufferedImage.TYPE_INT_RGB);
-        Graphics2D g = proof.createGraphics();
-        try {
-            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-            g.drawImage(image, 0, 0, proof.getWidth(), proof.getHeight(), null);
-        } finally {
-            g.dispose();
-        }
-        return proof;
+        return PhotoResize.rgb(image, Math.max(1, (int) (image.getWidth() * scale)),
+                Math.max(1, (int) (image.getHeight() * scale)));
     }
 
     /** 暗房手动转正时，原始 PNG、线性 RGB、深度和选焦点一起旋转，取消仍能返回旧片。 */
@@ -176,7 +170,7 @@ final class PhotoLab {
         if (raw == null) {
             image = decode(source);
             double correction = prepare(source, image, profile);
-            profile.developCapture(image, correction, process);
+            profile.developOpticalImage(image, correction, process);
         } else {
             double correction = source.shot().aeLock() != null ? source.shot().aeLock()
                 : profile.settings().correction(raw, source.shot().u(), source.shot().v());

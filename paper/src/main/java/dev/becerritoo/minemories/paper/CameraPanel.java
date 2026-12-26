@@ -137,10 +137,18 @@ final class CameraPanel implements Listener {
 
     int delay(Player player) { return dials(player).delay; }
 
+    // 菜单使用无签名模板，避免将实体相机的登记数据复制到图标上。
+    private static ItemStack cameraIcon(CameraItems items, CameraStore.CameraRecord camera) {
+        var icon = (CameraStore.WORN.equals(camera.state()) ? items.broken() : items.camera()).clone();
+        icon.editMeta(meta -> CameraService.applyAppearance(meta, camera));
+        return icon;
+    }
+
     void open(Player player, CameraItems items, CameraStore.CameraRecord camera, int exposures, FilmStock stock, Integer rearSession) {
         Panel panel = new Panel(camera, items, stock, rearSession);
         int light = player.getEyeLocation().getBlock().getLightLevel();
-        panel.menu.setItem(2, icon(items.camera(), "机身 · " + camera.body().model().title,
+        var bodyIcon = cameraIcon(items, camera);
+        panel.menu.setItem(2, icon(bodyIcon, "机身 · " + camera.body().model().title,
                 "余片 " + exposures + " 张 · 耐久 " + (camera.maxDamage() - camera.damage()),
                 plugin.settings().bodyResources() ? camera.body().summary() : "机身消耗关闭",
                 "点击查看存储卡与维护机身"));
@@ -157,24 +165,24 @@ final class CameraPanel implements Listener {
         panel.menu.setItem(39, icon(Material.REDSTONE, "重置参数"));
         panel.menu.setItem(40, icon(Material.LIME_DYE, "返回取景"));
         panel.menu.setItem(41, icon(items.gear(Gear.DRIVE), "工作室快门", "布光、连拍、合成与合影邀请 · 仅游戏内"));
-        panel.menu.setItem(42, icon(items.camera(), "快门", "沿当前视线拍摄", "倒计时开始后请松开潜行", plugin.settings().serverRendererPublish() ? "普通代拍可能同步至 Discord" : "普通代拍不自动发布"));
+        panel.menu.setItem(42, icon(bodyIcon, "快门", "沿当前视线拍摄", "倒计时开始后请松开潜行", plugin.settings().serverRendererPublish() ? "普通代拍可能同步至 Discord" : "普通代拍不自动发布"));
         panel.menu.setItem(44, icon(items.tripod(), "好友合影 · 10 秒", "携带三脚架，固定此刻的视角", "工作室邀请 · 仅已同意的好友可入镜", "松开潜行，走到镜头前，保持手持相机", "仅游戏内交付，不发布至 Discord"));
         draw(player, panel);
         player.openInventory(panel.menu);
     }
 
-    void body(Player player, CameraService owner, CameraStore.CameraRecord camera,
+    void body(Player player, CameraService owner, CameraItems items, CameraStore.CameraRecord camera,
               List<CameraStore.Entry> entries, Integer rearSession) {
         var body = camera.body();
         var menu = new Studio.Menu(27, body.model().title + " · 机身");
         var enabled = plugin.settings().bodyResources();
-        menu.inventory.setItem(4, icon(Material.SPYGLASS, body.summary(),
+        menu.inventory.setItem(4, icon(cameraIcon(items, camera), body.summary(),
                 enabled ? "满电可拍 " + body.model().battery + " 张 · 余电 " + body.charge() + " 张" : "服主已暂停机身消耗",
                 "快门 " + camera.shutterCount() + " 次 · 最近五次曝光见下方"));
         int slot = 11;
         for (var entry : entries) {
             String label = entry.negative() ? "底片 · 待冲洗"
-                    : entry.mapId() == null ? "无实体成片记录" : "原图地图 #" + entry.mapId();
+                    : entry.mapId() == null ? "未登记或原图已消耗" : "原图地图 #" + entry.mapId();
             menu.inventory.setItem(slot++, icon(entry.negative() ? Material.PAPER : Material.MAP,
                     "第 " + entry.slot() + " 张 · " + entry.stock().title, label));
         }

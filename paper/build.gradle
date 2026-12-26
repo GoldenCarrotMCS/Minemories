@@ -20,6 +20,17 @@ dependencies {
     testRuntimeOnly "org.xerial:sqlite-jdbc:3.49.1.0"
 }
 
+// 云端让 Paper 接收客户端生成的同一张合成图，不增加运行时依赖。
+if (providers.gradleProperty("verifyPhotoTransfer").isPresent()) {
+    tasks.named("test") {
+        dependsOn(":fabric:test")
+        def chart = project(":fabric").layout.buildDirectory.file("verification/photos/04-upload.jpg")
+        inputs.file(chart).withPathSensitivity(PathSensitivity.RELATIVE)
+        systemProperty("minemories.verifyPhotoTransfer", "true")
+        outputs.dir(layout.buildDirectory.dir("verification/photos"))
+    }
+}
+
 processResources {
     inputs.property("version", project.version)
     filesMatching("plugin.yml") {

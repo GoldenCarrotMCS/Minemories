@@ -23,6 +23,7 @@ import java.util.UUID;
 final class ServerCaptureService implements AutoCloseable {
     private final MinemoriesPlugin plugin;
     private final Settings settings;
+    private final PhotoAssetStore assets;
     private final CameraService cameras;
     private final UploadRateLimiter rateLimiter;
     private final DiscordDelivery discord;
@@ -35,6 +36,7 @@ final class ServerCaptureService implements AutoCloseable {
                          UploadRateLimiter rateLimiter, DiscordDelivery discord) {
         this.plugin = plugin;
         this.settings = settings;
+        this.assets = plugin.assets();
         this.cameras = cameras;
         this.rateLimiter = rateLimiter;
         this.discord = discord;
@@ -197,10 +199,12 @@ final class ServerCaptureService implements AutoCloseable {
                 DiscordDelivery.Result delivery = new DiscordDelivery.Result(true, "");
                 byte[] pixels = rendered.mapPixels();
                 int imageBytes = pixels.length;
+                boolean archiveFailed = false;
                 if (settings.serverRendererGiveMap()) {
                     byte[] mural = ServerSceneRenderer.mural(photo);
                     if (closed) return;
                     cameras.saveMural(shot.photoId(), mural);
+                    archiveFailed = !assets.tryPersistRender(shot.photoId(), photo, plugin.getLogger());
                 }
                 // 工作室和合影直接交付地图，不受 Discord 图片尺寸或上传限制影响。
                 if (publish) {
@@ -215,10 +219,10 @@ final class ServerCaptureService implements AutoCloseable {
                 }
                 long elapsedMillis = (System.nanoTime() - started) / 1_000_000L;
                 result = new RenderResult(true, pixels, imageBytes,
-                        elapsedMillis, publish, delivery);
+                        elapsedMillis, publish, delivery, archiveFailed);
             } catch (IOException | RuntimeException exception) {
                 result = new RenderResult(false, null, 0, 0, publish,
-                        new DiscordDelivery.Result(false, safeMessage(exception)));
+                        new DiscordDelivery.Result(false, safeMessage(exception)), false);
             }
             if (closed || !plugin.isEnabled()) return;
             RenderResult completed = result;
@@ -257,7 +261,8 @@ final class ServerCaptureService implements AutoCloseable {
                     result.mapPixels(), playerName, pending.caption(), shot.stock(), info);
             DeliveryResult status = DeliveryResult.of(print, printed, result.published(), result.delivery(), shot.stock());
             if (printed || status.success()) cameras.commissions.recordProfessional(pending.playerId(), info);
-            if (player != null) player.sendMessage((status.success() ? "§a" : "§e") + status.message());
+            if (player != null) player.sendMessage((status.success() ? "§a" : "§e") + status.message()
+                    + (result.archiveFailed() ? " 真彩副本未保存。" : ""));
             plugin.getLogger().info("Render fotográfico de " + playerName + ": "
                     + result.elapsedMillis() + " ms, " + humanBytes(result.imageBytes())
                     + (result.published() ? ", Discord=" + result.delivery().success() : "") + ".");
@@ -340,7 +345,7 @@ final class ServerCaptureService implements AutoCloseable {
     }
 
     private record RenderResult(boolean rendered, byte[] mapPixels, int imageBytes, long elapsedMillis,
-                                boolean published, DiscordDelivery.Result delivery) {
+                                boolean published, DiscordDelivery.Result delivery, boolean archiveFailed) {
         RenderResult {
             mapPixels = mapPixels == null ? null : mapPixels.clone();
         }

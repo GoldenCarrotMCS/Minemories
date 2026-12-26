@@ -264,6 +264,12 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
     public void developCapture(BufferedImage image, double meteringCorrection, FilmProcess process) {
         if (equals(CLEAR)) return;
         optics.applyLensEffects(image);
+        developOpticalImage(image, meteringCorrection, process);
+    }
+
+    /** 用于已应用镜头效果的图像，暗房调参只重算色调、噪声和暗角。 */
+    public void developOpticalImage(BufferedImage image, double meteringCorrection, FilmProcess process) {
+        if (equals(CLEAR)) return;
         develop(image, meteringCorrection, true, process.forStock(stock));
     }
 

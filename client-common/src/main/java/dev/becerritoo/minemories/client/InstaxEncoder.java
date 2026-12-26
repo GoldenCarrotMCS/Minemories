@@ -3,9 +3,6 @@ package dev.becerritoo.minemories.client;
 import dev.becerritoo.minemories.common.MapPaletteCodec;
 import dev.becerritoo.minemories.common.PhotoResize;
 
-import java.awt.Color;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 
 /** 按取景区域裁剪原图，缩放、调色并转换为 Minecraft 地图色板索引。 */
@@ -41,49 +38,11 @@ final class InstaxEncoder {
 
     private static BufferedImage cropAndResize(BufferedImage source, int targetWidth, int targetHeight,
                                                 InstaxSettings settings) {
-        double targetAspect = targetWidth / (double) targetHeight;
-        double sourceAspect = source.getWidth() / (double) source.getHeight();
-        int cropWidth = source.getWidth();
-        int cropHeight = source.getHeight();
-        if (sourceAspect > targetAspect) {
-            cropWidth = Math.max(1, (int) Math.round(cropHeight * targetAspect));
-        } else if (sourceAspect < targetAspect) {
-            cropHeight = Math.max(1, (int) Math.round(cropWidth / targetAspect));
-        }
-        int cropX = Math.max(0, (source.getWidth() - cropWidth) / 2);
-        int cropY = Math.max(0, (source.getHeight() - cropHeight) / 2);
+        var crop = PhotoResize.centerCrop(source.getWidth(), source.getHeight(), targetWidth, targetHeight);
         BufferedImage resized = settings.filter() == InstaxSettings.Filter.BICUBIC
-                ? bicubicResize(source, cropX, cropY, cropWidth, cropHeight, targetWidth, targetHeight)
-                : lanczosResize(source, cropX, cropY, cropWidth, cropHeight, targetWidth, targetHeight);
+                ? PhotoResize.rgb(source.getSubimage(crop.x, crop.y, crop.width, crop.height), targetWidth, targetHeight)
+                : lanczosResize(source, crop.x, crop.y, crop.width, crop.height, targetWidth, targetHeight);
         return enhanceDetails(resized, settings);
-    }
-
-    private static BufferedImage bicubicResize(BufferedImage source, int cropX, int cropY,
-                                                int cropWidth, int cropHeight,
-                                                int targetWidth, int targetHeight) {
-        BufferedImage current = source.getSubimage(cropX, cropY, cropWidth, cropHeight);
-        while (current.getWidth() / 2 >= targetWidth && current.getHeight() / 2 >= targetHeight) {
-            current = awtResize(current, Math.max(targetWidth, current.getWidth() / 2),
-                    Math.max(targetHeight, current.getHeight() / 2),
-                    RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-        }
-        return awtResize(current, targetWidth, targetHeight,
-                RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-    }
-
-    private static BufferedImage awtResize(BufferedImage source, int width, int height, Object interpolation) {
-        BufferedImage target = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-        Graphics2D graphics = target.createGraphics();
-        try {
-            graphics.setColor(Color.BLACK);
-            graphics.fillRect(0, 0, width, height);
-            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, interpolation);
-            graphics.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-            graphics.drawImage(source, 0, 0, width, height, null);
-        } finally {
-            graphics.dispose();
-        }
-        return target;
     }
 
     private static BufferedImage lanczosResize(BufferedImage source, int cropX, int cropY,
