@@ -18,7 +18,7 @@ import java.util.UUID;
 /** 处理状态查询、配置重载、封禁管理和已登记物品的发放，并提供命令补全。 */
 final class MinemoriesCommand implements CommandExecutor, TabCompleter {
     private static final List<String> PLAYER = List.of("menu", "camera", "album", "info", "note", "shoot", "capture", "shutter", "studio", "consent", "view", "size", "challenge", "commission");
-    private static final List<String> ADMIN = List.of("status", "reload", "ban", "unban", "give");
+    private static final List<String> ADMIN = List.of("status", "reload", "ban", "unban", "give", "payout");
     private final MinemoriesPlugin plugin;
 
     MinemoriesCommand(MinemoriesPlugin plugin) {
@@ -63,7 +63,11 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
                 case "consent" -> cameras.studio.respond(player);
                 case "shutter" -> cameras.studio.shutter(player);
                 case "challenge" -> cameras.challenges.open(player);
-                case "commission" -> cameras.commissions.open(player);
+                case "commission" -> {
+                    if (args.length == 1) cameras.commissions.open(player);
+                    else if (args.length == 2 && args[1].equalsIgnoreCase("recover")) cameras.commissions.payouts.recover(player);
+                    else player.sendMessage("§e/minemories commission [recover]");
+                }
                 case "shoot", "capture" -> cameras.touchShutter(player);
                 case "note" -> cameras.dedicate(player, String.join(" ", Arrays.copyOfRange(args, 1, args.length)));
             }
@@ -81,7 +85,11 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
             }
             case "ban", "unban" -> changeBan(sender, subcommand.equals("ban"), args);
             case "give" -> give(sender, args);
-            default -> sender.sendMessage("§e用法： /minemories <status|reload|ban|unban|give>");
+            case "payout" -> {
+                if (plugin.cameras() == null) sender.sendMessage("§e摄影服务尚未就绪。");
+                else plugin.cameras().commissions.payouts.admin(sender, args);
+            }
+            default -> sender.sendMessage("§e用法： /minemories <status|reload|ban|unban|give|payout>");
         }
         return true;
     }
@@ -98,6 +106,7 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
         sender.sendMessage("§6Minemories §7v" + plugin.getPluginMeta().getVersion());
         sender.sendMessage("§7游戏内传输：" + (plugin.uploadReady() ? "§a已启用" : "§c已停用")
                 + "§7 · 传输任务：§f" + plugin.activeTransfers());
+        if (plugin.projections != null) sender.sendMessage("§7放映：§f" + plugin.projections.status());
         Settings settings = plugin.settings();
         if (settings == null) {
             sender.sendMessage("§c请检查 config.yml 后执行 /minemories reload。");
@@ -215,6 +224,10 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
         }
         Access access = Access.command(args[0].toLowerCase(Locale.ROOT));
         if (access == null || !access.allowed(sender)) return List.of();
+        if (args.length == 2 && (access == Access.PAYOUT || access == Access.COMMISSION)) {
+            var choices = access == Access.PAYOUT ? List.of("list", "confirm", "release") : List.of("recover");
+            return choices.stream().filter(v -> v.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
+        }
         if (args.length == 2 && args[0].equalsIgnoreCase("size")
                 && "auto".startsWith(args[1].toLowerCase(Locale.ROOT))) return List.of("auto");
         if (args.length == 2 && (args[0].equalsIgnoreCase("ban") || args[0].equalsIgnoreCase("unban"))) {

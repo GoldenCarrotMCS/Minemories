@@ -246,16 +246,8 @@ final class ProjectionService {
             return;
         }
         s.streams.keySet().retainAll(viewers.keySet());
-        if (viewers.isEmpty()) return;
-        var ids = List.copyOf(viewers.keySet());
-        int budget = 256 * 1024;
-        // 仅在当前游戏刻内复用编码结果。相同墙面、相同帧的观众共用同一份字节，
-        // 每个连接仍独立扣减下行预算，下一刻不持有旧帧。
-        var batch = new FrameBatch(s.wall, s.frames);
-        byte[] clockPacket = null;
-        for (int i = 0; i < ids.size() && budget >= Video.BYTES + 64; i++) {
-            s.cursor %= ids.size();
-            var id = ids.get(s.cursor++);
+        var targets = new ArrayList<Target>();
+        for (UUID id : viewers.keySet()) {
             var viewer = Bukkit.getPlayer(id);
             var stream = s.streams.computeIfAbsent(id, ignored -> new Stream());
             if (viewer == null || !walls.inRange(viewer, s.wall)) {
@@ -271,36 +263,94 @@ final class ProjectionService {
                 }
                 stream.verify = now + 200_000_000L;
             }
-            s.audience.add(id);
-            if (!buffered.contains(id)) {
-                // dev.55 客户端仍逐帧显示，节流至原有速率。
-                if (elapsed >= 0 && now >= stream.sync) {
-                    int index = slot % s.frames.length;
-                    var data = new Video(Video.FRAME, s.wall, index % 240, s.frames[index]).encode();
-                    send(viewer, data);
-                    budget -= data.length;
-                    stream.sync = now + (s.paused ? 1_000_000_000L : 125_000_000L);
+            targets.add(new Target(stream, buffered.contains(id), packet -> send(viewer, packet)));
+        }
+        // 观众离开或遮挡后立即撤下动态画面，再进入时重新取当前时钟。
+        s.audience.removeIf(id -> {
+            if (s.streams.containsKey(id)) return false;
+            var player = Bukkit.getPlayer(id);
+            if (player != null) send(player, Video.signal(Video.STOP, s.wall, 0));
+            return true;
+        });
+        s.audience.addAll(s.streams.keySet());
+        var clock = new Video.Clock(s.fps, s.frames.length, elapsed, s.paused, s.loop);
+        s.broadcast.tick(s.wall, s.frames, clock, now, targets);
+    }
+
+    String status() {
+        var s = show;
+        if (s == null) return "无放映";
+        if (s.frames == null) return "短片加载中";
+        return s.fps + " FPS · 观众 " + s.audience.size() + " · 上刻发送 " + s.broadcast.sent
+                + " 帧 / " + s.broadcast.bytes + " B · 本场预算受限 " + s.broadcast.limited + " 刻";
+    }
+
+    record Target(Stream stream, boolean buffered, Consumer<byte[]> send) {}
+
+    /** 与 Paper 解耦的实际发包路径。先校时，再每轮每人一帧，预算不足时下一刻从首个未获帧者开始。 */
+    static final class Broadcast {
+        static final int BUDGET = 256 * 1024;
+        private int cursor;
+        int sent, bytes, limited;
+
+        void tick(UUID wall, byte[][] frames, Video.Clock clock, long now, List<Target> targets) {
+            bytes = sent = 0;
+            int count = targets.size();
+            if (count == 0) return;
+            cursor %= count;
+            int slot = Video.slot(clock.position(), clock.fps());
+            int end = bufferEnd(slot, frames.length, clock.fps(), clock.loop());
+            byte[] sync = null;
+            for (int i = 0; i < count; i++) {
+                int index = (cursor + i) % count;
+                Target target = targets.get(index);
+                if (!target.buffered) continue;
+                Stream stream = target.stream;
+                stream.next = Math.max(slot, stream.next);
+                if (now < stream.sync) continue;
+                if (sync == null) sync = clock.encode(wall);
+                if (bytes + sync.length > BUDGET) {
+                    limited++;
+                    cursor = index;
+                    return;
                 }
-                continue;
-            }
-            if (now >= stream.sync) {
-                if (clockPacket == null)
-                    clockPacket = new Video.Clock(s.fps, s.frames.length, elapsed, s.paused, s.loop).encode(s.wall);
-                send(viewer, clockPacket);
-                budget -= clockPacket.length;
+                target.send.accept(sync);
+                bytes += sync.length;
                 stream.sync = now + 500_000_000L;
             }
-            // 每 tick 可送多帧。慢连接错过的帧不追补，避免持续落后于放映时钟。
-            stream.next = Math.max(slot, stream.next);
-            int end = bufferEnd(slot, s.frames.length, s.fps, s.loop);
-            for (int n = 0; n < 6 && stream.next < end; n++) {
-                int index = stream.next % s.frames.length;
-                var data = batch.frame(index);
-                if (budget < data.length) break;
-                send(viewer, data);
-                budget -= data.length;
-                stream.next++;
+
+            var batch = new FrameBatch(wall, frames);
+            byte[] legacy = null;
+            for (int round = 0; round < 6; round++) {
+                int before = sent;
+                for (int i = 0; i < count; i++) {
+                    int index = (cursor + i) % count;
+                    Target target = targets.get(index);
+                    Stream stream = target.stream;
+                    byte[] data;
+                    if (target.buffered) {
+                        if (stream.next >= end) continue;
+                        data = batch.frame(stream.next % frames.length);
+                    } else {
+                        if (round > 0 || clock.position() < 0 || now < stream.sync) continue;
+                        int frame = slot % frames.length;
+                        if (legacy == null) legacy = new Video(Video.FRAME, wall, frame % 240, frames[frame]).encode();
+                        data = legacy;
+                    }
+                    if (bytes + data.length > BUDGET) {
+                        limited++;
+                        cursor = index;
+                        return;
+                    }
+                    target.send.accept(data);
+                    bytes += data.length;
+                    sent++;
+                    if (target.buffered) stream.next++;
+                    else stream.sync = now + (clock.paused() ? 1_000_000_000L : 125_000_000L);
+                }
+                if (before == sent) break;
             }
+            cursor = (cursor + 1) % count;
         }
     }
 
@@ -324,8 +374,8 @@ final class ProjectionService {
         return loop ? end : Math.min(count, end);
     }
 
-    private static final class Stream {
-        long sync, verify;
+    static final class Stream {
+        long sync = Long.MIN_VALUE, verify = Long.MIN_VALUE;
         int next;
     }
 
@@ -370,7 +420,8 @@ final class ProjectionService {
         byte[][] frames;
         final Map<UUID, Stream> streams = new HashMap<>();
         long start, offset;
-        int fps, cursor;
+        final Broadcast broadcast = new Broadcast();
+        int fps;
         boolean paused, loop;
 
         Show(Player host, Clip clip, UUID wall) {
@@ -382,7 +433,7 @@ final class ProjectionService {
         long elapsed(long now) { return offset + (paused ? 0 : now - start); }
         void seek(long now) {
             offset = elapsed(now);
-            if (loop && offset > 0) offset = (offset * fps % (frames.length * 1_000_000_000L)) / fps;
+            if (loop && offset > 0) offset = Math.ceilDiv(offset * fps % (frames.length * 1_000_000_000L), fps);
             streams.clear();
             start = now;
         }

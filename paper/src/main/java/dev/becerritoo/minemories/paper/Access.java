@@ -34,6 +34,7 @@ enum Access {
     BAN("admin.ban"),
     UNBAN("admin.unban"),
     GIVE("admin.give"),
+    PAYOUT("admin.payout"),
     WALL_ADMIN("admin.wall"),
     VIDEO_ADMIN("admin.video");
 
@@ -79,6 +80,7 @@ enum Access {
             case "ban" -> BAN;
             case "unban" -> UNBAN;
             case "give" -> GIVE;
+            case "payout" -> PAYOUT;
             default -> null;
         };
     }

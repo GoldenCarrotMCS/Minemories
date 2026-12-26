@@ -2,7 +2,6 @@ package dev.becerritoo.minemories.paper;
 
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.ItemStack;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -15,10 +14,12 @@ import static dev.becerritoo.minemories.paper.CameraPanel.icon;
 final class PhotoCommissionService {
     private final MinemoriesPlugin plugin;
     private final CameraStore store;
+    final CommissionPayouts payouts;
 
     PhotoCommissionService(MinemoriesPlugin plugin, CameraStore store) {
         this.plugin = plugin;
         this.store = store;
+        this.payouts = new CommissionPayouts(plugin, store.payouts);
     }
 
     private boolean careerEnabled(Player player) {
@@ -102,15 +103,14 @@ final class PhotoCommissionService {
         String title = "职业委托 · " + subject.title;
         if (award != null) {
             var item = icon(state.claimed() ? Material.LIME_DYE : Material.GOLD_INGOT, title, award.grade().summary(),
-                    (state.claimed() ? "已领取 " : "点击领取 ") + award.gold() + " 个金锭", "服务器午夜轮换");
+                    (state.claimed() ? receipt(state) + " · " : "点击领取 ") + award.gold() + " 个金锭", "服务器午夜轮换");
             if (state.claimed()) menu.inventory.setItem(24, item);
             else menu.button(24, item, () -> {
                 if (!careerEnabled(player) || !today.equals(LocalDate.now())) {
                     player.sendMessage("§e委托已轮换或权限已变更。");
                     return;
                 }
-                pay(player, key, award.gold());
-                open(player);
+                payouts.claim(player, key, award.gold());
             });
             return;
         }
@@ -164,7 +164,7 @@ final class PhotoCommissionService {
         Material statusMaterial = state.claimed() ? Material.LIME_DYE
                 : state.completed() ? Material.EMERALD
                 : state.accepted() ? Material.CLOCK : Material.PAPER;
-        String status = state.claimed() ? "报酬已领取" : state.completed() ? "已完成，等待领取"
+        String status = state.claimed() ? receipt(state) : state.completed() ? "已完成，等待领取"
                 : state.accepted() ? "进行中，拍摄符合要求的照片" : "尚未领取";
         menu.inventory.setItem(11, icon(statusMaterial, status, "委托编号：" + commission.key()));
         if (pro && !state.completed()) {
@@ -182,7 +182,7 @@ final class PhotoCommissionService {
             menu.button(15, icon(Material.EMERALD, "领取报酬", rewardText(commission)),
                     () -> respond(player, commission, true));
         } else {
-            menu.inventory.setItem(15, icon(Material.BARRIER, status, state.claimed() ? "明天再来" : commission.requirement()));
+            menu.inventory.setItem(15, icon(Material.BARRIER, status, state.payout() != null ? "已登记，请勿重复领取" : state.claimed() ? "明天再来" : commission.requirement()));
         }
         menu.button(22, icon(Material.ARROW, "返回摄影中心"), () -> plugin.cameras().studio.home(player));
         careerButton(menu, player);
@@ -197,29 +197,17 @@ final class PhotoCommissionService {
             if (store.acceptCommission(player.getUniqueId(), offer.key())) {
                 player.sendMessage("§a已领取「" + offer.title() + "」 §f" + offer.requirement());
             } else player.sendMessage("§e这份委托已经领取。");
-        } else pay(player, offer.key(), offer.reward());
+        } else {
+            payouts.claim(player, offer.key(), offer.reward());
+            return;
+        }
         open(player, offer.pro());
     }
 
-    private void pay(Player player, String key, int gold) {
-        var inventory = player.getInventory();
-        var reward = new ItemStack(Material.GOLD_INGOT, gold);
-        int room = 0;
-        for (var slot : inventory.getStorageContents()) {
-            if (slot == null || slot.getType().isAir()) room += reward.getMaxStackSize();
-            else if (slot.isSimilar(reward)) room += slot.getMaxStackSize() - slot.getAmount();
-        }
-        if (room < gold) {
-            player.sendMessage("§e背包空间不足，请腾出位置后再来领奖。");
-            return;
-        }
-        if (!store.claimCommission(player.getUniqueId(), key)) {
-            player.sendMessage("§e委托尚未完成，或报酬已经领取。");
-            return;
-        }
-        inventory.addItem(reward).values().forEach(item -> player.getWorld().dropItemNaturally(player.getLocation(), item));
-        player.sendMessage("§a已领取摄影委托报酬 · §f" + gold + " 个金锭");
-        player.playSound(player.getLocation(), org.bukkit.Sound.ENTITY_PLAYER_LEVELUP, 0.7f, 1.1f);
+    private static String receipt(CameraStore.CommissionState state) {
+        if ("REVIEW".equals(state.payout())) return "发放中或待管理员核实";
+        if ("READY".equals(state.payout())) return "/minemories commission recover";
+        return "已领取";
     }
 
     private static String rewardText(Offer offer) {

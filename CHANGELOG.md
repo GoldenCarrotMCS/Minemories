@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.2.0-review.1.dev.58]
+
+- Journal commission payouts. Operators can review interrupted deliveries and authorize the original recipient to recover a reward after midnight. Added `minemories.admin.payout` (OP by default).
+- Synchronize viewers before distributing projection frames in rounds. Stop playback on exit and show server transmission metrics in the status command.
+- Exercise simulated projection load, concurrent payouts and storage rollback against dev.56 and dev.57 in CI. No live playtest or public release.
+
 ## [2.2.0-review.1.dev.57]
 
 - Added server-verified wildlife assignments, scoring and configurable in-game rewards. Commissions settle after delivery.

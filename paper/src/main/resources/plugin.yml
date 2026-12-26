@@ -17,7 +17,7 @@ permissions:
     description: 允许使用摄影器材、暗房、相册和照片题赠。
     default: true
   minemories.admin:
-    description: 允许查询状态、重载配置、管理封禁和发放器材。
+    description: 允许查询状态、重载配置、管理封禁、核实发奖和发放器材。
     default: op
     children:
       minemories.admin.status: true
@@ -25,6 +25,8 @@ permissions:
       minemories.admin.ban: true
       minemories.admin.unban: true
       minemories.admin.give: true
+      # 旧管理员组继承委托发奖核实权限。
+      minemories.admin.payout: true
       minemories.admin.wall: true
       minemories.admin.video: true
   minemories.camera:
@@ -110,6 +112,10 @@ permissions:
     default: op
   minemories.admin.unban:
     description: 解除限制
+    default: op
+  # 人工核对异常发奖，放行后由原玩家补领。
+  minemories.admin.payout:
+    description: 核实摄影委托发奖流水并允许原玩家补领。
     default: op
   minemories.admin.give:
     description: 发放器材

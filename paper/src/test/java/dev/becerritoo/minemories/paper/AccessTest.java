@@ -32,6 +32,9 @@ class AccessTest {
         assertTrue(ProjectionService.actions(moderator).contains("stop"));
         assertFalse(ProjectionService.actions(moderator).contains("play"));
         assertFalse(Access.command("reload").allowed(moderator));
+        assertFalse(Access.command("payout").allowed(moderator));
+        assertFalse(Access.command("payout").allowed(user("minemories.use", "minemories.task.commission")));
+        assertTrue(Access.command("payout").allowed(user("minemories.admin.payout")));
         var photographer = user("minemories.use", "minemories.camera", "minemories.photo.shoot", "minemories.photo.save");
         assertTrue(Access.photoUpload(photographer, true, false));
         assertFalse(Access.photoUpload(photographer, true, true));

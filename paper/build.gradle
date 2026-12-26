@@ -28,6 +28,7 @@ if (providers.gradleProperty("verifyPhotoTransfer").isPresent()) {
         inputs.file(chart).withPathSensitivity(PathSensitivity.RELATIVE)
         systemProperty("minemories.verifyPhotoTransfer", "true")
         outputs.dir(layout.buildDirectory.dir("verification/photos"))
+        outputs.file(layout.buildDirectory.file("verification/projection.tsv"))
     }
 }
 

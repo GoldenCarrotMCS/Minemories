@@ -20,6 +20,7 @@ final class CameraStore implements AutoCloseable {
     static final String ACTIVE = "ACTIVE";
     static final String WORN = "WORN";
     private final String jdbcUrl;
+    final PayoutLedger payouts = new PayoutLedger(this);
 
     CameraStore(File dataFolder) {
         if (!dataFolder.exists() && !dataFolder.mkdirs()) {
@@ -124,6 +125,7 @@ final class CameraStore implements AutoCloseable {
                     + "player_uuid TEXT NOT NULL, commission_key TEXT NOT NULL, status INTEGER NOT NULL, "
                     + "accepted_at INTEGER NOT NULL, completed_at INTEGER, claimed_at INTEGER, "
                     + "PRIMARY KEY(player_uuid,commission_key))");
+            PayoutLedger.initialize(statement);
             // 增量表，旧版仍可以按原字段读取相机、底片和普通委托。
             statement.execute("""
                     CREATE TABLE IF NOT EXISTS career_results (
@@ -601,12 +603,17 @@ final class CameraStore implements AutoCloseable {
 
     synchronized CommissionState commissionState(UUID player, String commissionKey) {
         try (Connection db = connect(); PreparedStatement query = db.prepareStatement(
-                "SELECT status FROM photo_commissions WHERE player_uuid=? AND commission_key=?")) {
+                """
+                SELECT status, (SELECT state FROM commission_payouts p
+                  WHERE p.player_uuid=c.player_uuid AND p.commission_key=c.commission_key
+                  AND p.state IN ('REVIEW','READY'))
+                FROM photo_commissions c WHERE player_uuid=? AND commission_key=?
+                """)) {
             query.setString(1, player.toString());
             query.setString(2, commissionKey);
             try (ResultSet result = query.executeQuery()) {
                 if (!result.next()) return CommissionState.NONE;
-                return CommissionState.fromStatus(result.getInt(1));
+                return CommissionState.fromStatus(result.getInt(1), result.getString(2));
             }
         } catch (SQLException ex) {
             throw failure("无法读取摄影委托", ex);
@@ -688,19 +695,6 @@ final class CameraStore implements AutoCloseable {
                 throw ex;
             }
         } catch (SQLException ex) { throw failure("无法保存职业评分", ex); }
-    }
-
-    synchronized boolean claimCommission(UUID player, String commissionKey) {
-        try (Connection db = connect(); PreparedStatement update = db.prepareStatement(
-                "UPDATE photo_commissions SET status=3,claimed_at=? WHERE player_uuid=? AND commission_key=? "
-                        + "AND status=2")) {
-            update.setLong(1, System.currentTimeMillis());
-            update.setString(2, player.toString());
-            update.setString(3, commissionKey);
-            return update.executeUpdate() == 1;
-        } catch (SQLException ex) {
-            throw failure("无法领取摄影委托报酬", ex);
-        }
     }
 
     private static int challengeCount(Connection db, UUID player, String weekKey, String challengeId)
@@ -1294,7 +1288,7 @@ final class CameraStore implements AutoCloseable {
                 FilmStock.valueOf(result.getString("stock")));
     }
 
-    private Connection connect() throws SQLException {
+    Connection connect() throws SQLException {
         Connection connection = DriverManager.getConnection(jdbcUrl);
         try (Statement statement = connection.createStatement()) {
             statement.execute("PRAGMA busy_timeout=5000");
@@ -1415,11 +1409,11 @@ final class CameraStore implements AutoCloseable {
     record ChallengeProgress(int count, boolean claimed) {
     }
 
-    record CommissionState(boolean accepted, boolean completed, boolean claimed) {
-        static final CommissionState NONE = new CommissionState(false, false, false);
+    record CommissionState(boolean accepted, boolean completed, boolean claimed, String payout) {
+        static final CommissionState NONE = new CommissionState(false, false, false, null);
 
-        static CommissionState fromStatus(int status) {
-            return new CommissionState(status >= 1, status >= 2, status >= 3);
+        static CommissionState fromStatus(int status, String payout) {
+            return new CommissionState(status >= 1, status >= 2, status >= 3, payout);
         }
     }
 

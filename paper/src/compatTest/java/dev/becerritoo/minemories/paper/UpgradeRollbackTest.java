@@ -11,7 +11,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** CI 将 dev.56 的两份原始存储类仅改类名后加入测试源集，读写同一份临时存档。 */
+/** CI 将 dev.56、dev.57 的原始存储类仅改类名后加入测试源集，读写同一份临时存档。 */
 class UpgradeRollbackTest {
     @TempDir Path folder;
 
@@ -35,10 +35,10 @@ class UpgradeRollbackTest {
             assertEquals(7, current.remainingExposures(camera));
             assertEquals(FilmStock.MONO, current.negative(photo).orElseThrow().stock());
             assertEquals("Tester", current.archive(photo).orElseThrow().info().author());
-            assertTrue(current.claimCommission(owner, "daily"));
+            assertTrue(current.payouts.reserve(new PayoutLedger.Ticket(UUID.randomUUID(), owner, "daily", 2), null));
             assertTrue(current.acceptCommission(owner, key));
             assertTrue(current.completeCareer(owner, key, photo, System.currentTimeMillis(), award));
-            assertTrue(current.claimCommission(owner, key));
+            assertTrue(current.payouts.reserve(new PayoutLedger.Ticket(UUID.randomUUID(), owner, key, 5), null));
             var second = current.reserveShot(camera, current.camera(camera).orElseThrow().revision(), true);
             assertTrue(second.success());
         }
@@ -52,8 +52,49 @@ class UpgradeRollbackTest {
         try (var current = new CameraStore(folder.toFile())) {
             assertEquals(5, current.remainingExposures(camera));
             assertEquals(award, current.award(owner, key).orElseThrow());
-            assertFalse(current.claimCommission(owner, key));
+            assertFalse(current.payouts.reserve(new PayoutLedger.Ticket(UUID.randomUUID(), owner, key, 5), null));
             assertTrue(current.negative(photo).isPresent());
+        }
+    }
+
+    @Test void dev57RecognizesPendingClaimsAndPreservesRecoveryAcrossRollback() {
+        UUID owner = UUID.randomUUID();
+        String key = "2026-12-25-career";
+        var first = new PayoutLedger.Ticket(UUID.randomUUID(), owner, key, 5);
+        try (var old = new Dev57CameraStore(folder.toFile())) {
+            assertTrue(old.acceptCommission(owner, key));
+            var award = new Dev57CameraStore.Award(Career.Subject.ANIMAL, new Career.Grade(35, 35, 25), 5);
+            assertTrue(old.completeCareer(owner, key, UUID.randomUUID(), System.currentTimeMillis(), award));
+            assertTrue(old.acceptCommission(owner, "paid"));
+            assertTrue(old.completeCommission(owner, "paid"));
+            assertTrue(old.claimCommission(owner, "paid"));
+        }
+        try (var current = new CameraStore(folder.toFile())) {
+            assertTrue(current.payouts.review(1).isEmpty());
+            assertTrue(current.commissionState(owner, "paid").claimed());
+            assertEquals(5, current.award(owner, key).orElseThrow().gold());
+            assertTrue(current.payouts.reserve(first, null));
+        }
+        try (var old = new Dev57CameraStore(folder.toFile())) {
+            assertTrue(old.commissionState(owner, key).claimed());
+            assertFalse(old.claimCommission(owner, key));
+            assertEquals(5, old.award(owner, key).orElseThrow().gold());
+            assertTrue(old.acceptCommission(owner, "pro"));
+            assertTrue(old.completeCommission(owner, "pro"));
+        }
+        try (var current = new CameraStore(folder.toFile())) {
+            assertTrue(current.commissionState(owner, "pro").completed());
+            assertEquals(first, current.payouts.review(1).getFirst());
+            assertTrue(current.payouts.resolve(first.id(), PayoutLedger.Outcome.READY, "operator"));
+        }
+        try (var old = new Dev57CameraStore(folder.toFile())) {
+            assertFalse(old.claimCommission(owner, key));
+        }
+        try (var current = new CameraStore(folder.toFile())) {
+            assertEquals(first, current.payouts.ready(owner, true).getFirst());
+            var replacement = new PayoutLedger.Ticket(UUID.randomUUID(), owner, key, 5);
+            assertTrue(current.payouts.reserve(replacement, first.id()));
+            assertTrue(current.payouts.resolve(replacement.id(), PayoutLedger.Outcome.PAID, "system"));
         }
     }
 

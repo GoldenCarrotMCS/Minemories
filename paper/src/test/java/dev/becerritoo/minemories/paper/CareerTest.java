@@ -87,7 +87,7 @@ class CareerTest {
             assertTrue(db.pendingCommissions(owner, 0, "daily", "pro", key).isEmpty());
             assertTrue(db.pendingCommissions(owner, Long.MAX_VALUE, "daily", "pro", key).contains(key));
             assertFalse(db.completeCareer(owner, key, photo, 0, award));
-            assertFalse(db.claimCommission(owner, key));
+            assertFalse(db.payouts.reserve(new PayoutLedger.Ticket(UUID.randomUUID(), owner, key, 5), null));
             assertTrue(db.completeCareer(owner, key, photo, System.currentTimeMillis(), award));
             assertFalse(db.completeCareer(other, key, photo, Long.MAX_VALUE, award));
             assertFalse(db.commissionState(other, key).completed());
@@ -96,12 +96,12 @@ class CareerTest {
         }
         try (var db = new CameraStore(folder.toFile())) {
             assertEquals(award, db.award(owner, key).orElseThrow());
-            assertTrue(db.claimCommission(owner, key));
-            assertFalse(db.claimCommission(owner, key));
-            assertFalse(db.claimCommission(other, key));
+            assertTrue(db.payouts.reserve(new PayoutLedger.Ticket(UUID.randomUUID(), owner, key, 5), null));
+            assertFalse(db.payouts.reserve(new PayoutLedger.Ticket(UUID.randomUUID(), owner, key, 5), null));
+            assertFalse(db.payouts.reserve(new PayoutLedger.Ticket(UUID.randomUUID(), other, key, 5), null));
         }
         try (var db = new CameraStore(folder.toFile())) {
-            assertFalse(db.claimCommission(owner, key));
+            assertFalse(db.payouts.reserve(new PayoutLedger.Ticket(UUID.randomUUID(), owner, key, 5), null));
             assertFalse(db.acceptCommission(owner, key));
         }
     }

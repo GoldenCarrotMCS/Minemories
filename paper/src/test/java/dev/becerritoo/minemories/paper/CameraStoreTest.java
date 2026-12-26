@@ -382,16 +382,16 @@ class CameraStoreTest {
             assertTrue(store.acceptCommission(player, daily));
             assertTrue(store.acceptCommission(player, pro));
             assertFalse(store.completeCommission(player, pro, 1L));
-            assertFalse(store.claimCommission(player, pro));
+            assertFalse(store.payouts.reserve(new PayoutLedger.Ticket(UUID.randomUUID(), player, pro, 4), null));
             assertTrue(store.completeCommission(player, pro, System.currentTimeMillis()));
         }
         try (var store = new CameraStore(temporary.toFile())) {
             assertFalse(store.commissionState(player, daily).completed());
             assertFalse(store.completeCommission(player, pro, System.currentTimeMillis()));
-            assertTrue(store.claimCommission(player, pro));
-            assertFalse(store.claimCommission(player, pro));
+            assertTrue(store.payouts.reserve(new PayoutLedger.Ticket(UUID.randomUUID(), player, pro, 4), null));
+            assertFalse(store.payouts.reserve(new PayoutLedger.Ticket(UUID.randomUUID(), player, pro, 4), null));
             assertTrue(store.completeCommission(player, daily));
-            assertTrue(store.claimCommission(player, daily));
+            assertTrue(store.payouts.reserve(new PayoutLedger.Ticket(UUID.randomUUID(), player, daily, 2), null));
         }
     }
 
@@ -404,8 +404,8 @@ class CameraStoreTest {
             assertTrue(store.commissionState(player, "2026-12-25-forest").accepted());
             assertTrue(store.completeCommission(player, "2026-12-25-forest"));
             assertFalse(store.completeCommission(player, "2026-12-25-forest"));
-            assertTrue(store.claimCommission(player, "2026-12-25-forest"));
-            assertFalse(store.claimCommission(player, "2026-12-25-forest"));
+            assertTrue(store.payouts.reserve(new PayoutLedger.Ticket(UUID.randomUUID(), player, "2026-12-25-forest", 2), null));
+            assertFalse(store.payouts.reserve(new PayoutLedger.Ticket(UUID.randomUUID(), player, "2026-12-25-forest", 2), null));
             var state = store.commissionState(player, "2026-12-25-forest");
             assertTrue(state.completed());
             assertTrue(state.claimed());

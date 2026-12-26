@@ -112,8 +112,9 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
             return false;
         }
         if (activeTransfers() > 0 || (serverCapture != null && serverCapture.busy())
+                || (cameras != null && cameras.commissions.payouts.busy())
                 || (projections != null && projections.busy())) {
-            getLogger().warning("仍有照片或短片在处理，请稍后再重载。");
+            getLogger().warning("仍有照片、短片或委托报酬在处理，请稍后再重载。");
             return false;
         }
         stopUploadService();

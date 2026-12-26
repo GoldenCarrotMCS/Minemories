@@ -1817,6 +1817,7 @@ final class CameraService implements Listener, AutoCloseable {
         discoverRecipes(event.getPlayer());
         migrateInventory(event.getPlayer());
         deliverPendingTiles(event.getPlayer());
+        commissions.payouts.remind(event.getPlayer());
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

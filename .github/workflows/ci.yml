@@ -19,7 +19,7 @@ jobs:
           distribution: temurin
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v6
-      - name: 准备 dev.56 存档双向兼容测试
+      - name: 准备 dev.56、dev.57 存档双向兼容测试
         shell: bash
         run: |
           set -euo pipefail
@@ -30,6 +30,10 @@ jobs:
             git show "$previous:paper/src/main/$pkg/$type.java" |
               sed "s/$type/Dev56$type/g" > "paper/src/test/$pkg/Dev56$type.java"
           done
+          career=20d521abbf21f75f24418478137612dae665c909
+          git fetch --no-tags --depth=1 origin "$career"
+          git show "$career:paper/src/main/$pkg/CameraStore.java" |
+            sed 's/CameraStore/Dev57CameraStore/g' > "paper/src/test/$pkg/Dev57CameraStore.java"
           cp "paper/src/compatTest/$pkg/UpgradeRollbackTest.java" "paper/src/test/$pkg/"
       - name: 测试并构建四个平台和资源包
         env:
@@ -145,7 +149,7 @@ jobs:
                           inventory.append(f"{path.name}\t{entry}\t{digest}")
           (output / "assets.tsv").write_text("package\tentry\tsha256\n" + "\n".join(inventory) + "\n")
           results = []
-          required = {"CareerTest", "UpgradeRollbackTest", "ProjectionTest", "ClipWriterTest", "AccessTest"}
+          required = {"PayoutLedgerTest", "ProjectionLoadTest", "CareerTest", "UpgradeRollbackTest", "ProjectionTest", "ClipWriterTest", "AccessTest"}
           for report in sorted(Path(".").glob("*/build/test-results/test/TEST-*.xml")):
               suite = ET.parse(report).getroot()
               name = suite.attrib["name"].split(".")[-1]
@@ -157,6 +161,15 @@ jobs:
           (output / "tests.tsv").write_text("class\ttests\tskipped\tfailures\terrors\tseconds\n" + "\n".join(results) + "\n")
           PY
           (cd build/release && sha256sum *.jar *.zip > SHA256SUMS && sha256sum -c SHA256SUMS)
+          test -s paper/build/verification/projection.tsv
+          cp paper/build/verification/projection.tsv build/review/
+          cat build/review/projection.tsv
+          {
+            echo '### 放映模拟（服务端发送，非游戏实测）'
+            echo '```text'
+            cat build/review/projection.tsv
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
           cp docs/RELEASE-CHECK.md LICENSE NOTICE.txt build/review/
       - name: 上传发行复核记录
         uses: actions/upload-artifact@v7
