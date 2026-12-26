@@ -112,7 +112,7 @@ MIRA 01 沿用原相机的物品 ID 和登记记录。登录时，背包中登�
 使用 Java 模组打开 MIRA 背屏，在普通、全屏或沉浸取景中按 **C** 开始录制。准备时间不计入片长，准备中按 C 可取消，超过 10 秒仍未就绪则自动停止。看到红色 REC 计时后即可转动镜头、调参或半按追焦。再次按 **C**、点击停止或按回车结束。录制时沉浸模式的左键也会停止。退出背屏、切出窗口、切换相机、断线、重载资源或到达 30 秒时自动结束，等待保存提示后可以录下一段。
 
 - **播放**　保存后退出背屏，按 T 打开聊天栏，点击「打开录像目录」，用 VLC 或 PotPlayer 打开消息中同名的 `.avi`。P 键只预览运镜路径。聊天记录消失后也可以直接进入游戏实例的 `screenshots/minemories/clips/`。
-- **保存**　短片为无声 MJPEG AVI。整段读回的画面全黑时会提示并保留文件。录制不使用麦克风，不上传，不消耗胶卷、电量、卡位或耐久。只有安装 Java 模组且 GPU 取景可用时才能录制。
+- **保存**　短片为无声 MJPEG AVI。整段读回的画面全黑时会提示并保留文件。录制不使用麦克风，不自动上传，不消耗胶卷、电量、卡位或耐久。只有安装 Java 模组且 GPU 取景可用时才能录制。
 - **构图**固定为中央 16∶9。以取景时的世界渲染分辨率采样，输出 1920×1080。窗口较小时会放大，建议窗口至少为 1920×1080。沿用取景曝光、白平衡、镜头景深、滤镜和暗角。网格、峰值标记、录制提示及背屏按钮不会写入视频。需要调整成片方向时请在录制前按 O。
 - **流畅度**以每秒 24 帧为目标。游戏或编码速度不足时用相邻画面补齐时长。停止时立即固定片长，后续渲染帧最多再等 0.5 秒接收已经采集的画面。保存消息会显示总帧数和补帧数。出现「尾帧未读完」时，最后的动作可能缺失。出现明显卡顿时可降低游戏渲染距离或光影负载。
 - **空间**逐帧 JPEG 的文件可能较大。录制时预留 128 MiB 空间，接近该下限或单文件接近 2 GiB 时尝试保存已写入部分。未取得有效画面时不生成成片。强制结束游戏或存储设备异常可能导致本次录制丢失。
@@ -438,11 +438,40 @@ discord:
 
 例如消息可显示“玩家名 · 花了三天，灯塔终于完工了”、服务器、可选位置和绑定状态，附 JPEG。`privacy.allow-coordinates` 默认开启，玩家仍须选择；`privacy.show-player-uuid` 默认关闭。具体投递和内容审核见[安全说明](SECURITY.md)。
 
+## 墙面放映
+
+从 dev.55 起，服务器使用新版 Paper 插件，录制者和动态观看者使用同版 Java 模组。更新后重启服务端以加载权限声明。单独修复 dev.53 启动崩溃可使用 dev.54。
+
+1. 主手持相机打开背屏。获授权后，按 C 录像或按 N 录制运镜，P 仍可预览。联机时未收到服务器授权会阻止录制，旧版服务端需要一起更新。权限撤销后，背屏在后续授权检查时停止录制。插件只能约束配套模组和服务端操作，无法阻止外部录屏或旧版客户端在本地录像。
+2. 按 Y 在最近 30 个 MIRA 文件中切换，核对日期和时间。在提示显示的 10 秒内按 Shift+Y，将所选画面的无声放映副本提交给当前服务器。只应上传获准公开展示的内容。服务器不会收到本地路径和 AVI 原片，不向 Discord 或其他网站转发视频。
+3. 输入 `/minemories video list` 查看自己的短片编号。潜行右键把照片贴在实墙上作为封面，建议尺寸为 4 × 2.25 格。距离 6 格内瞄准正面，执行 `/minemories video play <编号>`，编号支持 Tab 补全。普通放映者仅能在自己的墙贴上播放自己的副本。
+4. 用 `/minemories video pause` 暂停、`resume` 继续、`loop` 切换循环、`stop` 停止。放映者离线、离开 32 格、权限失效、墙贴拆除、重载或满 10 分钟会停止。停止后恢复原照片。用 `/minemories video delete <编号>` 删除服内副本，保留本地原片。撤回无法清除观众已收到的画面。
+
+**观看无需任何权限**，包括未授予 `minemories.use` 的玩家。启用 AuthMe 时需先登录。正面 32 格内、实体已加载且视线通畅的新版 Java 模组客户端接收当前帧，中途到达直接跟上进度。无模组、旧模组和基岩版沿用原来的静态墙贴，外观仍受资源包和 Geyser 支持程度影响。
+
+放映副本为 320×180、8 FPS，最长 30 秒，每帧最多 24 KiB，每段最多 5.625 MiB 图像数据。每人最多 5 段，全服最多 100 段，同时接收 2 段，传输超时 45 秒。文件存放在插件数据目录的 `clips/`。全服同时放映 1 场，每帧下行预算为 256 KiB，观众多时轮流发帧，网络较慢时可能跳帧。
+
+### LuckPerms 示例
+
+保留默认玩家权限时，以下命令分别给玩家授权。把 Steve 和 Alex 换成实际玩家名。录像和放映独立，若同一玩家需要完成全流程，应给同一人前两项权限。
+
+```text
+/lp user Steve permission set minemories.video.record true
+/lp user Alex permission set minemories.video.play true
+/lp user Steve permission set minemories.video.upload false
+/lp group moderator permission set minemories.admin.video true
+/lp group default permission set minemories.share.discord false
+```
+
+第三行是可选的只录不传限制，第四行允许管理他人短片、停止放映和删除副本，管理他人的放映仍须另授 `video.play` 才能开播。第五行关闭通过服务器发往 Discord 的分享，个人客户端独立配置的 Webhook 不受此节点控制。
+
 ## 命令和权限
 
 |命令|用途|
 |---|---|
 |`/minemories` 或 `/minemories menu`|玩家打开摄影中心；控制台无参数查询状态|
+|`/minemories video`|[短片库与墙面放映](#墙面放映)|
+|`/minemories challenge`|每周主题与奖励|
 |`/minemories help`|列出当前权限可用的子命令|
 |`/minemories camera`|主手持相机打开机背|
 |`/minemories info`|主手持照片查看拍摄档案|
@@ -461,6 +490,41 @@ discord:
 |`/minemories give <在线玩家> <camera或rollo> [数量]`|发放登记物品；也接受 `camara`、`roll`，数量默认 1，限制为 1–64|
 
 `minemories.use` 默认所有玩家拥有；`minemories.admin` 默认仅 OP，控制管理命令；`minemories.bypass.cooldown` 默认仅 OP，只跳过个人冷却，不跳过全局配额。
+
+下表均省略前缀 `minemories.`。原有玩家功能默认开放，仍受 `use` 总开关、登录、封禁、器材和资源条件约束。管理子节点可单独授权，旧 `admin` 节点继承全部管理子节点。上传放映副本必须同时具备 `video.record` 和 `video.upload`。照片代拍时无分享权限只交付游戏内相纸，若服务器仅允许外发则拒绝拍摄。
+
+|子节点|用途|默认|
+|---|---|---|
+|`camera`|使用相机和背屏|所有人|
+|`camera.craft`|合成登记相机和胶卷|所有人|
+|`camera.body`|维护升级机身与修理|所有人|
+|`camera.film`|装卸胶卷|所有人|
+|`photo.shoot`|曝光拍摄|所有人|
+|`photo.save`|通过模组上传照片到服务器|所有人|
+|`photo.view`|查看档案与高清照片|所有人|
+|`photo.note`|题赠|所有人|
+|`darkroom.develop`|冲洗底片|所有人|
+|`darkroom.enlarge`|放大照片|所有人|
+|`darkroom.copy`|复制照片|所有人|
+|`album`|使用相册|所有人|
+|`wall.size`|设置墙贴尺寸|所有人|
+|`wall.place`|张贴照片|所有人|
+|`wall.remove`|取回自己的墙贴|所有人|
+|`studio`|使用工作室与灯光|所有人|
+|`studio.remote`|三脚架和无线快门|所有人|
+|`task.challenge`|每周主题与领奖|所有人|
+|`task.commission`|委托与领奖|所有人|
+|`share.discord`|通过服务器发布到Discord|所有人|
+|`video.record`|在本服使用背屏录像|OP|
+|`video.upload`|上传放映副本（另需录像权限）|所有人|
+|`video.play`|控制放映|OP|
+|`admin.status`|查询状态|OP|
+|`admin.reload`|重载配置|OP|
+|`admin.ban`|限制摄影|OP|
+|`admin.unban`|解除限制|OP|
+|`admin.give`|发放器材|OP|
+|`admin.wall`|取回他人墙贴|OP|
+|`admin.video`|管理他人短片与放映|OP|
 
 [构建与贡献](../CONTRIBUTING.md) · [版本策略](../VERSIONING.md) · [项目架构](ARCHITECTURE.md)。原作者 Becerritoo，采用 [MIT](../LICENSE)。
 

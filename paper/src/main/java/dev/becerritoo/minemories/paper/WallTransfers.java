@@ -32,7 +32,7 @@ final class WallTransfers {
 
     private boolean allowed(Player player) {
         return player.isOnline() && !player.isDead() && player.getGameMode() != GameMode.SPECTATOR
-                && player.hasPermission("minemories.use") && !plugin.isBanned(player.getUniqueId())
+                && Access.VIEW.allowed(player) && !plugin.isBanned(player.getUniqueId())
                 && (!plugin.settings().requireAuthMe() || plugin.isAuthenticated(player))
                 && player.getListeningPluginChannels().contains(Protocol.CHANNEL);
     }

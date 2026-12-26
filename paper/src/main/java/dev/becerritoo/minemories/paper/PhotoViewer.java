@@ -31,7 +31,7 @@ final class PhotoViewer {
     }
 
     void view(Player player, boolean sections) {
-        if (!cameras.allowPanel(player)) return;
+        if (!cameras.allowPanel(player) || !Access.VIEW.require(player)) return;
         var print = cameras.print(player.getInventory().getItemInMainHand()).orElse(null);
         if (print == null || print.gridSize() != 1) {
             player.sendMessage("§e请主手持已登记的单张照片，不支持壁画拼块。");
@@ -41,7 +41,7 @@ final class PhotoViewer {
             send(player, print);
             return;
         }
-        Studio.Menu menu = new Studio.Menu(54, "照片细节 · 选择母图区域");
+        Studio.Menu menu = new Studio.Menu(Access.VIEW, 54, "照片细节 · 选择母图区域");
         for (int i = 0; i < 16; i++) {
             int x = i % 4, y = i / 4;
             menu.button(10 + x + y * 9, icon(Material.MAP, "第 " + (y + 1) + " 行 · 第 " + (x + 1) + " 列",

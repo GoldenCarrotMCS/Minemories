@@ -30,26 +30,24 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
                              @NotNull String label, @NotNull String[] args) {
         String subcommand = args.length == 0 ? (sender instanceof Player ? "menu" : "status")
                 : args[0].toLowerCase(Locale.ROOT);
-        if (!PLAYER.contains(subcommand) && !ADMIN.contains(subcommand)) {
+        if (subcommand.equals("video")) {
+            if (!(sender instanceof Player player)) sender.sendMessage("请在游戏内管理短片。");
+            else if (plugin.projections == null) player.sendMessage("§e放映服务尚未就绪。");
+            else plugin.projections.command(player, args);
+            return true;
+        }
+        Access permission = Access.command(subcommand);
+        if (permission == null) {
             sender.sendMessage("§6Minemories §7· 摄影服务");
-            if (sender.hasPermission("minemories.use")) {
-                sender.sendMessage("§f/minemories view §7查看照片  §f/minemories size [auto | 宽 高] §7墙贴尺寸");
-                sender.sendMessage("§f/minemories menu §7摄影中心  §f/minemories camera §7相机面板");
-                sender.sendMessage("§f/minemories album §7摄影相册  §f/minemories note <留言> §7照片题赠");
-                sender.sendMessage("§f/minemories shoot §7触屏快门  §f/minemories studio §7摄影工作室");
-                sender.sendMessage("§f/minemories consent §7合影确认或撤回");
-                sender.sendMessage("§f/minemories shutter §7无线快门  §f/minemories info §7拍摄档案");
-                sender.sendMessage("§f/minemories challenge §7查看并领取每周主题奖励");
-                sender.sendMessage("§f/minemories commission §7领取并完成摄影委托");
-            }
-            if (sender.hasPermission("minemories.admin")) sender.sendMessage("§f/minemories <status|reload|ban|unban|give>");
+            sender.sendMessage("§f/minemories §7" + String.join(" / ", available(sender)));
+            if (Access.SIZE.allowed(sender)) sender.sendMessage("§f/minemories size [auto | 宽 高] §7墙贴尺寸");
+            if (Access.NOTE.allowed(sender)) sender.sendMessage("§f/minemories note <留言> §7照片题赠");
+            if (!ProjectionService.actions(sender).isEmpty())
+                sender.sendMessage("§f/minemories video §7" + String.join(" / ", ProjectionService.actions(sender)));
             return true;
         }
         boolean admin = ADMIN.contains(subcommand);
-        if (!sender.hasPermission(admin ? "minemories.admin" : "minemories.use")) {
-            sender.sendMessage("§c你没有执行此命令的权限。");
-            return true;
-        }
+        if (!permission.require(sender)) return true;
         if (!admin) {
             CameraService cameras = plugin.cameras();
             if (!(sender instanceof Player player)) sender.sendMessage("请在游戏内使用此命令。");
@@ -86,6 +84,14 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
             default -> sender.sendMessage("§e用法： /minemories <status|reload|ban|unban|give>");
         }
         return true;
+    }
+
+    private static List<String> available(CommandSender sender) {
+        var names = new java.util.ArrayList<String>();
+        for (String name : PLAYER) if (Access.command(name).allowed(sender)) names.add(name);
+        for (String name : ADMIN) if (Access.command(name).allowed(sender)) names.add(name);
+        if (!ProjectionService.actions(sender).isEmpty()) names.add("video");
+        return names;
     }
 
     private void status(CommandSender sender) {
@@ -192,14 +198,25 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
         if (args.length == 1) {
             String prefix = args[0].toLowerCase(Locale.ROOT);
             var choices = new java.util.ArrayList<>(List.of("help"));
-            if (sender.hasPermission("minemories.use")) choices.addAll(PLAYER);
-            if (sender.hasPermission("minemories.admin")) choices.addAll(ADMIN);
+            choices.addAll(available(sender));
             return choices.stream()
                     .filter(value -> value.startsWith(prefix)).toList();
         }
-        if (args.length == 2 && sender.hasPermission("minemories.use") && args[0].equalsIgnoreCase("size")
+        if (args.length < 2) return List.of();
+        if (args[0].equalsIgnoreCase("video") && sender instanceof Player player) {
+            var actions = ProjectionService.actions(player);
+            if (args.length == 2) return actions.stream()
+                    .filter(a -> a.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
+            String action = args[1].toLowerCase(Locale.ROOT);
+            if (args.length == 3 && actions.contains(action) && (action.equals("play") || action.equals("delete"))
+                    && plugin.projections != null) return plugin.projections.ids(player).stream()
+                    .filter(id -> id.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
+            return List.of();
+        }
+        Access access = Access.command(args[0].toLowerCase(Locale.ROOT));
+        if (access == null || !access.allowed(sender)) return List.of();
+        if (args.length == 2 && args[0].equalsIgnoreCase("size")
                 && "auto".startsWith(args[1].toLowerCase(Locale.ROOT))) return List.of("auto");
-        if (!sender.hasPermission("minemories.admin")) return List.of();
         if (args.length == 2 && (args[0].equalsIgnoreCase("ban") || args[0].equalsIgnoreCase("unban"))) {
             String prefix = args[1].toLowerCase(Locale.ROOT);
             return Bukkit.getOnlinePlayers().stream().map(player -> player.getName())

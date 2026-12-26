@@ -3,6 +3,9 @@ package dev.becerritoo.minemories.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.becerritoo.minemories.client.net.NetworkBridge;
 import dev.becerritoo.minemories.common.Protocol;
+import dev.becerritoo.minemories.common.Video;
+import java.util.UUID;
+import java.nio.file.Path;
 import dev.becerritoo.minemories.common.CaptureSettings;
 import dev.becerritoo.minemories.common.DialLimiter;
 import dev.becerritoo.minemories.common.FilmStock;
@@ -174,6 +177,47 @@ final class RearScreen extends Screen {
     @Override public boolean isPauseScreen() { return false; }
     @Override public void extractBackground(GuiGraphicsExtractor g, int mx, int my, float partial) { }
 
+    private final UUID videoSession = UUID.randomUUID();
+    private long checkVideo, authorizedUntil, chosenUntil;
+    private Path chosen;
+    private boolean listing;
+
+    void videoAccess(UUID key, boolean granted) {
+        if (videoSession.equals(key)) authorizedUntil = granted ? System.nanoTime() + 6_000_000_000L : 0;
+    }
+
+    boolean mayRecord() {
+        if (minecraft.hasSingleplayerServer() || (authorizedUntil != 0 && System.nanoTime() < authorizedUntil)) return true;
+        warn("未获服务器录像授权 · 需要 video.record");
+        return false;
+    }
+
+    private void chooseClip(boolean confirm) {
+        if (beforeClip != null || listing || !mayRecord()) return;
+        if (confirm) {
+            if (chosen == null || System.nanoTime() >= chosenUntil) { warn("请先按 Y 选择短片"); return; }
+            VideoClient.upload(this, chosen);
+            chosen = null;
+            return;
+        }
+        listing = true;
+        chosenUntil = 0;
+        var directory = minecraft.gameDirectory.toPath().resolve("screenshots/minemories/clips");
+        java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            try { return ProjectionCopy.choices(directory); }
+            catch (java.io.IOException failed) { return java.util.List.<Path>of(); }
+        }).whenComplete((files, error) -> minecraft.execute(() -> {
+            listing = false;
+            if (minecraft.gui.screen() != this) return;
+            if (error != null || files.isEmpty()) { warn("没有可上传的 MIRA 短片"); return; }
+            int index = chosen == null ? 0 : (files.indexOf(chosen) + 1) % files.size();
+            chosen = files.get(index);
+            String name = chosen.getFileName().toString();
+            warn(name.substring(5, name.length() - 4) + " · Y 换片 · Shift+Y 上传本服");
+            chosenUntil = noticeUntil = System.nanoTime() + 10_000_000_000L;
+        }));
+    }
+
     private void toggleClip() {
         if (beforeClip != null) { stopClip(); return; }
         if (clipReady()) ClipCapture.begin(minecraft, this, null);
@@ -296,6 +340,11 @@ final class RearScreen extends Screen {
 
     @Override public void tick() {
         ClipCapture.check(minecraft);
+        if (!minecraft.hasSingleplayerServer() && System.nanoTime() >= checkVideo) {
+            checkVideo = System.nanoTime() + 2_000_000_000L;
+            NetworkBridge.cameraControl(Video.signal(Video.HELLO, videoSession, 0));
+        }
+        if (beforeClip != null && !pan.preview() && !mayRecord()) stopClip();
         long now = System.nanoTime();
         if (request.busy()) {
             if (request.expired(now)) {
@@ -554,6 +603,10 @@ final class RearScreen extends Screen {
     @Override public boolean keyPressed(KeyEvent event) {
         if (request.busy()) return true;
         switch (event.key()) {
+            case InputConstants.KEY_Y -> {
+                if (motionKeys.add(event.key()) && !event.hasControlDownWithQuirk()) chooseClip(event.hasShiftDown());
+                return true;
+            }
             case InputConstants.KEY_H, InputConstants.KEY_J, InputConstants.KEY_K, InputConstants.KEY_T,
                     InputConstants.KEY_M, InputConstants.KEY_U,
                     InputConstants.KEY_P, InputConstants.KEY_N, InputConstants.KEY_X, InputConstants.KEY_C -> {
@@ -837,13 +890,13 @@ final class RearScreen extends Screen {
             case GEAR -> "左键或 R 打开器材面板";
             case SHUTTER -> alert ? body.problem(1) : camera.frames() == 0 ? "左键或回车装卷" : "左键或回车拍摄 · " + shot.drive().title;
             default -> alert ? body.problem(1) : pan.marked() ? pan.controls()
-                    : "左拖 · 右选焦 · 空格半按 · I 沉浸 · C 录像 · " + steady + " · J/K 运镜";
+                    : "左拖 · 右选焦 · 空格半按 · I 沉浸 · C 录像 · Y 选片 · " + steady + " · J/K 运镜";
         };
         if (font.width(info) > live.w()) {
             if (beforeClip != null) info = ClipCapture.preparing() ? "C 取消" : "C 停止";
             else if (pan.problem() == null) info = pan.segments() + "段 T " + pan.seconds() + "s · P 预览 · N 录制";
             else if (pan.marked()) info = "J 起点 · M 加点 · U 撤销 · K 终点";
-            else info = "C 录像 · " + steady + " · J/K 运镜";
+            else info = "C 录像 · Y 选片 · " + steady + " · J/K 运镜";
         }
         g.centeredText(font, info, width / 2, y - 13, hover == null ? DIM : GOLD);
         var optics = camera.profile().optics();

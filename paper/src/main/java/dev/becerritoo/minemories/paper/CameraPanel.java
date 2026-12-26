@@ -174,7 +174,7 @@ final class CameraPanel implements Listener {
     void body(Player player, CameraService owner, CameraItems items, CameraStore.CameraRecord camera,
               List<CameraStore.Entry> entries, Integer rearSession) {
         var body = camera.body();
-        var menu = new Studio.Menu(27, body.model().title + " · 机身");
+        var menu = new Studio.Menu(Access.BODY, 27, body.model().title + " · 机身");
         var enabled = plugin.settings().bodyResources();
         menu.inventory.setItem(4, icon(cameraIcon(items, camera), body.summary(),
                 enabled ? "满电可拍 " + body.model().battery + " 张 · 余电 " + body.charge() + " 张" : "服主已暂停机身消耗",
@@ -237,7 +237,7 @@ final class CameraPanel implements Listener {
 
     private void equipment(Player player, CameraService owner, Integer rearSession) {
         if (!owner.allowPanel(player)) return;
-        var menu = new Studio.Menu(45, "器材管理");
+        var menu = new Studio.Menu(Access.CAMERA, 45, "器材管理");
         var items = owner.items();
         int slot = 0;
         for (int mm : FOCALS) {
@@ -282,7 +282,7 @@ final class CameraPanel implements Listener {
     public void click(InventoryClickEvent event) {
         if (!(event.getView().getTopInventory().getHolder() instanceof Panel panel)) return;
         event.setCancelled(true);
-        if (panel.pending || !(event.getWhoClicked() instanceof Player player)
+        if (panel.pending || !(event.getWhoClicked() instanceof Player player) || !Access.CAMERA.require(player)
                 || !isButtonClick(event)) return;
         int step = event.isRightClick() ? -1 : 1;
         int slot = event.getRawSlot();
@@ -294,6 +294,7 @@ final class CameraPanel implements Listener {
                     if (!player.isOnline() || owner == null || plugin.cameras() != owner
                             || player.getOpenInventory().getTopInventory().getHolder() != panel) return;
                     player.closeInventory();
+                    if (!Access.CAMERA.require(player)) return;
                     if (slot == 2) owner.openBody(player, panel.camera, panel.rearSession);
                     else if (slot == 4) equipment(player, owner, panel.rearSession);
                     else if (slot == 40) {

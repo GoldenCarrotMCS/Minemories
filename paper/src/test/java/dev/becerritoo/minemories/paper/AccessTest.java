@@ -1,0 +1,56 @@
+package dev.becerritoo.minemories.paper;
+
+import java.io.InputStreamReader;
+import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
+import java.util.Set;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.permissions.Permissible;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class AccessTest {
+    private static Permissible user(String... nodes) {
+        var granted = Set.of(nodes);
+        return (Permissible) Proxy.newProxyInstance(Permissible.class.getClassLoader(),
+                new Class<?>[]{Permissible.class}, (proxy, method, args) ->
+                        method.getName().equals("hasPermission") && granted.contains(args[0]));
+    }
+
+    @Test void oldNodesAndIndependentGrants() {
+        var ordinary = user("minemories.use", "minemories.video.upload");
+        assertFalse(Access.videoUpload(ordinary));
+        assertFalse(ProjectionService.actions(ordinary).contains("play"));
+        var recorder = user("minemories.use", "minemories.video.record", "minemories.video.upload");
+        assertTrue(Access.videoUpload(recorder));
+        assertFalse(Access.PLAY.allowed(recorder));
+        var host = user("minemories.use", "minemories.video.play");
+        assertFalse(Access.RECORD.allowed(host));
+        assertTrue(ProjectionService.actions(host).contains("play"));
+        assertFalse(Access.videoUpload(user("minemories.video.record", "minemories.video.upload")));
+        var moderator = user("minemories.admin.video");
+        assertTrue(ProjectionService.actions(moderator).contains("stop"));
+        assertFalse(ProjectionService.actions(moderator).contains("play"));
+        assertFalse(Access.command("reload").allowed(moderator));
+        var photographer = user("minemories.use", "minemories.camera", "minemories.photo.shoot", "minemories.photo.save");
+        assertTrue(Access.photoUpload(photographer, true, false));
+        assertFalse(Access.photoUpload(photographer, true, true));
+        assertEquals(Access.command("shoot"), Access.command("capture"));
+        assertNull(Access.command("not-a-command"));
+    }
+
+    @Test void declaredDefaultsAndAdminInheritance() throws Exception {
+        try (var input = getClass().getResourceAsStream("/plugin.yml")) {
+            assertNotNull(input);
+            var config = new YamlConfiguration();
+            config.options().pathSeparator('/');
+            config.load(new InputStreamReader(input, StandardCharsets.UTF_8));
+            for (Access access : Access.values()) {
+                boolean admin = access.node.startsWith("minemories.admin.");
+                String expected = admin || access == Access.RECORD || access == Access.PLAY ? "op" : "true";
+                assertEquals(expected, config.getString("permissions/" + access.node + "/default"), access.node);
+                if (admin) assertTrue(config.getBoolean("permissions/minemories.admin/children/" + access.node));
+            }
+        }
+    }
+}

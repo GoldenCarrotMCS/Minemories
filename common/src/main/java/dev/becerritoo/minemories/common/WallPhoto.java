@@ -127,7 +127,11 @@ public final class WallPhoto {
 
     /** 无论来自底库还是网络，先看 JPEG 头并约束解码尺寸，再分配像素。 */
     public static BufferedImage decode(byte[] bytes, int limit) throws IOException {
-        if (bytes.length < 3 || bytes.length > MAX_BYTES || limit < 1 || limit > 1920
+        return decode(bytes, limit, MAX_BYTES);
+    }
+
+    public static BufferedImage decode(byte[] bytes, int limit, int maxBytes) throws IOException {
+        if (bytes.length < 3 || bytes.length > maxBytes || limit < 1 || limit > 1920
                 || bytes[0] != (byte) 0xff || bytes[1] != (byte) 0xd8) throw new IOException("无效墙照");
         var readers = ImageIO.getImageReadersByFormatName("JPEG");
         if (!readers.hasNext()) throw new IOException("缺少 JPEG 解码器");

@@ -47,7 +47,7 @@ final class ServerCaptureService implements AutoCloseable {
             player.sendMessage("§e服务端代拍暂不可用。");
             return;
         }
-        String denied = policy(player, anchor == null && mode == null);
+        String denied = policy(player, anchor, mode);
         if (denied != null) {
             player.sendMessage("§c" + denied);
             return;
@@ -83,7 +83,7 @@ final class ServerCaptureService implements AutoCloseable {
             drain();
             return;
         }
-        String denied = policy(player, pending.publishable());
+        String denied = policy(player, pending.anchor(), pending.mode());
         if (denied != null) {
             scheduledPlayers.remove(pending.playerId());
             player.sendMessage("§c" + denied);
@@ -119,7 +119,7 @@ final class ServerCaptureService implements AutoCloseable {
             Player player = pending.session();
             if (!player.isOnline() || player != Bukkit.getPlayer(pending.playerId()) || !player.getWorld().getUID().equals(pending.world())
                     || player.isDead() || player.getGameMode() == org.bukkit.GameMode.SPECTATOR
-                    || policy(player, pending.publishable()) != null || !cameras.equipped(player, initial)) {
+                    || policy(player, pending.anchor(), pending.mode()) != null || !cameras.equipped(player, initial)) {
                 finishFailure(pending, "拍摄条件已变更，已停止拍摄。");
                 return;
             }
@@ -148,7 +148,7 @@ final class ServerCaptureService implements AutoCloseable {
         Location location = pending.anchor() == null ? player.getLocation() : pending.anchor();
         UUID worldId = player.getWorld().getUID();
         String playerName = player.getName();
-        boolean publish = pending.publishable() && settings.serverRendererPublish() && discord != null;
+        boolean publish = pending.publishable() && Access.SHARE.allowed(player) && settings.serverRendererPublish() && discord != null;
         String discordId = publish ? plugin.discordId(player) : null;
         boolean bypassCooldown = player.hasPermission("minemories.bypass.cooldown");
         TicketService.LocationSnapshot locationSnapshot = publish ? new TicketService.LocationSnapshot(
@@ -289,8 +289,11 @@ final class ServerCaptureService implements AutoCloseable {
         drain();
     }
 
-    private String policy(Player player, boolean allowPublish) {
-        if (!player.hasPermission("minemories.use")) {
+    private String policy(Player player, Location anchor, StudioMode mode) {
+        boolean allowPublish = anchor == null && mode == null;
+        if (anchor != null && !Access.REMOTE.allowed(player)) return "缺少三脚架权限。";
+        if (mode != null && !Access.STUDIO.allowed(player)) return "缺少工作室权限。";
+        if (!Access.CAMERA.allowed(player) || !Access.SHOOT.allowed(player)) {
             return "你没有拍摄权限。";
         }
         if (plugin.isBanned(player.getUniqueId())) {
@@ -299,7 +302,9 @@ final class ServerCaptureService implements AutoCloseable {
         if (settings.requireAuthMe() && !plugin.isAuthenticated(player)) {
             return "请先登录再拍摄。";
         }
-        if (allowPublish && settings.serverRendererPublish() && discord != null
+        if (allowPublish && !settings.serverRendererGiveMap() && settings.serverRendererPublish()
+                && !Access.SHARE.allowed(player)) return "没有发布权限且本服未启用相纸。";
+        if (allowPublish && Access.SHARE.allowed(player) && settings.serverRendererPublish() && discord != null
                 && settings.requireDiscordLink() && plugin.discordId(player) == null) {
             return "请先通过 DiscordSRV 绑定账号再发布。";
         }

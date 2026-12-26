@@ -60,7 +60,11 @@ final class Studio implements Listener {
         final Map<Integer, Runnable> actions = new HashMap<>();
         boolean pending;
 
-        Menu(int size, String title) {
+        final Access permission;
+        Menu(int size, String title) { this(Access.USE, size, title); }
+
+        Menu(Access permission, int size, String title) {
+            this.permission = permission;
             inventory = Bukkit.createInventory(this, size, "§8" + title);
         }
 
@@ -84,7 +88,7 @@ final class Studio implements Listener {
             if (plugin.cameras() != cameras || !player.isOnline()
                     || player.getOpenInventory().getTopInventory().getHolder() != menu) return;
             player.closeInventory();
-            if (!cameras.allowPanel(player)) return;
+            if (!cameras.allowPanel(player) || !menu.permission.require(player)) return;
             player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.4f, 1.3f);
             try {
                 action.run();
@@ -131,18 +135,20 @@ final class Studio implements Listener {
     }
 
     void details(Player player) {
+        if (!Access.VIEW.require(player)) return;
         if (!cameras.allowPanel(player)) return;
         details(player, player.getInventory().getItemInMainHand());
     }
 
     private void details(Player player, ItemStack item) {
+        if (!Access.VIEW.require(player)) return;
         var print = cameras.print(item).orElse(null);
         if (print == null) {
             player.sendMessage("§e请主手持一张已登记的照片。");
             return;
         }
         var data = store.archive(print.photoId()).orElse(null);
-        Menu menu = new Menu(27, "拍摄档案 · " + print.photoId().toString().substring(0, 8));
+        Menu menu = new Menu(Access.VIEW, 27, "拍摄档案 · " + print.photoId().toString().substring(0, 8));
         menu.inventory.setItem(4, item.clone());
         menu.inventory.setItem(10, icon(Material.NAME_TAG, "作品编号", print.photoId().toString(), "地图 #" + print.mapId()));
         if (data == null) {
@@ -179,8 +185,9 @@ final class Studio implements Listener {
         return Double.isFinite(value) ? String.format(java.util.Locale.ROOT, "%.2f m", value) : "∞";
     }
 
-    private void select(Player player, String title, Predicate<ItemStack> filter, IntConsumer choice) {
-        Menu menu = new Menu(45, title);
+    private void select(Player player, Access permission, String title, Predicate<ItemStack> filter, IntConsumer choice) {
+        if (!permission.require(player)) return;
+        Menu menu = new Menu(permission, 45, title);
         ItemStack[] storage = player.getInventory().getStorageContents();
         int index = 0;
         for (int i = 0; i < storage.length; i++) {
@@ -198,7 +205,8 @@ final class Studio implements Listener {
     }
 
     void selectRoll(Player player, CameraStore.CameraRecord camera) {
-        select(player, "装卷 · 选择胶卷", cameras::isRoll, slot -> cameras.loadFromSlot(player, camera, slot));
+        if (!Access.FILM.require(player)) return;
+        select(player, Access.FILM, "装卷 · 选择胶卷", cameras::isRoll, slot -> cameras.loadFromSlot(player, camera, slot));
     }
 
     private static UUID id(ItemStack item, NamespacedKey key) {
@@ -228,6 +236,7 @@ final class Studio implements Listener {
     void album(Player player) { album(player, 0); }
 
     private void album(Player player, int section) {
+        if (!Access.ALBUM.require(player)) return;
         if (!cameras.allowPanel(player)) return;
         ItemStack held = player.getInventory().getItemInMainHand();
         if (held.getAmount() != 1 || !CameraItems.matches(held, cameras.items().album())) {
@@ -240,7 +249,7 @@ final class Studio implements Listener {
         }
         UUID album = id(held, albumKey);
         List<CameraStore.Page> pages = store.pages(album);
-        Menu menu = new Menu(27, "摄影相册 · " + (section + 1) + "/3 · 已收藏 " + pages.size() + "/27");
+        Menu menu = new Menu(Access.ALBUM, 27, "摄影相册 · " + (section + 1) + "/3 · 已收藏 " + pages.size() + "/27");
         menu.inventory.setItem(4, icon(Material.BOOK, "单击空位收藏，单击照片取出", "相册可转赠，持有者可以取出照片"));
         String[] sections = {"好友合照", "旅行记录", "服务器纪念"};
         for (int step : List.of(-1, 1)) {
@@ -253,7 +262,7 @@ final class Studio implements Listener {
             int page = i;
             menu.button(i % 9 + 9, icon(Material.PAPER, sections[i / 9] + " · " + (i % 9 + 1), "选择一张照片收藏"), () -> {
                 if (!holds(player, album)) return;
-                select(player, "收藏 · " + sections[page / 9], this::original, slot -> {
+                select(player, Access.ALBUM, "收藏 · " + sections[page / 9], this::original, slot -> {
                     if (!holds(player, album)) return;
                     ItemStack item = player.getInventory().getItem(slot);
                     var print = cameras.print(item).orElse(null);
@@ -324,16 +333,16 @@ final class Studio implements Listener {
     private void darkroom(Player player, BukkitFurniture device) {
         Menu menu = new Menu(27, "暗房 · 冲洗与放大");
         menu.button(10, icon(cameras.items().negative(), "冲洗底片", "消耗所选底片与 1 张普通纸"), () -> {
-            if (near(player, device)) select(player, "冲洗 · 选择底片",
+            if (near(player, device)) select(player, Access.DEVELOP, "冲洗 · 选择底片",
                     item -> CameraItems.matches(item, cameras.items().negative()) && id(item, negativeKey) != null,
                     slot -> process(player, device, slot, 1));
         });
         for (int size : List.of(2, 3, 4)) {
             menu.button(11 + size, icon(Material.ITEM_FRAME, "放大 · " + size + " × " + size,
                     "消耗所选照片与 " + size * size + " 张普通纸", "原片不退还，建议先加印"), () -> {
-                if (near(player, device)) select(player, "放大 · 选择将被消耗的照片", this::original, slot -> {
+                if (near(player, device)) select(player, Access.ENLARGE, "放大 · 选择将被消耗的照片", this::original, slot -> {
                     ItemStack source = player.getInventory().getItem(slot).clone();
-                    Menu confirm = new Menu(27, "确认放大 · " + size + " × " + size);
+                    Menu confirm = new Menu(Access.ENLARGE, 27, "确认放大 · " + size + " × " + size);
                     confirm.inventory.setItem(13, source.clone());
                     confirm.button(11, icon(Material.RED_DYE, "取消"), () -> {
                         if (near(player, device)) darkroom(player, device);
@@ -350,6 +359,7 @@ final class Studio implements Listener {
     }
 
     private void process(Player player, BukkitFurniture device, int slot, int size) {
+        if (!(size == 1 ? Access.DEVELOP : Access.ENLARGE).require(player)) return;
         if (!near(player, device)) return;
         var inv = player.getInventory();
         ItemStack source = inv.getItem(slot);
@@ -395,11 +405,12 @@ final class Studio implements Listener {
     private final Map<UUID, Long> lastInvite = new HashMap<>();
 
     void workshop(Player player) {
+        if (!Access.STUDIO.require(player)) return;
         if (!cameras.allowPanel(player)) return;
         var items = cameras.items();
         UUID id = player.getUniqueId();
         int power = flash.getOrDefault(id, 0);
-        Menu menu = new Menu(36, "工作室快门");
+        Menu menu = new Menu(Access.STUDIO, 36, "工作室快门");
         menu.inventory.setItem(4, icon(items.gear(Gear.BACK), "服务端成像 · 不自动发布",
                 "沿当前视线拍摄，请保持手持相机", "12 格内的棚灯自动参与布光 · 闪光仅首帧", "手持拍摄可拍到路人，合影请用三脚架"));
         for (StudioMode mode : StudioMode.values()) {
@@ -440,7 +451,8 @@ final class Studio implements Listener {
     }
 
     private void invite(Player host) {
-        Menu menu = new Menu(54, "三脚架合影 · 选择 12 格内的好友");
+        if (!Access.STUDIO.require(host)) return;
+        Menu menu = new Menu(Access.STUDIO, 54, "三脚架合影 · 选择 12 格内的好友");
         int slot = 0;
         for (Player guest : host.getWorld().getPlayers()) {
             if (slot == 54 || !nearby(host, guest)) continue;
@@ -534,7 +546,8 @@ final class Studio implements Listener {
     }
 
     private void lighting(Player player, BukkitFurniture device, Gear gear) {
-        Menu menu = new Menu(27, "摄影棚 · 调整布光");
+        if (!Access.STUDIO.require(player)) return;
+        Menu menu = new Menu(Access.STUDIO, 27, "摄影棚 · 调整布光");
         menu.button(10, icon(Material.ARROW, "向左转 15°"), () -> rotate(player, device, -15));
         menu.button(16, icon(Material.ARROW, "向右转 15°"), () -> rotate(player, device, 15));
         menu.button(13, icon(cameras.items().gear(gear), "方向 · " + Math.round(device.location().getYaw()) + "°",
@@ -544,7 +557,8 @@ final class Studio implements Listener {
 
     /** 墙贴与旧展示框共用只读目录。 */
     private void wall(Player player, BukkitFurniture device) {
-        Menu menu = new Menu(54, "作品墙 · 展览目录");
+        if (!Access.VIEW.require(player)) return;
+        Menu menu = new Menu(Access.VIEW, 54, "作品墙 · 展览目录");
         int slot = 0;
         for (var entity : device.location().getWorld().getNearbyEntities(device.location(), 5, 5, 5)) {
             if (slot >= 45) break;
@@ -562,7 +576,8 @@ final class Studio implements Listener {
     }
 
     private void tripod(Player player, BukkitFurniture device) {
-        Menu menu = new Menu(27, "三脚架 · 调整机位");
+        if (!Access.REMOTE.require(player)) return;
+        Menu menu = new Menu(Access.REMOTE, 27, "三脚架 · 调整机位");
         menu.button(10, icon(Material.ARROW, "向左转 15°"), () -> rotate(player, device, -15));
         menu.button(16, icon(Material.ARROW, "向右转 15°"), () -> rotate(player, device, 15));
         menu.button(13, icon(cameras.items().remote(), "配对无线快门", "当前朝向：" + Math.round(device.location().getYaw()) + "°",
@@ -609,6 +624,7 @@ final class Studio implements Listener {
     }
 
     void shutter(Player player) {
+        if (!Access.REMOTE.require(player)) return;
         if (!cameras.allowPanel(player)) return;
         UUID stand = pairs.get(player.getUniqueId());
         Location origin = anchor(player, stand);

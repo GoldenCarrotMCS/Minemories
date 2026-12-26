@@ -12,6 +12,8 @@ import dev.becerritoo.minemories.client.PersonalWebhookClient;
 import dev.becerritoo.minemories.client.PhotoData;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import dev.becerritoo.minemories.client.VideoClient;
+import dev.becerritoo.minemories.common.Video;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
@@ -209,11 +211,13 @@ public final class NetworkBridge {
     }
 
     public static void endClientTick() {
+        VideoClient.tick();
         sendChunks();
     }
 
     public static void disconnected() {
         WallPhotos.invalidate();
+        VideoClient.disconnect();
         VIEW.clear();
         CameraAimController.reset();
         CaptureManager.disconnect(Minecraft.getInstance());
@@ -227,7 +231,9 @@ public final class NetworkBridge {
         } catch (Protocol.ProtocolException ignored) {
             return;
         }
-        if (opcode == Protocol.TICKET_RESPONSE) {
+        if (opcode >= Video.HELLO && opcode <= Video.RESULT) {
+            VideoClient.receive(data);
+        } else if (opcode == Protocol.TICKET_RESPONSE) {
             handleTicketResponse(data);
         } else if (opcode == Protocol.UPLOAD_RESULT) {
             handleUploadResult(data);

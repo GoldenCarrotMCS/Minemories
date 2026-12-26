@@ -26,7 +26,7 @@ final class PhotoCommissionService {
     }
 
     void record(Player player, org.bukkit.Location origin, UUID photoId) {
-        if (player == null || origin == null || photoId == null) return;
+        if (player == null || origin == null || photoId == null || !Access.COMMISSION.allowed(player)) return;
         PhotoCommission commission = current();
         String key = commission.key();
         CameraStore.CommissionState state = store.commissionState(player.getUniqueId(), key);
@@ -41,7 +41,9 @@ final class PhotoCommissionService {
 
     /** 只接收正式快门的服务器记录。委托统计失败不能撤销已交付的照片。 */
     void recordProfessional(UUID id, CameraStore.ShotInfo info) {
-        if (info == null) return;
+        if (id == null || info == null) return;
+        Player player = org.bukkit.Bukkit.getPlayer(id);
+        if (player == null || !Access.COMMISSION.allowed(player)) return;
         try {
             LocalDate date = Instant.ofEpochMilli(info.captured()).atZone(ZoneId.systemDefault()).toLocalDate();
             if (!date.equals(LocalDate.now())) return;
@@ -49,7 +51,6 @@ final class PhotoCommissionService {
             var state = store.commissionState(id, task.key());
             if (!state.accepted() || state.completed()) return;
             String missing = task.brief().missing(info.profile());
-            Player player = org.bukkit.Bukkit.getPlayer(id);
             if (!missing.isEmpty()) {
                 if (player != null) player.sendMessage("§e专业委托 · 还需调整 §f" + missing);
             } else if (store.completeCommission(id, task.key(), info.captured()) && player != null) {
@@ -79,10 +80,11 @@ final class PhotoCommissionService {
     }
 
     private void open(Player player, boolean pro) {
+        if (!Access.COMMISSION.require(player)) return;
         if (!player.isOnline()) return;
         Offer commission = Offer.today(pro);
         CameraStore.CommissionState state = store.commissionState(player.getUniqueId(), commission.key());
-        Studio.Menu menu = new Studio.Menu(27, (pro ? "专业委托 · " : "摄影委托 · ") + commission.title());
+        Studio.Menu menu = new Studio.Menu(Access.COMMISSION, 27, (pro ? "专业委托 · " : "摄影委托 · ") + commission.title());
         menu.inventory.setItem(4, icon(Material.WRITABLE_BOOK, "委托：" + commission.title(),
                 commission.description(), "要求：" + commission.requirement(),
                 "报酬：" + rewardText(commission), "服务器午夜轮换，记得当天领奖"));
@@ -118,6 +120,7 @@ final class PhotoCommissionService {
     }
 
     private void respond(Player player, Offer offer, boolean claim) {
+        if (!Access.COMMISSION.require(player)) return;
         if (!offer.equals(Offer.today(offer.pro()))) {
             player.sendMessage("§e委托已轮换，请查看今天的要求。");
         } else if (!claim) {

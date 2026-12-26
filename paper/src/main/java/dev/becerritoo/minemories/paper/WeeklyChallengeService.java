@@ -25,7 +25,7 @@ final class WeeklyChallengeService {
     }
 
     void record(Player player, org.bukkit.Location origin, UUID photoId) {
-        if (player == null || origin == null || photoId == null) return;
+        if (player == null || origin == null || photoId == null || !Access.CHALLENGE.allowed(player)) return;
         WeeklyChallenge challenge = current();
         long captured = System.currentTimeMillis();
         String environment = environment(origin);
@@ -42,11 +42,12 @@ final class WeeklyChallengeService {
     }
 
     void open(Player player) {
+        if (!Access.CHALLENGE.require(player)) return;
         if (!player.isOnline()) return;
         WeeklyChallenge challenge = current();
         String week = WeeklyChallenge.weekKey(Instant.now());
         CameraStore.ChallengeProgress progress = store.challengeProgress(player.getUniqueId(), week, challenge.id());
-        Studio.Menu menu = new Studio.Menu(27, "每周主题 · " + challenge.title());
+        Studio.Menu menu = new Studio.Menu(Access.CHALLENGE, 27, "每周主题 · " + challenge.title());
         menu.inventory.setItem(4, icon(Material.FILLED_MAP, "每周主题：" + challenge.title(),
                 challenge.description(), "进度：" + progress.count() + "/" + challenge.target(),
                 "奖励：" + challenge.reward() + " 个绿宝石", "每张照片只计数一次"));
@@ -64,6 +65,7 @@ final class WeeklyChallengeService {
     }
 
     private void claim(Player player) {
+        if (!Access.CHALLENGE.require(player)) return;
         WeeklyChallenge challenge = current();
         String week = WeeklyChallenge.weekKey(Instant.now());
         if (!store.claimChallenge(player.getUniqueId(), week, challenge.id(), challenge.target())) {

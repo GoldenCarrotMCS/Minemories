@@ -18,6 +18,104 @@ permissions:
   minemories.admin:
     description: 允许查询状态、重载配置、管理封禁和发放器材。
     default: op
+    children:
+      minemories.admin.status: true
+      minemories.admin.reload: true
+      minemories.admin.ban: true
+      minemories.admin.unban: true
+      minemories.admin.give: true
+      minemories.admin.wall: true
+      minemories.admin.video: true
+  minemories.camera:
+    description: 使用相机和背屏
+    default: true
+  minemories.camera.craft:
+    description: 合成登记相机和胶卷
+    default: true
+  minemories.camera.body:
+    description: 维护升级机身与修理
+    default: true
+  minemories.camera.film:
+    description: 装卸胶卷
+    default: true
+  minemories.photo.shoot:
+    description: 曝光拍摄
+    default: true
+  minemories.photo.save:
+    description: 通过模组上传照片到服务器
+    default: true
+  minemories.photo.view:
+    description: 查看档案与高清照片
+    default: true
+  minemories.photo.note:
+    description: 题赠
+    default: true
+  minemories.darkroom.develop:
+    description: 冲洗底片
+    default: true
+  minemories.darkroom.enlarge:
+    description: 放大照片
+    default: true
+  minemories.darkroom.copy:
+    description: 复制照片
+    default: true
+  minemories.album:
+    description: 使用相册
+    default: true
+  minemories.wall.size:
+    description: 设置墙贴尺寸
+    default: true
+  minemories.wall.place:
+    description: 张贴照片
+    default: true
+  minemories.wall.remove:
+    description: 取回自己的墙贴
+    default: true
+  minemories.studio:
+    description: 使用工作室与灯光
+    default: true
+  minemories.studio.remote:
+    description: 三脚架和无线快门
+    default: true
+  minemories.task.challenge:
+    description: 每周主题与领奖
+    default: true
+  minemories.task.commission:
+    description: 委托与领奖
+    default: true
+  minemories.share.discord:
+    description: 通过服务器发布到Discord
+    default: true
+  minemories.video.record:
+    description: 在本服使用背屏录像
+    default: op
+  minemories.video.upload:
+    description: 上传放映副本（另需录像权限）
+    default: true
+  minemories.video.play:
+    description: 控制放映
+    default: op
+  minemories.admin.status:
+    description: 查询状态
+    default: op
+  minemories.admin.reload:
+    description: 重载配置
+    default: op
+  minemories.admin.ban:
+    description: 限制摄影
+    default: op
+  minemories.admin.unban:
+    description: 解除限制
+    default: op
+  minemories.admin.give:
+    description: 发放器材
+    default: op
+  minemories.admin.wall:
+    description: 取回他人墙贴
+    default: op
+  minemories.admin.video:
+    description: 管理他人短片与放映
+    default: op
   minemories.bypass.cooldown:
     description: 跳过个人冷却时间，不跳过全服配额。
     default: op

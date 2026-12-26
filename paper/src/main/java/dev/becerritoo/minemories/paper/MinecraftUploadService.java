@@ -75,7 +75,9 @@ final class MinecraftUploadService implements AutoCloseable {
             return;
         }
         TicketService.PhotoTicket ticket = consumed.get();
-        if (!plugin.isPlayerOnline(ticket.playerId()) || plugin.isBanned(ticket.playerId())) {
+        if (!plugin.isPlayerOnline(ticket.playerId()) || plugin.isBanned(ticket.playerId())
+                || !Access.photoUpload(player, ticket.capture() != null, ticket.publishToDiscord())
+                || settings.requireAuthMe() && !plugin.isAuthenticated(player)) {
             sendResult(player, begin.requestId(), false, "当前账号无发布权限。");
             return;
         }
@@ -163,6 +165,11 @@ final class MinecraftUploadService implements AutoCloseable {
         }
         if (upload.complete()) {
             incoming.remove(player.getUniqueId(), upload);
+            if (!Access.photoUpload(player, upload.ticket.capture() != null, upload.ticket.publishToDiscord())
+                    || plugin.isBanned(player.getUniqueId()) || settings.requireAuthMe() && !plugin.isAuthenticated(player)) {
+                sendResult(player, upload.requestId, false, "上传授权已失效。");
+                return;
+            }
             process(upload);
         }
     }

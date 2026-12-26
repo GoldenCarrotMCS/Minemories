@@ -40,6 +40,7 @@ final class ClipCapture {
     }
 
     static void begin(Minecraft client, RearScreen screen, CameraPan pan) {
+        if (!screen.mayRecord()) return;
         if (current != null || finishing != null || !saving.isDone()) { screen.warn("请等待上一段短片保存完成"); return; }
         if (GpuViewfinder.unavailable()) { screen.warn("GPU 取景不可用，无法录制"); return; }
         if (!CameraAimController.sameCamera(client) || CaptureManager.busy()) {

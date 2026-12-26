@@ -2,6 +2,7 @@ package dev.becerritoo.minemories.paper;
 
 import dev.becerritoo.minemories.common.PhotoProfile;
 import dev.becerritoo.minemories.common.Protocol;
+import dev.becerritoo.minemories.common.Video;
 import net.momirealms.craftengine.bukkit.api.CraftEngineItems;
 import net.momirealms.craftengine.bukkit.api.event.CraftEngineReloadEvent;
 import org.bukkit.Bukkit;
@@ -37,6 +38,7 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
     private AuthMeBridge authMe;
     private BanStore bans;
     private CameraService cameras;
+    ProjectionService projections;
     private ServerCaptureService serverCapture;
 
     @Override
@@ -102,8 +104,9 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
             getLogger().warning("Revisa config.yml: " + candidate.validationError());
             return false;
         }
-        if (activeTransfers() > 0 || (serverCapture != null && serverCapture.busy())) {
-            getLogger().warning("Hay fotografías en curso. Espera a que finalicen antes de recargar.");
+        if (activeTransfers() > 0 || (serverCapture != null && serverCapture.busy())
+                || (projections != null && projections.busy())) {
+            getLogger().warning("仍有照片或短片在处理，请稍后再重载。");
             return false;
         }
         stopUploadService();
@@ -150,6 +153,7 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
             // 驱动在部分插件类加载器里不会被 DriverManager 自动发现。
             Class.forName("org.sqlite.JDBC");
             cameras = new CameraService(this, items);
+            projections = new ProjectionService(this, cameras.wall);
             getServer().getPluginManager().registerEvents(cameras, this);
             if (settings.serverRendererEnabled()) {
                 serverCapture = new ServerCaptureService(this, settings, cameras, rateLimiter, discordDelivery);
@@ -167,6 +171,7 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
     }
 
     private void stopCameraService() {
+        if (projections != null) { projections.close(); projections = null; }
         if (serverCapture != null) {
             serverCapture.close();
             serverCapture = null;
@@ -197,7 +202,9 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
         } catch (Protocol.ProtocolException ignored) {
             return;
         }
-        if (opcode == Protocol.WALL_REQUEST || opcode == Protocol.PRINT_REQUEST) {
+        if (opcode >= Video.HELLO && opcode <= Video.RESULT) {
+            if (projections != null) projections.receive(player, payload);
+        } else if (opcode == Protocol.WALL_REQUEST || opcode == Protocol.PRINT_REQUEST) {
             if (cameras != null && assets != null) cameras.wall.transfers.request(player, payload, assets);
         } else if (opcode == Protocol.REQUEST_TICKET) {
             Protocol.TicketRequest request;
@@ -245,7 +252,7 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
         if (uploadService == null) {
             return Protocol.TicketResponse.denied(requestId, "服务器尚未完成摄影服务配置。");
         }
-        if (!player.hasPermission("minemories.use")) {
+        if (!Access.photoUpload(player, request.cameraCapture(), request.publishToDiscord())) {
             return Protocol.TicketResponse.denied(requestId, "你没有发布照片的权限。");
         }
         if (bans.contains(player.getUniqueId())) {
@@ -308,6 +315,7 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
     public void onQuit(PlayerQuitEvent event) {
         UUID playerId = event.getPlayer().getUniqueId();
         onlinePlayers.remove(playerId);
+        if (projections != null) projections.quit(event.getPlayer());
         if (cameras != null) cameras.wall.transfers.quit(playerId);
         tickets.invalidate(playerId);
         if (uploadService != null) {

@@ -66,7 +66,7 @@ final class PhotoWall implements Listener {
     }
 
     void configure(Player player, String[] args) {
-        if (!cameras.allowPanel(player)) return;
+        if (!cameras.allowPanel(player) || !Access.SIZE.require(player)) return;
         var item = player.getInventory().getItemInMainHand().clone();
         var print = cameras.print(item).filter(p -> p.gridSize() == 1).orElse(null);
         if (item.getAmount() != 1 || print == null) {
@@ -92,7 +92,7 @@ final class PhotoWall implements Listener {
     private void menu(Player player, ItemStack item, WallSize.Source source, WallSize manual) {
         var recommended = source == null ? WallSize.DEFAULT : source.best(16);
         var value = manual == null ? recommended : manual;
-        var menu = new Studio.Menu(27, (manual == null ? "自动" : "手动") + " · " + value.label());
+        var menu = new Studio.Menu(Access.SIZE, 27, (manual == null ? "自动" : "手动") + " · " + value.label());
         var ratio = source == null ? new WallSize.Source(1, 1) : source;
         String range = source == null ? "无真彩归档 · 默认 1 × 1 格" : "推荐 "
                 + source.fit(source.minimum()).label() + " 至 " + source.fit(source.maximum()).label();
@@ -147,11 +147,11 @@ final class PhotoWall implements Listener {
         ItemStack held = player.getInventory().getItemInMainHand();
         if (held.getType().isAir()) {
             var display = find(block, face);
-            if (display == null || !cameras.allowPanel(player)) return;
+            if (display == null || !cameras.allowPanel(player) || !Access.REMOVE.require(player)) return;
             event.setCancelled(true);
             var data = display.getPersistentDataContainer();
             if (!player.getUniqueId().toString().equals(data.get(owner, PersistentDataType.STRING))
-                    && !player.hasPermission("minemories.admin")) {
+                    && !Access.WALL_ADMIN.allowed(player)) {
                 player.sendMessage("§e只有张贴者或管理员可取回照片。");
                 return;
             }
@@ -165,7 +165,7 @@ final class PhotoWall implements Listener {
         }
         if (held.getType() != Material.FILLED_MAP || player.getGameMode() == GameMode.ADVENTURE) return;
         var print = cameras.print(held).filter(p -> p.gridSize() == 1).orElse(null);
-        if (print == null || !cameras.allowPanel(player)) return;
+        if (print == null || !cameras.allowPanel(player) || !Access.PLACE.require(player)) return;
         event.setCancelled(true);
         if (held.getAmount() != 1) {
             player.sendMessage("§e请单独拿出一张照片。");
@@ -226,6 +226,25 @@ final class PhotoWall implements Listener {
             while (size.columns() == area.w && size.rows() == area.h);
         }
         return size;
+    }
+
+    UUID target(Player host) {
+        var hit = host.rayTraceBlocks(6);
+        if (hit == null || hit.getHitBlock() == null || hit.getHitBlockFace() == null) return null;
+        var display = find(hit.getHitBlock(), hit.getHitBlockFace());
+        if (display == null || visible(host, display.getUniqueId()) == null) return null;
+        return canProject(host, display.getUniqueId()) ? display.getUniqueId() : null;
+    }
+
+    boolean inRange(Player player, UUID id) {
+        var display = loaded.get(id);
+        return display != null && display.isValid() && display.getWorld() == player.getWorld()
+                && display.getLocation().distanceSquared(player.getEyeLocation()) <= WallPhoto.RANGE * WallPhoto.RANGE;
+    }
+
+    boolean canProject(Player player, UUID id) {
+        return inRange(player, id) && (Access.VIDEO_ADMIN.allowed(player) || player.getUniqueId().toString()
+                .equals(loaded.get(id).getPersistentDataContainer().get(owner, PersistentDataType.STRING)));
     }
 
     // 只认可由本插件张贴、仍在玩家追踪范围内的墙贴。旧墙贴没有尺寸授权标识。

@@ -110,6 +110,7 @@ public final class WallPhotos {
     public static void clear(Minecraft client) {
         pending = null;
         PANELS.clear();
+        VideoClient.clear(client);
         for (Texture texture : CACHE.values()) client.getTextureManager().release(texture.name);
         CACHE.clear();
         slots.clear();
@@ -125,6 +126,7 @@ public final class WallPhotos {
             world = client.level;
         }
         now = System.nanoTime() / 1_000_000;
+        VideoClient.frame(client, now);
         if (world == null || (PANELS.isEmpty() && pending == null)) return;
         PANELS.values().removeIf(panel -> now - panel.seen > 2000 || (panel.print != null
                 ? !panel.print.alive() : world.getEntity(panel.tag.wall()) == null));
@@ -325,16 +327,19 @@ public final class WallPhotos {
         panel.wanted = panel.tag.tier(panel.projected * 1.25);
         if (panel.legacy) panel.wanted = Math.min(panel.wanted, panel.tag.legacyLimit());
         panel.seen = now;
-        if (panel.current == null || now >= panel.expires) return false;
-        Texture texture = CACHE.get(panel.current);
-        if (texture == null || texture.revision != panel.revision) return false;
+        Identifier video = VideoClient.visible(panel.tag.wall(), now);
+        Texture texture = panel.current == null ? null : CACHE.get(panel.current);
+        if (video == null && (now >= panel.expires || texture == null || texture.revision != panel.revision)) return false;
         // 原实体已按 size / pixels 缩放并下移半幅，局部坐标单位为 1/4 字形。
         float half = (64 * w / longest) / 8f, top = (64 * h / longest) / 4f;
-        collector.submitCustomGeometry(pose, RenderTypes.entitySolid(texture.name), (matrix, out) -> {
-            vertex(matrix, out, -half, 0, 0, 1, light);
-            vertex(matrix, out, half, 0, 1, 1, light);
-            vertex(matrix, out, half, top, 1, 0, light);
-            vertex(matrix, out, -half, top, 0, 0, light);
+        float width = video == null ? half : Math.min(half, top * 8 / 9);
+        float height = video == null ? top : Math.min(top, half * 9 / 8);
+        float bottom = (top - height) / 2;
+        collector.submitCustomGeometry(pose, RenderTypes.entitySolid(video != null ? video : texture.name), (matrix, out) -> {
+            vertex(matrix, out, -width, bottom, 0, 1, light);
+            vertex(matrix, out, width, bottom, 1, 1, light);
+            vertex(matrix, out, width, bottom + height, 1, 0, light);
+            vertex(matrix, out, -width, bottom + height, 0, 0, light);
         });
         return true;
     }

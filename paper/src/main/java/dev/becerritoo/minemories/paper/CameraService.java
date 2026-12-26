@@ -468,6 +468,10 @@ final class CameraService implements Listener, AutoCloseable {
         if (!camera && !roll && selected == null) {
             return;
         }
+        if (!canUse(player) || !Access.CRAFT.require(player)) {
+            event.setCancelled(true);
+            return;
+        }
         if (!(event.getClick() == org.bukkit.event.inventory.ClickType.LEFT
                 || event.getClick() == org.bukkit.event.inventory.ClickType.RIGHT) || !event.getCursor().getType().isAir()) {
             event.setCancelled(true);
@@ -544,6 +548,7 @@ final class CameraService implements Listener, AutoCloseable {
     }
 
     private void craftCopy(CartographyInventory cartography, Player player) {
+        if (!canUse(player) || !Access.COPY.require(player)) return;
         ItemStack photograph = cartography.getItem(0);
         ItemStack emptyMap = cartography.getItem(1);
         Optional<CameraStore.PrintRecord> original = print(photograph);
@@ -563,6 +568,7 @@ final class CameraService implements Listener, AutoCloseable {
     }
 
     private void craftEnlargement(CartographyInventory cartography, Player player) {
+        if (!canUse(player) || !Access.ENLARGE.require(player)) return;
         ItemStack photograph = cartography.getItem(0);
         ItemStack paper = cartography.getItem(1);
         EnlargementSource source = enlargementSource(photograph, paper);
@@ -692,7 +698,7 @@ final class CameraService implements Listener, AutoCloseable {
             return;
         }
         Player player = event.getPlayer();
-        if (!canUse(player)) {
+        if (!canUse(player) || !Access.CAMERA.require(player)) {
             cancelInteraction(event);
             return;
         }
@@ -778,6 +784,7 @@ final class CameraService implements Listener, AutoCloseable {
 
     /** 在单张实体相纸上题赠，原图像素和其他副本均不变。 */
     void dedicate(Player player, String text) {
+        if (!Access.NOTE.require(player)) return;
         if (!allowPanel(player)) return;
         var inventory = player.getInventory();
         ItemStack photo = inventory.getItemInMainHand();
@@ -846,6 +853,7 @@ final class CameraService implements Listener, AutoCloseable {
 
     // 开关只改变本次举机的松手行为，不能因为调参限频而漏掉取消快门。
     void editDials(Player player, boolean editing) {
+        if (editing && !Access.CAMERA.allowed(player)) return;
         aiming.computeIfPresent(player.getUniqueId(), (id, aim) -> aim.edit(editing));
     }
 
@@ -858,7 +866,7 @@ final class CameraService implements Listener, AutoCloseable {
         UUID id = player.getUniqueId();
         AimSession aim = aiming.get(id);
         if (aim == null || !aim.editing() || !player.hasActiveItem() || player.getActiveItemHand() != EquipmentSlot.HAND
-                || !dialReady(id) || !canUse(player) || timers.containsKey(id)) return;
+                || !dialReady(id) || !canUse(player) || !Access.CAMERA.allowed(player) || timers.containsKey(id)) return;
         var check = validateCamera(player.getInventory().getItemInMainHand());
         if (!matches(aim, check)) return;
         var camera = check.record();
@@ -908,7 +916,7 @@ final class CameraService implements Listener, AutoCloseable {
             panel.notice(player, request.session(), Protocol.RearHint.BUSY);
             return;
         }
-        if (!canUse(player)) {
+        if (!canUse(player) || !Access.CAMERA.require(player)) {
             panel.notice(player, request.session(), Protocol.RearHint.UNAVAILABLE);
             return;
         }
@@ -971,6 +979,7 @@ final class CameraService implements Listener, AutoCloseable {
     }
 
     void openPanel(Player player, Integer rearSession) {
+        if (!Access.CAMERA.require(player)) return;
         if (!allowPanel(player)) return;
         CameraValidation check = validateCamera(player.getInventory().getItemInMainHand());
         if (!check.valid()) {
@@ -982,6 +991,13 @@ final class CameraService implements Listener, AutoCloseable {
 
     private void showPanel(Player player, CameraStore.CameraRecord camera, Integer rearSession) {
         panel.open(player, items, camera, store.remainingExposures(camera.id()), store.nextStock(camera.id()), rearSession);
+    }
+
+    boolean usingRear(Player player) {
+        var session = rear.get(player.getUniqueId());
+        return session != null && !player.isDead() && player.getGameMode() != GameMode.SPECTATOR
+                && session.slot() == player.getInventory().getHeldItemSlot()
+                && KIND_CAMERA.equals(kind(player.getInventory().getItemInMainHand()));
     }
 
     private boolean canUse(Player player) {
@@ -1003,6 +1019,7 @@ final class CameraService implements Listener, AutoCloseable {
     }
 
     void openBody(Player player, CameraStore.CameraRecord expected, Integer rearSession) {
+        if (!Access.BODY.require(player)) return;
         if (!allowPanel(player)) return;
         if (!stillHeld(player, expected.id(), expected.revision())) {
             player.sendMessage("§e相机已变更，请重新打开面板。");
@@ -1016,6 +1033,7 @@ final class CameraService implements Listener, AutoCloseable {
     }
 
     void serviceBody(Player player, CameraStore.CameraRecord expected, CameraBody.Service action, Integer rearSession) {
+        if (!Access.BODY.require(player)) return;
         if (!allowPanel(player)) return;
         var inventory = player.getInventory();
         var held = inventory.getItemInMainHand();
@@ -1069,6 +1087,7 @@ final class CameraService implements Listener, AutoCloseable {
     }
 
     void panelAction(Player player, CameraStore.CameraRecord expected, CameraPanel.Action action) {
+        if (!Access.CAMERA.require(player)) return;
         if (!allowPanel(player)) return;
         ItemStack held = player.getInventory().getItemInMainHand();
         var check = validateCamera(held);
@@ -1082,6 +1101,7 @@ final class CameraService implements Listener, AutoCloseable {
             case SHOOT, GROUP -> {
                 if (!cameraReady(player, expected)) return;
                 boolean group = action == CameraPanel.Action.GROUP;
+                if (group && !Access.REMOTE.require(player)) return;
                 if (group && (!items.carries(player, items.tripod()) || !groupEnabled())) {
                     player.sendMessage("§e合影需要随身携带三脚架，且服务器允许实体代拍与地图打印。");
                     return;
@@ -1140,6 +1160,7 @@ final class CameraService implements Listener, AutoCloseable {
     }
 
     void fireStudio(Player player, StudioMode mode, int power) {
+        if (!Access.STUDIO.require(player)) return;
         var settings = plugin.settings();
         var check = validateCamera(player.getInventory().getItemInMainHand());
         if (!check.valid() || !settings.serverRendererEnabled() || !settings.serverRendererGiveMap() || settings.useClientRenderer()) {
@@ -1157,6 +1178,7 @@ final class CameraService implements Listener, AutoCloseable {
     }
 
     void fireRemote(Player player, UUID stand, Location anchor) {
+        if (!Access.REMOTE.require(player)) return;
         var check = validateCamera(player.getInventory().getItemInMainHand());
         if (!check.valid() || !validTripod(player, anchor, stand)) {
             player.sendMessage("§e请主手持相机，携带无线快门并在已配对机位的 12 格内操作。服务器须允许合影。");
@@ -1175,7 +1197,7 @@ final class CameraService implements Listener, AutoCloseable {
     }
 
     boolean validTripod(Player player, Location anchor, UUID stand) {
-        return groupEnabled() && !player.isDead() && player.getGameMode() != GameMode.SPECTATOR
+        return Access.REMOTE.allowed(player) && groupEnabled() && !player.isDead() && player.getGameMode() != GameMode.SPECTATOR
                 && anchor.getWorld() == player.getWorld() && anchor.distanceSquared(player.getEyeLocation()) <= 12 * 12
                 && player.getWorld().isChunkLoaded(anchor.getBlockX() >> 4, anchor.getBlockZ() >> 4)
                 && !anchor.getBlock().getType().isOccluding()
@@ -1193,6 +1215,7 @@ final class CameraService implements Listener, AutoCloseable {
     }
 
     private boolean cameraReady(Player player, CameraStore.CameraRecord camera, int count) {
+        if (!canUse(player) || !Access.CAMERA.require(player) || !Access.SHOOT.require(player)) return false;
         if (CameraStore.WORN.equals(camera.state()) || camera.damage() >= camera.maxDamage()) {
             player.sendMessage("§c相机已损坏，请在铁砧上使用金锭修复。");
             return false;
@@ -1211,6 +1234,7 @@ final class CameraService implements Listener, AutoCloseable {
 
     private void attachRoll(Player player, ItemStack cameraItem, CameraStore.CameraRecord camera,
                             ItemStack rollItem, int slot) {
+        if (!Access.FILM.require(player)) return;
         if (rollItem.getAmount() != 1) {
             player.sendMessage("§e请勿堆叠胶卷。");
             return;
@@ -1245,6 +1269,7 @@ final class CameraService implements Listener, AutoCloseable {
     }
 
     private void detachRoll(Player player, ItemStack cameraItem, CameraStore.CameraRecord camera) {
+        if (!Access.FILM.require(player)) return;
         CameraStore.Attachment attachment = store.detach(camera.id(), camera.revision());
         if (!attachment.success()) {
             player.sendMessage("§e" + attachment.message());
@@ -1428,6 +1453,7 @@ final class CameraService implements Listener, AutoCloseable {
     }
 
     Optional<CaptureSession> authorize(Player player, String token) {
+        if (!Access.CAMERA.allowed(player) || !Access.SHOOT.allowed(player)) return Optional.empty();
         purgeExpiredCaptures();
         CaptureSession session = captures.get(token);
         if (session == null || !session.playerId().equals(player.getUniqueId())
@@ -1461,6 +1487,7 @@ final class CameraService implements Listener, AutoCloseable {
     /** 此处已实际扣减曝光并更新手中物品，并非等待上传完成后才结算。 */
     private Optional<CaptureReservation> reserveValidated(Player player, ItemStack held,
                                                            UUID cameraId, long cameraRevision) {
+        if (!canUse(player) || !Access.CAMERA.require(player) || !Access.SHOOT.require(player)) return Optional.empty();
         int unbreaking = held.getEnchantmentLevel(Enchantment.UNBREAKING);
         boolean consumeDurability = unbreaking < 1 || ThreadLocalRandom.current().nextInt(unbreaking + 1) == 0;
         CameraStore.ShotResult shot = store.reserveShot(cameraId, cameraRevision, consumeDurability, plugin.settings().bodyResources());
@@ -1733,6 +1760,10 @@ final class CameraService implements Listener, AutoCloseable {
         if (target == null) {
             return;
         }
+        if (!(event.getWhoClicked() instanceof Player user) || !Access.BODY.require(user)) {
+            event.setCancelled(true);
+            return;
+        }
         CameraValidation validation = validateCamera(first);
         if (!validation.valid()) {
             event.setCancelled(true);
@@ -1756,6 +1787,7 @@ final class CameraService implements Listener, AutoCloseable {
         if (!KIND_CAMERA.equals(kind(item))) {
             return;
         }
+        if (!Access.BODY.allowed(event.getPlayer())) { event.setCancelled(true); return; }
         CameraValidation validation = validateCamera(item);
         if (!validation.valid()) {
             event.setCancelled(true);
