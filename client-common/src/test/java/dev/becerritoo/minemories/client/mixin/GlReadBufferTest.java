@@ -1,8 +1,13 @@
 package dev.becerritoo.minemories.client.mixin;
 
+import com.google.gson.JsonParser;
+import dev.becerritoo.minemories.client.GlReadBuffer;
+import java.io.InputStreamReader;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.instruction.InvokeInstruction;
+import java.lang.reflect.AccessFlag;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL;
@@ -14,6 +19,31 @@ import static org.lwjgl.sdl.SDLInit.*;
 import static org.lwjgl.sdl.SDLVideo.*;
 
 class GlReadBufferTest {
+    @Test void registeredMixinsDoNotMergeNonPrivateStaticHelpers() throws Exception {
+        // dev.53 的普通静态方法即使标记了 @Unique 也会在启动时被 Mixin 拒绝。
+        try (var config = getClass().getResourceAsStream("/minemories.client.mixins.json")) {
+            assertNotNull(config);
+            var json = JsonParser.parseReader(new InputStreamReader(config, StandardCharsets.UTF_8)).getAsJsonObject();
+            String prefix = "/" + json.get("package").getAsString().replace('.', '/') + "/";
+            boolean checkedReadBuffer = false;
+            for (var entry : json.getAsJsonArray("client")) {
+                String name = entry.getAsString();
+                checkedReadBuffer |= name.equals("GlReadBufferMixin");
+                try (var input = getClass().getResourceAsStream(prefix + name + ".class")) {
+                    assertNotNull(input, name);
+                    for (var method : ClassFile.of().parse(input.readAllBytes()).methods()) {
+                        var flags = method.flags();
+                        if (flags.has(AccessFlag.STATIC) && !method.methodName().equalsString("<clinit>")
+                                && !flags.has(AccessFlag.SYNTHETIC)) {
+                            assertTrue(flags.has(AccessFlag.PRIVATE), name + "." + method.methodName().stringValue());
+                        }
+                    }
+                }
+            }
+            assertTrue(checkedReadBuffer);
+        }
+    }
+
     @Test void readPixelsStillRunsBeforeThePrivateFramebufferIsUnbound() throws Exception {
         // 单元测试没有启动 Mixin。直接校验游戏 jar 中目标重载和注入位置的调用顺序。
         try (var input = getClass().getResourceAsStream("/com/mojang/renderpearl/backend/opengl/GlCommandEncoder.class")) {
@@ -55,7 +85,7 @@ class GlReadBufferTest {
             glReadPixels(0, 0, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, sample);
             assertEquals(.25f, sample[0]);
             assertEquals(GL_NONE, glGetInteger(GL_READ_BUFFER));
-            GlReadBufferMixin.minemories$afterRead(true);
+            GlReadBuffer.afterRead(true);
             glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
             glBindFramebuffer(GL_FRAMEBUFFER, fbo);
@@ -69,7 +99,7 @@ class GlReadBufferTest {
             assertEquals(GL_NO_ERROR, glGetError());
             assertEquals(0xff00ffff, pixel.getInt(0));
             glReadBuffer(GL_NONE);
-            GlReadBufferMixin.minemories$afterRead(false);
+            GlReadBuffer.afterRead(false);
             assertEquals(GL_NONE, glGetInteger(GL_READ_BUFFER));
             glDeleteFramebuffers(fbo);
             glDeleteRenderbuffers(depth);
