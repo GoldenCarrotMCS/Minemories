@@ -22,6 +22,7 @@ public final class ClientConfig {
     public boolean includeCoordinates = false;
     public boolean saveLocalCopy = true;
     CaptureOrientation cameraOrientation = CaptureOrientation.AUTO;
+    boolean rearStabilization;
     int rearScale = 0; // 0 自动，1 HD，2 UHD，4 单张 4320p
     public int maxUploadWidth = 1920;
     public int maxUploadHeight = 1080;

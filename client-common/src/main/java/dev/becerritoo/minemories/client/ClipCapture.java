@@ -17,7 +17,8 @@ final class ClipCapture {
     private static CompletableFuture<?> saving = CompletableFuture.completedFuture(null);
     private final RearScreen owner;
     private final ClipWriter writer;
-    private final long start;
+    private final int limit;
+    private long start;
     private final Readback[] buffers = new Readback[2];
     private TextureTarget target;
     private int first, pending, last = -1;
@@ -29,21 +30,25 @@ final class ClipCapture {
         int slot;
     }
 
-    private ClipCapture(Minecraft client, RearScreen screen) {
+    private ClipCapture(Minecraft client, RearScreen screen, int limit) {
         owner = screen;
+        this.limit = limit;
         var folder = client.gameDirectory.toPath().resolve("screenshots/minemories/clips");
         writer = new ClipWriter(folder, GpuViewfinder.orientation(), folder.toFile()::getUsableSpace);
         start = System.nanoTime();
     }
 
-    static void begin(Minecraft client, RearScreen screen) {
+    static void begin(Minecraft client, RearScreen screen, CameraPan pan) {
         if (current != null || !saving.isDone()) { screen.warn("请等待上一段短片保存完成"); return; }
         if (GpuViewfinder.unavailable()) { screen.warn("GPU 取景不可用，无法录制"); return; }
-        if (!CameraAimController.sameCamera(client) || CaptureManager.busy()) return;
-        var clip = new ClipCapture(client, screen);
+        if (!CameraAimController.sameCamera(client) || CaptureManager.busy()) {
+            screen.warn("相机暂不可用，请稍后重试");
+            return;
+        }
+        var clip = new ClipCapture(client, screen, pan == null ? LIMIT : pan.seconds() * FPS);
         current = clip;
         saving = clip.writer.result;
-        screen.clipStarted();
+        screen.clipStarted(pan != null);
         clip.writer.result.whenComplete((result, error) -> client.execute(() -> {
             if (current == clip) stop();
             String message;
@@ -72,8 +77,9 @@ final class ClipCapture {
     }
 
     static String label(long now) {
+        if (current.owner.armingPan()) return "运镜准备中 · C 取消";
         int seconds = elapsedFrames(now - current.start) / FPS;
-        return "● REC  00:" + (seconds < 10 ? "0" : "") + seconds + " / 30  C 停止";
+        return "● REC  00:" + (seconds < 10 ? "0" : "") + seconds + " / " + current.limit / FPS + "  C 停止";
     }
 
     static void check(Minecraft client) {
@@ -94,10 +100,18 @@ final class ClipCapture {
     }
 
     private void frame(Consumer<TextureTarget> draw) {
+        if (owner.armingPan()) {
+            // 先通过空间检查，再回到起点。当前世界帧仍是之前的朝向，不能写入。
+            if (writer.ready.isDone() && writer.hasSpace()) {
+                start = System.nanoTime();
+                owner.panReady(start);
+            }
+            return;
+        }
         int slot = elapsedFrames(System.nanoTime() - start);
         if (slot >= LIMIT) { stop(); return; }
         drain();
-        if (slot <= last || pending == buffers.length || !writer.hasSpace()) return;
+        if (slot >= limit || slot <= last || pending == buffers.length || !writer.hasSpace()) return;
         if (target == null) target = new TextureTarget("MIRA 1080p", WIDTH, HEIGHT, GpuFormat.RGBA8_UNORM, null);
         int next = (first + pending) % buffers.length;
         if (buffers[next] == null) buffers[next] = new Readback();
@@ -131,7 +145,7 @@ final class ClipCapture {
         } catch (RuntimeException error) {
             System.getLogger("Minemories").log(System.Logger.Level.WARNING, "尾帧读回失败", error);
         } finally {
-            clip.writer.stop(durationFrames(elapsed));
+            clip.writer.stop(Math.min(clip.limit, durationFrames(elapsed)));
             try {
                 for (var read : clip.buffers) if (read != null) read.buffer.close();
                 if (clip.target != null) clip.target.destroyBuffers();

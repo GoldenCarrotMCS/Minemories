@@ -13,9 +13,12 @@ class ClientConfigTest {
         var config = ClientConfig.load(file);
         assertEquals(0, config.rearScale);
         assertEquals(CaptureOrientation.AUTO, config.cameraOrientation);
+        assertFalse(config.rearStabilization);
+        config.rearStabilization = true;
         config.rearScale = 2;
         config.cameraOrientation = CaptureOrientation.ROTATE_180;
         config.save();
+        assertTrue(ClientConfig.load(file).rearStabilization);
         assertEquals(2, ClientConfig.load(file).rearScale);
         assertEquals(CaptureOrientation.ROTATE_180, ClientConfig.load(file).cameraOrientation);
     }

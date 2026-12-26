@@ -99,6 +99,41 @@ class ClipWriterTest {
         Files.copy(result.path(), directory.resolve("mira.avi"), StandardCopyOption.REPLACE_EXISTING);
     }
 
+    @Test
+    void preservesPanTimingAndEndpointOrderWhenMostFramesAreMissing() throws Exception {
+        var pan = new CameraPan();
+        pan.edit(true, new CameraPan.Angle(170, 0));
+        pan.edit(false, new CameraPan.Angle(-170, 0));
+        pan.begin(false, 0);
+        var writer = new ClipWriter(folder, CaptureOrientation.NORMAL, () -> Long.MAX_VALUE);
+        long start = 9_000_000_000L;
+        try {
+            writer.ready.get(10, TimeUnit.SECONDS);
+            pan.writerReady(start);
+            var rgba = ByteBuffer.allocate(WIDTH * HEIGHT * 4);
+            // 三个合成灰阶画面分别代表起点、中点和终点。
+            for (long elapsed : new long[]{0, pan.duration() / 2, pan.duration() - 100_000_000L}) {
+                double yaw = pan.sample(start + elapsed).yaw();
+                java.util.Arrays.fill(rgba.array(), (byte) Math.round((yaw - 170) * 12));
+                assertTrue(writer.offer(ClipCapture.elapsedFrames(elapsed), rgba));
+            }
+        } finally {
+            writer.stop(ClipCapture.durationFrames(pan.duration()));
+        }
+        var result = writer.result.get(10, TimeUnit.SECONDS);
+        assertEquals(120, result.frames());
+        assertEquals(117, result.repeated());
+        var video = ByteBuffer.wrap(Files.readAllBytes(result.path())).order(ByteOrder.LITTLE_ENDIAN);
+        int index = 220 + video.getInt(216);
+        for (int slot : new int[]{0, 59, 60, 116, 117, 119}) {
+            int entry = index + 8 + 16 * slot;
+            int chunk = 220 + video.getInt(entry + 8);
+            var image = ImageIO.read(new ByteArrayInputStream(video.array(), chunk + 8, video.getInt(chunk + 4)));
+            int gray = image.getRGB(20, 20) & 255;
+            assertEquals(slot < 60 ? 0 : slot < 117 ? 120 : 240, gray, 2);
+        }
+    }
+
     private static String tag(ByteBuffer bytes, int offset) {
         return new String(bytes.array(), offset, 4, StandardCharsets.US_ASCII);
     }

@@ -57,7 +57,10 @@ abstract class GameRendererMixin {
     }
 
     @Inject(method = "render", at = @At("HEAD"))
-    private void minemories$wallFrame(CallbackInfo callback) { WallPhotos.frame(minecraft); }
+    private void minemories$beginFrame(CallbackInfo callback) {
+        CameraAimController.motionFrame(minecraft);
+        WallPhotos.frame(minecraft);
+    }
 
     @Inject(method = "onResourceManagerReload", at = @At("HEAD"))
     private void minemories$reload(CallbackInfo callback) {

@@ -32,7 +32,9 @@ final class RearScreen extends Screen {
     private boolean immersive, previousFull, ignoreWarp, immersionKey;
     private HalfPress half;
     private Shot beforeClip;
-    private boolean clipKey;
+    private final CameraPan pan = new CameraPan();
+    private final TurnSmoother smoother = new TurnSmoother();
+    private final java.util.Set<Integer> motionKeys = new java.util.HashSet<>();
     private net.minecraft.world.entity.LivingEntity subject;
     private RearRequest.Snapshot requestedShot;
     private ViewfinderMeter.Reference halfReference;
@@ -72,7 +74,7 @@ final class RearScreen extends Screen {
             if (layout.full()) warn(key == InputConstants.KEY_V ? displayTitle() : gridTitle());
             return;
         }
-        if (beforeClip != null) { warn("录制时固定为 16:9"); return; }
+        if (beforeClip != null) { warn("短片固定为 16:9"); return; }
         var formats = Shot.Format.values();
         configure(new Shot(formats[(shot.format().ordinal() + 1) % formats.length], shot.scale(), shot.drive(), .5, .5, -1));
         if (layout.full()) warn(shot.format().title + " · " + shot.width() + "×" + shot.height());
@@ -160,40 +162,108 @@ final class RearScreen extends Screen {
     @Override public void extractBackground(GuiGraphicsExtractor g, int mx, int my, float partial) { }
 
     private void toggleClip() {
-        if (beforeClip != null) {
-            ClipCapture.stop();
-            return;
-        }
-        if (half != null || waitingSince != 0) { warn("请松开半按，等待拨盘确认"); return; }
-        ClipCapture.begin(minecraft, this);
+        if (beforeClip != null) { stopClip(); return; }
+        if (clipReady()) ClipCapture.begin(minecraft, this, null);
     }
 
-    void clipStarted() {
+    private boolean clipReady() {
+        if (half != null || waitingSince != 0) { warn("请松开半按，等待拨盘确认"); return false; }
+        if (GpuViewfinder.unavailable()) { warn("GPU 取景不可用"); return false; }
+        return CameraAimController.sameCamera(minecraft);
+    }
+
+    private void motionKey(int key) {
+        if (pan.active()) {
+            if (key == (pan.preview() ? InputConstants.KEY_P : InputConstants.KEY_N))
+                stopClip();
+            else warn("运镜中 · C 停止");
+            return;
+        }
+        if (!CameraAimController.sameCamera(minecraft)) return;
+        if (key == InputConstants.KEY_H) {
+            smoother.reset();
+            var config = MinemoriesClient.config();
+            config.rearStabilization = !config.rearStabilization;
+            preferencesChanged = true;
+            warn(config.rearStabilization ? "转向防抖已开启" : "转向防抖已关闭");
+            return;
+        }
+        if (beforeClip != null) { warn("请先按 C 停止录制"); return; }
+        if (!clipReady()) return;
+        switch (key) {
+            case InputConstants.KEY_J, InputConstants.KEY_K -> {
+                freezeTurn();
+                var player = minecraft.player;
+                warn(pan.edit(key == InputConstants.KEY_J, new CameraPan.Angle(player.getYRot(), player.getXRot())));
+            }
+            case InputConstants.KEY_X -> {
+                pan.clear();
+                warn("已清除运镜起止点");
+            }
+            case InputConstants.KEY_T -> {
+                pan.cycle();
+                warn(pan.controls());
+            }
+            case InputConstants.KEY_P, InputConstants.KEY_N -> {
+                String problem = pan.problem();
+                if (problem != null) { warn(problem); return; }
+                if (key == InputConstants.KEY_N) ClipCapture.begin(minecraft, this, pan);
+                else {
+                    enterWide();
+                    long now = System.nanoTime();
+                    pan.begin(true, now);
+                    motionFrame(now);
+                }
+            }
+        }
+    }
+
+    private void enterWide() {
+        freezeTurn();
         beforeClip = shot;
-        Shot wide = shot.format() == Shot.Format.WIDE ? shot : Shot.DEFAULT.exposure(shot.aeLock());
-        configure(new Shot(Shot.Format.WIDE, 1, Shot.Drive.SINGLE, wide.u(), wide.v(), wide.lock(), wide.aeLock()));
+        configure(shot.forClip());
+    }
+
+    void clipStarted(boolean automatic) {
+        enterWide();
+        if (automatic) pan.begin(false, System.nanoTime());
         var source = minecraft.gameRenderer.mainRenderTarget();
         warn(source.width < MjpegAvi.WIDTH || source.height < MjpegAvi.HEIGHT
                 ? "本地无声 · 当前窗口放大至 1080p" : "本地无声短片 · 1080p 24 FPS");
     }
 
+    boolean armingPan() { return pan.arming(); }
+
+    void panReady(long start) {
+        pan.writerReady(start);
+        motionFrame(start);
+    }
+
+    private void stopClip() {
+        if (pan.preview()) clipStopped();
+        else ClipCapture.stop();
+    }
+
     void clipStopped() {
         if (beforeClip == null) return;
+        boolean preview = pan.preview();
+        pan.stop();
+        smoother.reset();
         if (minecraft.player == null || minecraft.level == null || minecraft.gui.screen() != this) {
             beforeClip = null;
             return;
         }
+        endDrag();
         releaseHalf();
         Shot original = beforeClip;
         beforeClip = null;
-        // 录制中可能切换了光学档位，不能恢复已经无效的曝光锁。
-        configure(original.exposure(original.aeLock() != null && original.aeLock().equals(shot.aeLock())
-                ? original.aeLock() : null));
-        warn("正在保存短片…");
+        configure(original.afterClip(shot));
+        warn(preview ? "预览结束 · P 重播 · N 录制" : "正在保存短片…");
     }
 
     @Override public void removed() {
-        if (beforeClip != null) ClipCapture.stop();
+        if (beforeClip != null) stopClip();
+        smoother.reset();
         releaseMouse();
         subject = null;
         half = null;
@@ -244,14 +314,14 @@ final class RearScreen extends Screen {
     }
 
     private void equipment() {
-        if (beforeClip != null) { warn("请先按 C 停止录制"); return; }
+        if (beforeClip != null) { warn("请先按 C 停止短片"); return; }
         finish(RearAction.PANEL);
     }
 
     void pressShutter() {
-        if (beforeClip != null) { ClipCapture.stop(); return; }
+        if (beforeClip != null) { stopClip(); return; }
         if (finished || request.busy()) return;
-        if (dragPoint != null || turned) endDrag();
+        freezeTurn();
         if (subject != null && CameraAimController.sameCamera(minecraft)) followSubject();
         AbstractWidget.playButtonClickSound(minecraft.getSoundManager());
         var action = maintenance() ? RearAction.PANEL : RearRequest.shutterAction(state.camera().frames());
@@ -264,7 +334,7 @@ final class RearScreen extends Screen {
     }
 
     private void output(RearLayout.Button button, int step) {
-        if (beforeClip != null) { warn("录制时固定为 1080p 24 FPS"); return; }
+        if (beforeClip != null) { warn("短片固定为 1080p 24 FPS"); return; }
         if (button == RearLayout.Button.DRIVE) {
             if (shot.large()) { warn("4320p 仅限单张，请先将尺寸切回 HD 或 UHD"); return; }
             configure(shot.driveStep(step));
@@ -282,6 +352,7 @@ final class RearScreen extends Screen {
     private void finish(RearAction action) {
         if (finished || request.busy()) return;
         if (!CameraAimController.sameCamera(minecraft)) { warn("相机状态已变化，请重新拿起相机"); return; }
+        if (action == RearAction.PANEL) freezeTurn();
         if (action == RearAction.SHOOT) {
             if (minecraft.player.isShiftKeyDown()) { warn("请先松开潜行再拍摄"); return; }
             String problem = PhotoTarget.sizeProblem(shot, minecraft.gameRenderer);
@@ -326,7 +397,7 @@ final class RearScreen extends Screen {
     boolean immersive() { return immersive; }
 
     private void toggleImmersion() {
-        endDrag();
+        freezeTurn();
         releaseHalf();
         var window = minecraft.getWindow();
         if (immersive) {
@@ -354,14 +425,13 @@ final class RearScreen extends Screen {
 
     void turnRelative(double dx, double dy) {
         if (ignoreWarp) { ignoreWarp = false; return; }
+        if (pan.active()) return;
         if (request.busy() || !minecraft.isWindowActive() || minecraft.gui.overlay() != null
                 || minecraft.player == null || !Double.isFinite(dx) || !Double.isFinite(dy)) return;
         var options = minecraft.options;
         var turn = RearLayout.relative(dx, dy, state.camera().profile().optics().mm(),
                 options.sensitivity().get(), options.invertMouseX().get(), options.invertMouseY().get());
-        if (turn.horizontal() == 0 && turn.vertical() == 0) return;
-        minecraft.player.turn(turn.horizontal(), turn.vertical());
-        turned = true;
+        manualTurn(turn);
     }
 
     void immersiveButton(int button, int action) {
@@ -383,6 +453,7 @@ final class RearScreen extends Screen {
         var profile = state.camera().profile();
         var mode = profile.settings().focus();
         var sample = ViewfinderMeter.sample();
+        smoother.reset();
         var reading = FocusPlane.read(minecraft, shot);
         halfReference = ViewfinderMeter.reference();
         half = new HalfPress(shot, mouse, mode);
@@ -424,7 +495,7 @@ final class RearScreen extends Screen {
     }
 
     @Override public boolean keyReleased(KeyEvent event) {
-        if (event.key() == InputConstants.KEY_C) { clipKey = false; return true; }
+        if (motionKeys.remove(event.key())) return true;
         if (event.key() == InputConstants.KEY_I) { immersionKey = false; return true; }
         if (event.key() == InputConstants.KEY_SPACE) {
             if (half != null && !half.mouse()) releaseHalf();
@@ -435,11 +506,17 @@ final class RearScreen extends Screen {
 
     @Override public boolean keyPressed(KeyEvent event) {
         if (request.busy()) return true;
-        if (event.key() == InputConstants.KEY_C) {
-            if (!clipKey && !event.hasControlDownWithQuirk()) toggleClip();
-            clipKey = true;
-            return true;
+        switch (event.key()) {
+            case InputConstants.KEY_H, InputConstants.KEY_J, InputConstants.KEY_K, InputConstants.KEY_T,
+                    InputConstants.KEY_P, InputConstants.KEY_N, InputConstants.KEY_X, InputConstants.KEY_C -> {
+                if (motionKeys.add(event.key()) && !event.hasControlDownWithQuirk()) {
+                    if (event.key() == InputConstants.KEY_C) toggleClip();
+                    else motionKey(event.key());
+                }
+                return true;
+            }
         }
+        if (pan.active() && event.key() == InputConstants.KEY_ESCAPE) { stopClip(); return true; }
         if (event.key() == InputConstants.KEY_I) {
             if (!immersionKey && CameraAimController.sameCamera(minecraft)) toggleImmersion();
             immersionKey = true;
@@ -508,6 +585,7 @@ final class RearScreen extends Screen {
 
     private void selectFocus(double x, double y) {
         var live = layout.live();
+        freezeTurn();
         var point = shot.point((x - live.x()) / live.w(), (y - live.y()) / live.h(), live.w() / (double) live.h());
         if (point == shot) { warn("请在成片画幅内选焦"); return; }
         notice = null;
@@ -526,10 +604,8 @@ final class RearScreen extends Screen {
     private void turnTo(MouseButtonEvent e) {
         if (request.busy() || !CameraAimController.sameCamera(minecraft)) return;
         var turn = layout.drag(dragPoint, e, state.camera().profile().optics().mm());
+        manualTurn(turn);
         dragPoint = e;
-        if (turn.horizontal() == 0 && turn.vertical() == 0) return;
-        minecraft.player.turn(turn.horizontal(), turn.vertical());
-        turned = true;
     }
 
     @Override public boolean mouseReleased(MouseButtonEvent e) {
@@ -539,6 +615,48 @@ final class RearScreen extends Screen {
             endDrag();
         }
         return true;
+    }
+
+    private void manualTurn(RearLayout.Turn turn) {
+        if (turn.horizontal() == 0 && turn.vertical() == 0) return;
+        if (pan.active()) stopClip();
+        if (MinemoriesClient.config().rearStabilization)
+            smoother.add(turn, minecraft.player.getXRot(), System.nanoTime());
+        else turnBy(turn.horizontal(), turn.vertical());
+    }
+
+    private void turnBy(double x, double y) {
+        if (x == 0 && y == 0) return;
+        minecraft.player.turn(x, y);
+        turned = true;
+    }
+
+    void motionFrame(long now) {
+        if (!pan.active() && !smoother.pending()) return;
+        if (!CameraAimController.sameCamera(minecraft) || request.busy()) {
+            smoother.reset();
+            if (pan.active()) stopClip();
+            return;
+        }
+        var player = minecraft.player;
+        if (pan.active()) {
+            if (GpuViewfinder.unavailable()) { stopClip(); warn("GPU 取景不可用，已停止运镜"); return; }
+            var target = pan.sample(now);
+            if (target == null) return;
+            turnBy(CameraPan.shortest(target.yaw() - player.getYRot()) / TurnSmoother.DEGREES,
+                    (target.pitch() - player.getXRot()) / TurnSmoother.DEGREES);
+            if (pan.finished(now)) stopClip();
+        } else {
+            var delta = smoother.step(player.getXRot(), now);
+            turnBy(delta.horizontal(), delta.vertical());
+            if (!smoother.pending() && dragPoint == null) endDrag();
+        }
+    }
+
+    private void freezeTurn() {
+        // 锁定玩家此刻看到的角度，后续渲染帧不能继续消费防抖余量。
+        smoother.reset();
+        endDrag();
     }
 
     private void endDrag() {
@@ -568,10 +686,11 @@ final class RearScreen extends Screen {
         Viewfinder.rear(minecraft, g, live);
         long now = System.nanoTime();
         if (beforeClip != null) {
-            String rec = ClipCapture.label(now);
+            String rec = pan.preview() ? "预览  " + pan.elapsedSeconds(now) + " / " + pan.seconds() + " 秒 · P 停止"
+                    : ClipCapture.label(now);
             int x = width / 2 - font.width(rec) / 2;
             int y = live.y() + (layout.full() ? 8 : 4);
-            g.fill(x - 4, y - 2, x + font.width(rec) + 4, y + 11, 0xe090221d);
+            g.fill(x - 4, y - 2, x + font.width(rec) + 4, y + 11, pan.preview() ? 0xe01c5957 : 0xe090221d);
             g.text(font, rec, x, y, WHITE, false);
         }
         String feedback = notice != null && now < noticeUntil ? notice
@@ -635,13 +754,21 @@ final class RearScreen extends Screen {
             dial(g, layout.dial(false, i), RearLayout.LEFT[i], hover);
             dial(g, layout.dial(true, i), RearLayout.RIGHT[i], hover);
         }
-        String info = beforeClip != null ? "本地短片 · C 停止" : hover != null ? hover.label + "  左＋ 右－ / 滚轮" : switch (layout.buttonAt(mx, my)) {
+        String steady = MinemoriesClient.config().rearStabilization ? "H 防抖开" : "H 防抖关";
+        String info = pan.active() ? "自动运镜 · C 停止" : beforeClip != null ? steady + " · C 停止"
+                : hover != null ? hover.label + "  左＋ 右－ / 滚轮" : switch (layout.buttonAt(mx, my)) {
             case DRIVE -> shot.large() ? "多帧请先降低尺寸" : "拍摄模式  左＋ 右－ / 滚轮";
             case SIZE -> shot.drive() == Shot.Drive.SINGLE ? "尺寸  HD / UHD / 4320p" : "多帧尺寸  HD / UHD";
             case GEAR -> "左键或 R 打开器材面板";
             case SHUTTER -> alert ? body.problem(1) : camera.frames() == 0 ? "左键或回车装卷" : "左键或回车拍摄 · " + shot.drive().title;
-            default -> alert ? body.problem(1) : "左拖 · 右选焦 · 空格半按 · I 沉浸 · C 录像";
+            default -> alert ? body.problem(1) : pan.problem() == null ? pan.controls()
+                    : "左拖 · 右选焦 · 空格半按 · I 沉浸 · C 录像 · " + steady + " · J/K 运镜";
         };
+        if (font.width(info) > live.w()) {
+            if (beforeClip != null) info = "C 停止";
+            else if (pan.problem() == null) info = "T " + pan.seconds() + "s · P 预览 · N 录制";
+            else info = "C 录像 · " + steady + " · J/K 运镜";
+        }
         g.centeredText(font, info, width / 2, y - 13, hover == null ? DIM : GOLD);
         var optics = camera.profile().optics();
         String summary = optics.summary();

@@ -41,6 +41,16 @@ record Shot(Format format, int scale, Drive drive, double u, double v, int lock,
         if (scale != 1 && scale != 2 && scale != 4) throw new IllegalArgumentException("未知画质档位");
         if (scale == 4 && drive != Drive.SINGLE) throw new IllegalArgumentException("4320p 仅限单张");
     }
+    Shot forClip() {
+        Shot wide = format == Format.WIDE ? this : DEFAULT;
+        return new Shot(Format.WIDE, 1, Drive.SINGLE, wide.u, wide.v, wide.lock, aeLock);
+    }
+
+    Shot afterClip(Shot current) {
+        // 录制中可能切换光学档位，不能恢复已经无效的曝光锁。
+        return exposure(aeLock != null && aeLock.equals(current.aeLock) ? aeLock : null);
+    }
+
     boolean large() { return scale == 4; }
     String sizeTitle() { return large() ? "4320p" : scale == 2 ? "UHD" : "HD"; }
     Shot nextSize() { return sizeStep(1); }

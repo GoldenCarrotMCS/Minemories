@@ -122,6 +122,10 @@ public final class CameraAimController {
     private CameraAimController() {
     }
 
+    public static void motionFrame(Minecraft client) {
+        if (client.gui.screen() instanceof RearScreen screen) screen.motionFrame(System.nanoTime());
+    }
+
     public static boolean immersiveMove(Minecraft client, double dx, double dy) {
         if (!(client.gui.screen() instanceof RearScreen screen) || !screen.immersive()) return false;
         screen.turnRelative(dx, dy);
