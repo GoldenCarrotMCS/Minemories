@@ -122,6 +122,18 @@ public final class CameraAimController {
     private CameraAimController() {
     }
 
+    public static boolean immersiveMove(Minecraft client, double dx, double dy) {
+        if (!(client.gui.screen() instanceof RearScreen screen) || !screen.immersive()) return false;
+        screen.turnRelative(dx, dy);
+        return true;
+    }
+
+    public static boolean immersiveButton(Minecraft client, int button, int action) {
+        if (!(client.gui.screen() instanceof RearScreen screen) || !screen.immersive()) return false;
+        screen.immersiveButton(button, action);
+        return true;
+    }
+
     public static boolean pressRearShutter(Minecraft client, int button, double x, double y) {
         if (!(client.gui.screen() instanceof RearScreen screen) || screen.layout() == null
                 || !screen.layout().shutterPress(button, x, y)) return false;

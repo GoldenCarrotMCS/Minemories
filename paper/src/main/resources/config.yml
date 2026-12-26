@@ -1,6 +1,6 @@
 # Minemories Paper 配置。以下为随包默认值；修改后运行 /minemories reload，再用 status 检查。
 # Discord 与实体相纸上显示的服务器名称，不会修改 Minecraft 服务器名称。
-server-name: "Golden Carrot（金胡萝卜）"
+server-name: "Minemories"
 
 # 图片与传输限制。除文件目标大小外，超出数值区间的设置通常会被限制到边界值。
 limits:

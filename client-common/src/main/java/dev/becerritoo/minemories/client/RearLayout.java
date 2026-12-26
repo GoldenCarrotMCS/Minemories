@@ -104,6 +104,13 @@ record RearLayout(int width, int height, int side, int row, Box live) {
         return new Turn(turn(to.x() - from.x(), mm), turn(to.y() - from.y(), mm));
     }
 
+    // 26.3 原生鼠标灵敏度曲线，长焦时按焦距降低角速度。
+    static Turn relative(double dx, double dy, int mm, double sensitivity, boolean invertX, boolean invertY) {
+        double base = sensitivity * .6 + .2;
+        double gain = base * base * base * 8 * Math.min(1, 35.0 / mm);
+        return new Turn((invertX ? -dx : dx) * gain, (invertY ? -dy : dy) * gain);
+    }
+
     // Entity.turn 每单位转 0.15°。拖过整个屏宽，35 mm 平移约 18°。
     double turn(double delta, int mm) { return delta * 120 / live.w * Math.min(1, 35.0 / mm); }
 }

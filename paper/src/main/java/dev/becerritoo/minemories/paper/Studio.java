@@ -109,7 +109,7 @@ final class Studio implements Listener {
     void home(Player player) {
         if (!cameras.allowPanel(player)) return;
         var items = cameras.items();
-        Menu menu = new Menu(27, "Golden Carrot · 摄影中心");
+        Menu menu = new Menu(27, "摄影中心");
         menu.button(2, icon(Material.SPYGLASS, "查看照片", "持单张照片，模组可全屏缩放"), () -> cameras.viewer.view(player, false));
         menu.button(4, icon(Material.MAP, "分区放大", "无需模组 · 选择母图局部"), () -> cameras.viewer.view(player, true));
         menu.button(6, icon(Material.PAINTING, "墙贴尺寸", "无需展示框 · 潜行右键实墙", "空手潜行右键取回"),
@@ -399,7 +399,7 @@ final class Studio implements Listener {
         var items = cameras.items();
         UUID id = player.getUniqueId();
         int power = flash.getOrDefault(id, 0);
-        Menu menu = new Menu(36, "Golden Carrot · 工作室快门");
+        Menu menu = new Menu(36, "工作室快门");
         menu.inventory.setItem(4, icon(items.gear(Gear.BACK), "服务端成像 · 不自动发布",
                 "沿当前视线拍摄，请保持手持相机", "12 格内的棚灯自动参与布光 · 闪光仅首帧", "手持拍摄可拍到路人，合影请用三脚架"));
         for (StudioMode mode : StudioMode.values()) {

@@ -334,8 +334,8 @@ final class ServerCaptureService implements AutoCloseable {
                                   Location anchor, UUID stand, StudioMode mode, int power, Player session, UUID world) {
         boolean publishable() { return anchor == null && mode == null; }
         String caption() {
-            if (anchor != null) return "金胡萝卜 · 好友合影";
-            return mode == null ? "" : "金胡萝卜 · " + mode.label;
+            if (anchor != null) return "好友合影";
+            return mode == null ? "" : mode.label;
         }
     }
 

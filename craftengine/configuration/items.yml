@@ -4,14 +4,14 @@ items:
     material: spyglass
     item_model: minemories:camera
     data:
-      item_name: '<!i><gold>金胡萝卜 · 相机'
+      item_name: '<!i><gold>MIRA 01'
       components:
         minecraft:max_stack_size: 1
   minemories:camera_broken:
     material: spyglass
     item_model: minemories:camera_broken
     data:
-      item_name: '<!i><red>金胡萝卜 · 损坏的相机'
+      item_name: '<!i><red>MIRA 01 · 已损坏'
       components:
         minecraft:max_stack_size: 1
   minemories:film_roll:
@@ -311,7 +311,7 @@ items:
     material: flint
     item_model: minemories:studio_back
     data:
-      item_name: '<!i><gold>GC · 机背'
+      item_name: '<!i><gold>机背'
       components:
         minecraft:max_stack_size: 1
 
@@ -319,6 +319,6 @@ items:
     material: flint
     item_model: minemories:studio_drive
     data:
-      item_name: '<!i><gold>GC · 工作室快门'
+      item_name: '<!i><gold>工作室快门'
       components:
         minecraft:max_stack_size: 1

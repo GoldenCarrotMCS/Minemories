@@ -1,5 +1,7 @@
 # Minemories
 
+[3.0 开发路线与验收清单](docs/ROADMAP-3.0.md)
+
 **简体中文** | [English](README.en.md) | [Español](README.es.md)
 
 [![CI](https://github.com/GoldenCarrotMCS/Minemories/actions/workflows/ci.yml/badge.svg)](https://github.com/GoldenCarrotMCS/Minemories/actions/workflows/ci.yml)
@@ -8,13 +10,13 @@
 
 在 Minecraft 里合成相机，装上胶卷，把冒险中的瞬间印成一张能挂在墙上、能送给朋友的地图照片。也可以把照片拼成壁画，或分享到 Discord。
 
-本 Fork 当前源码：**2.2.0-review.1.dev.32 · Minecraft Java 26.3 · Java 25 · 协议 6**。这是构建目标，不是跨版本兼容保证。Java 模组用 GPU 预览曝光、白平衡、滤镜、胶片与景深，专业显示增加峰值对焦；160×96 缩略图只用于低频测光和统计。背屏默认优先 UHD，按 O 可选择成片方向，暗房可旋转 180°。背屏快门支持[独立 HD/UHD、单张 4320p、七种画幅、选焦与多帧](docs/GUIDE.md#背屏摄影与多帧)。相机快门采集原始世界帧。降噪和光照包围按首帧对齐，每帧读取深度；其他模式关闭虚化时跳过深度回读。暗房与导出在应用光学效果前从原片测光。多帧直接使用 16 位线性底片调整曝光和白平衡，四帧光照包围用两张半亮画面的差值估算光照贴图截断前的余量，在调整后才压缩高光。世界颜色目标仍是 RGBA8。正式景深按光圈形状柔化失焦前景与后方物体的交界；中大半径背景散焦按完整光圈做线性平均。实机画质及性能待验。中文化面向文档、源码注释和配置说明，新增摄影面板使用中文，部分原界面仍沿用原文。
+本 Fork 当前源码：**2.2.0-review.1.dev.43 · Minecraft Java 26.3 · Java 25 · 协议 6**。这是构建目标，不是跨版本兼容保证。Java 模组用 GPU 预览曝光、白平衡、滤镜、胶片与景深，专业显示增加峰值对焦；160×96 缩略图只用于低频测光和统计。背屏默认优先 UHD，按 O 可选择成片方向，暗房可旋转 180°。背屏快门支持[独立 HD/UHD、单张 4320p、七种画幅、选焦与多帧](docs/GUIDE.md#背屏摄影与多帧)。相机快门采集原始世界帧。降噪和光照包围按首帧对齐，每帧读取深度；其他模式关闭虚化时跳过深度回读。暗房与导出在应用光学效果前从原片测光。多帧直接使用 16 位线性底片调整曝光和白平衡，四帧光照包围用两张半亮画面的差值估算光照贴图截断前的余量，在调整后才压缩高光。世界颜色目标仍是 RGBA8。正式景深按光圈形状柔化失焦前景与后方物体的交界；中大半径背景散焦按完整光圈做线性平均。实机画质及性能待验。中文化面向文档、源码注释和配置说明，新增摄影面板使用中文，部分原界面仍沿用原文。
 
 [摄影工坊](docs/GUIDE.md#摄影工坊)支持合成四种 CE 滤镜、副手换镜、调曝光和设置定时快门。Java 模组玩家在第一人称主手拿起相机或按右键，经 Paper 确认后打开[二维背屏](docs/GUIDE.md#二维背屏)。在中央拖动构图，点击或滚动两侧 16 项参数，可切换全屏取景。按 `Esc` 收起，右键重新打开，按 `R` 打开器材面板。机背支持对焦、测光、白平衡与 24–200 mm 镜头选择。[镜头规格](docs/GUIDE.md#镜头规格)会限制光圈、最近对焦距离，并影响成片散景与画面边缘。主手持照片输入 `/minemories info` 查看档案。
 
 **[摄影工作室](docs/GUIDE.md#摄影工作室)**：`/minemories studio` 打开棚拍、连拍、长曝光、双重曝光和 HDR 快门。放置灯具布光，用展览台浏览作品墙。三脚架合影前先邀请好友，对方通过 `/minemories consent` 同意后才会入镜。工作室与三脚架只在游戏内交付。
 
-**Golden Carrot 金胡萝卜摄影社**：输入 `/minemories` 打开摄影中心，或手持相机执行 `/minemories camera`。选择即时相纸或负片，使用三脚架无线合影，在暗房冲洗、放大，签名后放进可转赠的相册。参见[互通服指南与配方](docs/GUIDE.md#golden-carrot-金胡萝卜摄影社)。
+**MIRA 01** 支持[沉浸取景和半按快门](docs/GUIDE.md#沉浸取景与半按快门)。输入 `/minemories` 打开摄影中心，或手持相机执行 `/minemories camera`。选择即时相纸或负片，使用三脚架无线合影，在暗房冲洗、放大，签名后放进可转赠的相册。参见[互通服指南与配方](docs/GUIDE.md#摄影中心)。
 
 **[无框墙贴与放大查看](docs/GUIDE.md#无框墙贴与放大查看)**（开发版）：主手持单张照片，墙贴默认按真彩归档比例适配，`/minemories size` 查看推荐范围，`/minemories size auto` 恢复自动，`/minemories size 2.5 1.5` 设置墙贴宽高，潜行右键实墙左下角张贴，空手潜行右键取回。`/minemories view` 查看母图；摄影中心也有尺寸和分区放大菜单。新张贴且有真彩底库的作品支持同版模组按需取图，用世界内动态纹理替换低清预览；不需要配置外部图床。请同步更新 CE 内容包。
 
@@ -26,7 +28,7 @@
 |玩家希望拍下真实视角|按加载器选 **一个** Fabric、Forge 或 NeoForge 客户端 JAR 放入 `mods/`；Fabric 还需 Fabric API|预览、标题、本地 PNG、Instax 编辑器及可放大的实体相机照片|
 |玩家不装模组|服务器保留 Paper 代拍，由 CraftEngine 分发合并后的资源包|用已加载的场景近似成像，不含客户端光影或编辑界面。经 Geyser 接入的 Bedrock 客户端需另行验证|
 
-**金胡萝卜版下载：[Review 1 · 预发布](https://github.com/GoldenCarrotMCS/Minemories/releases/tag/v2.2.0-review.1)**。服务端请配套安装同一版本的 Paper JAR 与 CraftEngine 内容包；本版尚未实机联调。
+**历史预发布下载：[Review 1 · 预发布](https://github.com/GoldenCarrotMCS/Minemories/releases/tag/v2.2.0-review.1)**。服务端请配套安装同一版本的 Paper JAR 与 CraftEngine 内容包；本版尚未实机联调。
 
 上游下载：[Hangar（Paper）](https://hangar.papermc.io/Becerritoo/Minemories) · [Modrinth](https://modrinth.com/project/minemories) · [GitHub Releases（含资源包和校验和）](https://github.com/Becerritoo/Minemories/releases)。下载前核对游戏版本、加载器及插件版本。
 

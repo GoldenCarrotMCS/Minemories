@@ -28,6 +28,11 @@ final class RearScreen extends Screen {
     private RearLayout layout;
     private Protocol.RearState state;
     private MouseButtonEvent dragPoint;
+    private boolean immersive, previousFull, ignoreWarp, immersionKey;
+    private HalfPress half;
+    private net.minecraft.world.entity.LivingEntity subject;
+    private RearRequest.Snapshot requestedShot;
+    private ViewfinderMeter.Reference halfReference;
     private boolean turned, finished, preferencesChanged;
     private long lastReply, nextRefresh, waitingSince;
     private Shot shot = Shot.DEFAULT;
@@ -54,7 +59,7 @@ final class RearScreen extends Screen {
 
     private void lockPoint() {
         double range = FocusPlane.measure(minecraft, shot);
-        shot = shot.locked(Double.isFinite(range) ? Math.clamp(Math.round(range * 10), 1, 640) : 0);
+        shot = shot.locked(HalfPress.distance(range));
     }
 
     private void aid(int key) {
@@ -83,7 +88,7 @@ final class RearScreen extends Screen {
     }
 
     RearScreen(int session, int slot) {
-        super(Component.literal("Minemories · 相机背屏"));
+        super(Component.literal("MIRA 01"));
         this.session = session;
         this.slot = slot;
     }
@@ -106,6 +111,7 @@ final class RearScreen extends Screen {
     void confirm(Protocol.RearState value) {
         if (value.session() != session) return;
         var profile = value.camera().profile();
+        if (half != null && !profile.equals(state.camera().profile())) releaseHalf();
         if (shot.aeLock() != null && (!Shot.canLock(profile) || state == null
                 || state.camera().profile().settings().meter() != profile.settings().meter()
                 || !state.camera().profile().optics().equals(profile.optics()))) {
@@ -142,6 +148,9 @@ final class RearScreen extends Screen {
     @Override public void extractBackground(GuiGraphicsExtractor g, int mx, int my, float partial) { }
 
     @Override public void removed() {
+        releaseMouse();
+        subject = null;
+        half = null;
         dragPoint = null;
         if (preferencesChanged) MinemoriesClient.config().save();
         if (!finished) send(RearAction.CLOSE, null);
@@ -160,6 +169,7 @@ final class RearScreen extends Screen {
             }
             return;
         }
+        if (subject != null && CameraAimController.sameCamera(minecraft)) followSubject();
         if (waitingSince != 0 && now - waitingSince > 2_000_000_000L) {
             waitingSince = 0;
             warn("拨盘未收到确认，请重新拿起相机");
@@ -192,7 +202,8 @@ final class RearScreen extends Screen {
 
     void pressShutter() {
         if (finished || request.busy()) return;
-        if (dragPoint != null) endDrag();
+        if (dragPoint != null || turned) endDrag();
+        if (subject != null && CameraAimController.sameCamera(minecraft)) followSubject();
         AbstractWidget.playButtonClickSound(minecraft.getSoundManager());
         var action = RearRequest.shutterAction(state.camera().frames());
         LOGGER.log(System.Logger.Level.INFO, "背屏快门按下 · " + action + " · " + shot.sizeTitle());
@@ -226,19 +237,24 @@ final class RearScreen extends Screen {
             String problem = PhotoTarget.sizeProblem(shot, minecraft.gameRenderer);
             if (problem != null) { warn(problem); return; }
         }
+        // 拍下后松开半按、收到 REFRESH 或服务器延迟确认都不能改写这张照片。
+        if (action == RearAction.SHOOT) {
+            var reference = ViewfinderMeter.reference();
+            requestedShot = new RearRequest.Snapshot(shot, reference == null ? halfReference : reference);
+        }
         boolean close = request.closeAfterSend(action, System.nanoTime(), () -> {
             if (!send(action, null)) {
                 LOGGER.log(System.Logger.Level.WARNING, "背屏指令发送失败 · " + action);
                 return false;
             }
-            if (action == RearAction.PANEL) CameraAimController.leavingForPanel(shot);
+            if (action == RearAction.PANEL) CameraAimController.leavingForPanel(half == null ? shot : half.original());
             return true;
         });
         if (close) complete(action);
     }
 
     private void complete(RearAction action) {
-        if (action == RearAction.SHOOT) CaptureManager.arm(session, shot);
+        if (action == RearAction.SHOOT) CaptureManager.arm(session, requestedShot);
         finished = true;
         onClose();
     }
@@ -257,8 +273,125 @@ final class RearScreen extends Screen {
         }
     }
 
+    boolean immersive() { return immersive; }
+
+    private void toggleImmersion() {
+        endDrag();
+        releaseHalf();
+        var window = minecraft.getWindow();
+        if (immersive) {
+            releaseMouse();
+            layout = RearLayout.fit(width, height);
+            if (previousFull) layout = layout.fullScreen();
+            notice = null;
+        } else {
+            previousFull = layout.full();
+            layout = layout.fullScreen();
+            immersive = true;
+            ignoreWarp = true;
+            // MouseHandler.grabMouse() 会关闭当前 Screen。这里仅切换 SDL 相对模式。
+            InputConstants.grabMouse(window, window.getScreenWidth() * .5, window.getScreenHeight() * .5);
+            warn("右键半按 · 左键拍摄 · Esc 返回");
+        }
+    }
+
+    private void releaseMouse() {
+        if (!immersive) return;
+        immersive = false;
+        var window = minecraft.getWindow();
+        InputConstants.releaseMouse(window, window.getScreenWidth() * .5, window.getScreenHeight() * .5);
+    }
+
+    void turnRelative(double dx, double dy) {
+        if (ignoreWarp) { ignoreWarp = false; return; }
+        if (request.busy() || !minecraft.isWindowActive() || minecraft.gui.overlay() != null
+                || minecraft.player == null || !Double.isFinite(dx) || !Double.isFinite(dy)) return;
+        var options = minecraft.options;
+        var turn = RearLayout.relative(dx, dy, state.camera().profile().optics().mm(),
+                options.sensitivity().get(), options.invertMouseX().get(), options.invertMouseY().get());
+        if (turn.horizontal() == 0 && turn.vertical() == 0) return;
+        minecraft.player.turn(turn.horizontal(), turn.vertical());
+        turned = true;
+    }
+
+    void immersiveButton(int button, int action) {
+        if (action == InputConstants.RELEASE && button == InputConstants.MOUSE_BUTTON_RIGHT) {
+            if (half != null && half.mouse()) releaseHalf();
+            return;
+        }
+        if (action != InputConstants.PRESS || request.busy() || !CameraAimController.sameCamera(minecraft)) return;
+        switch (button) {
+            case InputConstants.MOUSE_BUTTON_LEFT -> pressShutter();
+            case InputConstants.MOUSE_BUTTON_RIGHT -> beginHalf(true);
+            case InputConstants.MOUSE_BUTTON_MIDDLE -> { if (half == null) toggleExposure(); }
+        }
+    }
+
+    private void beginHalf(boolean mouse) {
+        if (half != null || !CameraAimController.sameCamera(minecraft)) return;
+        if (waitingSince != 0) { warn("请等拨盘确认后再半按"); return; }
+        var profile = state.camera().profile();
+        var mode = profile.settings().focus();
+        var sample = ViewfinderMeter.sample();
+        var reading = FocusPlane.read(minecraft, shot);
+        halfReference = ViewfinderMeter.reference();
+        half = new HalfPress(shot, mouse, mode);
+        subject = mode == CaptureSettings.Focus.AFC ? reading.subject() : null;
+        configure(half.apply(profile, reading.distance(), sample == null ? null : sample.correction()));
+        notice = null;
+        if (Shot.canLock(profile) && shot.aeLock() == null) warn("测光尚未就绪 · 本次使用实时曝光");
+    }
+
+    private void releaseHalf() {
+        if (half == null) return;
+        var original = half.original();
+        halfReference = null;
+        half = null;
+        subject = null;
+        configure(original);
+    }
+
+    private void followSubject() {
+        if (subject == null) return;
+        Shot next = FocusPlane.follow(minecraft, shot, subject);
+        if (next == null) {
+            subject = null;
+            shot = half.original().exposure(shot.aeLock());
+            warn("主体丢失 · 已回到原焦点");
+        } else {
+            // 移动选点不重置 AF-C 平滑值或使在途测光缩略图失效。
+            shot = next;
+        }
+    }
+
+    private String halfLabel() {
+        String mode = switch (half.focus()) {
+            case AFS -> "AF-L";
+            case AFC -> subject == null ? "AF-C" : "追焦";
+            case MF -> "MF";
+        };
+        return shot.aeLock() == null ? mode : mode + " · AE-L";
+    }
+
+    @Override public boolean keyReleased(KeyEvent event) {
+        if (event.key() == InputConstants.KEY_I) { immersionKey = false; return true; }
+        if (event.key() == InputConstants.KEY_SPACE) {
+            if (half != null && !half.mouse()) releaseHalf();
+            return true;
+        }
+        return super.keyReleased(event);
+    }
+
     @Override public boolean keyPressed(KeyEvent event) {
         if (request.busy()) return true;
+        if (event.key() == InputConstants.KEY_I) {
+            if (!immersionKey && CameraAimController.sameCamera(minecraft)) toggleImmersion();
+            immersionKey = true;
+            return true;
+        }
+        if (immersive && event.key() == InputConstants.KEY_ESCAPE) { toggleImmersion(); return true; }
+        if (event.key() == InputConstants.KEY_SPACE) { beginHalf(false); return true; }
+        if (half != null && event.key() != InputConstants.KEY_ESCAPE) return true;
         if (event.key() == InputConstants.KEY_L) { toggleExposure(); return true; }
         if (event.key() == InputConstants.KEY_R) { equipment(); return true; }
         if (event.key() == InputConstants.KEY_O) {
@@ -278,9 +411,19 @@ final class RearScreen extends Screen {
 
     @Override public boolean mouseClicked(MouseButtonEvent e, boolean twice) {
         if (request.busy() || !CameraAimController.sameCamera(minecraft)) return true;
+        if (immersive) return true;
         // 窗口外松键可能丢失 release。下一次左键按下必然是一次新操作。
         if (dragPoint != null && e.button() == InputConstants.MOUSE_BUTTON_LEFT) endDrag();
         if (dragPoint != null) return true;
+        if (half != null) {
+            switch (layout.press(e.button(), e.x(), e.y())) {
+                case LIVE -> dragPoint = e;
+                case SHUTTER -> pressShutter();
+                case EXIT -> onClose();
+                default -> warn("请先松开半按");
+            }
+            return true;
+        }
         double x = e.x(), y = e.y();
         Dial dial = layout.at(x, y);
         int step = RearLayout.step(e.button());
@@ -353,7 +496,7 @@ final class RearScreen extends Screen {
     }
 
     @Override public boolean mouseScrolled(double x, double y, double dx, double dy) {
-        if (!request.busy() && dragPoint == null && dy != 0) {
+        if (!immersive && half == null && !request.busy() && dragPoint == null && dy != 0) {
             int step = dy > 0 ? 1 : -1;
             var target = layout.buttonAt(x, y);
             if (target == RearLayout.Button.DRIVE || target == RearLayout.Button.SIZE) output(target, step);
@@ -375,6 +518,14 @@ final class RearScreen extends Screen {
             g.fill(width / 2 - half, y - 8, width / 2 + half, y + 8, 0xe0101418);
             g.centeredText(font, feedback, width / 2, y - 4, GOLD);
         }
+        if (half != null) {
+            String label = halfLabel();
+            int x = width / 2 - font.width(label) / 2;
+            int y = live.y() + live.h() - (layout.full() ? 57 : 32);
+            g.fill(x - 4, y - 3, width - x + 4, y + 11, 0xdc101418);
+            g.text(font, label, x, y, MINT, false);
+        }
+        if (immersive) return;
         button(g, layout.viewSwitch(), layout.full() ? "返回机背" : "全屏 EVF", mx, my, PANEL);
         String label = request.shooting() ? "等待确认…" : state.camera().frames() == 0 ? "请装卷" : "●  快门";
         button(g, layout.shutter(), label, mx, my, 0xffab4333);
@@ -396,7 +547,7 @@ final class RearScreen extends Screen {
         var hover = layout.at(mx, my);
         int led = 12 + layout.side();
         g.fill(led, 9, led + 5, 14, MINT);
-        if (led + 65 < layout.aid(0).x()) g.text(font, "GC / LIVE", led + 9, 8, MINT, false);
+        if (led + 12 + font.width("MIRA 01") < layout.aid(0).x()) g.text(font, "MIRA 01", led + 9, 8, MINT, false);
         String frames = camera.frames() + " 张 · " + camera.durability() + "/" + camera.maximum();
         g.text(font, frames, width - 8 - font.width(frames), 8, WHITE, false);
         button(g, layout.aid(0), displayTitle(), mx, my, PANEL);
@@ -413,7 +564,7 @@ final class RearScreen extends Screen {
             case SIZE -> shot.drive() == Shot.Drive.SINGLE ? "尺寸  HD / UHD / 4320p" : "多帧尺寸  HD / UHD";
             case GEAR -> "左键或 R 打开器材面板";
             case SHUTTER -> camera.frames() == 0 ? "左键或回车装卷" : "左键或回车拍摄 · " + shot.drive().title;
-            default -> "左键拖动 · 右键选焦 · L/中键锁曝光";
+            default -> "左拖 · 右选焦 · 空格半按 · I 沉浸";
         };
         g.centeredText(font, info, width / 2, y - 13, hover == null ? DIM : GOLD);
         var optics = camera.profile().optics();

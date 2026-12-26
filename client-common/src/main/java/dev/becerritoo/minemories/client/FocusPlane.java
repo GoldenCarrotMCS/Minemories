@@ -2,6 +2,8 @@ package dev.becerritoo.minemories.client;
 
 import dev.becerritoo.minemories.common.Optics;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -13,7 +15,13 @@ final class FocusPlane implements DepthPlane {
 
     private FocusPlane() { }
 
+    record Reading(double distance, LivingEntity subject) { }
+
     static double measure(Minecraft client, Shot shot) {
+        return read(client, shot).distance();
+    }
+
+    static Reading read(Minecraft client, Shot shot) {
         var camera = client.gameRenderer.mainCamera();
         var target = client.gameRenderer.mainRenderTarget();
         double aspect = target.width / (double) target.height;
@@ -22,16 +30,39 @@ final class FocusPlane implements DepthPlane {
         var ray = new Vec3(camera.forwardVector())
                 .add(new Vec3(camera.upVector()).scale((1 - 2 * shot.screenY(aspect)) * t))
                 .add(new Vec3(camera.leftVector()).scale((1 - 2 * shot.screenX(aspect)) * t * aspect));
+        return trace(client, eye, ray);
+    }
+
+    private static Reading trace(Minecraft client, Vec3 eye, Vec3 ray) {
         var end = eye.add(ray.normalize().scale(64));
         var player = client.player;
         var hit = client.level.clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
         double range = hit.getType() == HitResult.Type.MISS ? Double.POSITIVE_INFINITY : eye.distanceTo(hit.getLocation());
+        Entity nearest = null;
         for (var entity : client.level.getEntities(player, new net.minecraft.world.phys.AABB(eye, end).inflate(1),
                 e -> e.canBeHitByProjectile() && !e.isInvisibleTo(player))) {
             Vec3 point = entity.getBoundingBox().clip(eye, end).orElse(null);
-            if (point != null) range = Math.min(range, eye.distanceTo(point));
+            if (point != null && eye.distanceTo(point) < range) {
+                range = eye.distanceTo(point);
+                nearest = entity;
+            }
         }
-        return Optics.viewDistance(range, 1 / ray.length());
+        return new Reading(Optics.viewDistance(range, 1 / ray.length()),
+                nearest instanceof LivingEntity living && living.isAlive() && !living.isSpectator() ? living : null);
+    }
+
+    /** 只移动取景框内的焦点。重新检查最近命中，遮挡时绝不将框画在墙后。 */
+    static Shot follow(Minecraft client, Shot shot, LivingEntity subject) {
+        if (subject.level() != client.level || !subject.isAlive() || subject.isSpectator()
+                || subject.isInvisibleTo(client.player)) return null;
+        var camera = client.gameRenderer.mainCamera();
+        var target = client.gameRenderer.mainRenderTarget();
+        Vec3 eye = camera.position(), delta = subject.getBoundingBox().getCenter().subtract(eye);
+        double depth = delta.dot(new Vec3(camera.forwardVector()));
+        var next = HalfPress.project(shot, delta.dot(new Vec3(camera.leftVector())),
+                delta.dot(new Vec3(camera.upVector())), depth, camera.getFov(), target.width / (double) target.height);
+        if (next == null || delta.lengthSqr() > 64 * 64) return null;
+        return trace(client, eye, delta.scale(1 / depth)).subject() == subject ? next : null;
     }
 
     static FocusPlane capture(Minecraft client, org.joml.Matrix4f projection) {

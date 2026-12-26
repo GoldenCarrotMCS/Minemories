@@ -6,6 +6,8 @@ import java.util.function.BooleanSupplier;
 
 /** 每个背屏只允许一个器材或快门请求在途。旧 Paper 不发送 READY，仍按旧流程退出。 */
 final class RearRequest {
+    record Snapshot(Shot shot, ViewfinderMeter.Reference reference) { }
+
     private boolean supported;
     private RearAction pending;
     private long started;

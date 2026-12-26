@@ -68,7 +68,7 @@ public record Settings(
                 MIN_TARGET_FILE_BYTES, HARD_MAX_FILE_BYTES, "64K", "500K"
         );
         return new Settings(
-                config.getString("server-name", "Golden Carrot（金胡萝卜）"),
+                config.getString("server-name", "Minemories"),
                 HARD_MAX_FILE_BYTES,
                 targetFileSize.bytes(),
                 clamp(config.getInt("limits.max-width", 1920), 320, 8192),

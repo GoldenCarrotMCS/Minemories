@@ -293,7 +293,7 @@ final class CameraService implements Listener, AutoCloseable {
     private ItemStack cameraTemplate() {
         ItemStack item = items.camera().clone();
         ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName("§6金胡萝卜 · 摄影相机");
+        meta.setDisplayName("§6MIRA 01");
         meta.setLore(List.of(
                 "§7相机 · 合成预览",
                 "§8合成时自动登记",
@@ -335,7 +335,7 @@ final class CameraService implements Listener, AutoCloseable {
         item.setAmount(1);
         ItemMeta meta = item.getItemMeta();
         meta.setDisplayName(CameraStore.WORN.equals(record.state())
-                ? "§c金胡萝卜 · 损坏的相机" : "§6金胡萝卜 · 摄影相机");
+                ? "§cMIRA 01 · 已损坏" : "§6MIRA 01");
         int remaining = Math.max(0, record.maxDamage() - record.damage());
         // 修订号可能已经提交。即使暂时无法刷新展示数据，也必须写回新签名。
         String exposures;
@@ -352,7 +352,7 @@ final class CameraService implements Listener, AutoCloseable {
         if (CameraStore.WORN.equals(record.state())) {
             lore.add("§c相机已损坏，请在铁砧上使用金锭修复");
         } else {
-            lore.add("§8模组：右键打开背屏 · R 键器材");
+            lore.add("§8相机 · 右键背屏 · I 沉浸 · R 器材");
             lore.add("§8旧取景：按住使用键，松开拍摄");
             lore.add("§8潜行使用：设置 / 副手装卷");
             lore.add("§8潜行左键：退卷");
@@ -757,7 +757,7 @@ final class CameraService implements Listener, AutoCloseable {
             ItemStack ink = storage[slot];
             if (ink == null || ink.getType() != Material.INK_SAC || ink.hasItemMeta()) continue;
             List<String> lore = meta.hasLore() ? new ArrayList<>(meta.getLore()) : new ArrayList<>();
-            lore.add("§6─ 金胡萝卜 · 题赠 ─");
+            lore.add("§6─ 题赠 ─");
             for (int offset = 0; offset < line.length();) {
                 int end = line.offsetByCodePoints(offset, Math.min(16, line.codePointCount(offset, line.length())));
                 lore.add("§f" + line.substring(offset, end));

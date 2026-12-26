@@ -27,10 +27,10 @@ public final class CaptureManager {
     private static int slot;
     private static net.minecraft.client.multiplayer.ClientLevel world;
 
-    static void arm(int id, Shot shot) {
+    static void arm(int id, RearRequest.Snapshot snapshot) {
         session = id;
-        armed = shot;
-        reference = MinemoriesClient.config().cameraOrientation == CaptureOrientation.AUTO ? ViewfinderMeter.reference() : null;
+        armed = snapshot.shot();
+        reference = MinemoriesClient.config().cameraOrientation == CaptureOrientation.AUTO ? snapshot.reference() : null;
     }
     public static void disconnect(Minecraft client) {
         armed = null;

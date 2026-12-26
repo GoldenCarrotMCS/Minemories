@@ -140,7 +140,7 @@ final class CameraPanel implements Listener {
         Panel panel = new Panel(camera, items, stock, rearSession);
         int light = player.getEyeLocation().getBlock().getLightLevel();
         panel.menu.setItem(2, icon(Material.MAP, "余片 · " + exposures + " 张", "耐久 " + (camera.maxDamage() - camera.damage())));
-        panel.menu.setItem(4, icon(items.gear(Gear.BACK), "金胡萝卜 · 器材管理", "单击切换，设置保留至离线", "镜头与滤镜只需随身携带"));
+        panel.menu.setItem(4, icon(items.gear(Gear.BACK), "器材管理", "单击切换，设置保留至离线", "镜头与滤镜只需随身携带"));
         panel.menu.setItem(6, icon(Material.DAYLIGHT_DETECTOR, "环境亮度 · " + light + "/15",
                 light < 6 ? "弱光 · 尝试 +1 EV" : light > 13 ? "强光 · 尝试 -0.5 EV" : "柔光 · 尝试 0 EV"));
         panel.menu.setItem(31, exposures == 0 ? icon(Material.PAPER, "尚未装卷")
@@ -193,7 +193,7 @@ final class CameraPanel implements Listener {
 
     private void equipment(Player player, CameraService owner, Integer rearSession) {
         if (!owner.allowPanel(player)) return;
-        var menu = new Studio.Menu(45, "GC · 器材管理 / 选择焦段与滤镜");
+        var menu = new Studio.Menu(45, "器材管理");
         var items = owner.items();
         int slot = 0;
         for (int mm : FOCALS) {
