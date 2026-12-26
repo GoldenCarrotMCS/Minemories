@@ -18,7 +18,7 @@ import static dev.becerritoo.minemories.client.MjpegAvi.*;
 
 /** 渲染线程只交付已就绪的 RGBA 帧。慢磁盘或编码器最多占用三个帧槽。 */
 final class ClipWriter {
-    record Result(Path path, int frames, int repeated, boolean storageFull) { }
+    record Result(Path path, int frames, int repeated, boolean storageFull, boolean allBlack) { }
     private record Frame(int slot, byte[] rgba) { }
     private final ArrayBlockingQueue<byte[]> free = new ArrayBlockingQueue<>(3);
     private final ArrayBlockingQueue<Frame> pending = new ArrayBlockingQueue<>(4);
@@ -55,7 +55,7 @@ final class ClipWriter {
     private Result write(Path folder, CaptureOrientation orientation, LongSupplier available)
             throws IOException, InterruptedException {
         try (var avi = new MjpegAvi(folder, available)) {
-            if (available.getAsLong() <= RESERVE) return new Result(null, 0, 0, true);
+            if (available.getAsLong() <= RESERVE) return new Result(null, 0, 0, true, false);
             var image = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_3BYTE_BGR);
             var jpeg = ImageIO.getImageWritersByFormatName("jpeg").next();
             try {
@@ -67,6 +67,7 @@ final class ClipWriter {
                 var encoded = new ByteArrayOutputStream(512 << 10);
                 int originals = 0;
                 boolean full = false;
+                boolean allBlack = true;
                 byte[] previous = null;
                 while (true) {
                     var frame = pending.poll(35, java.util.concurrent.TimeUnit.SECONDS);
@@ -80,6 +81,7 @@ final class ClipWriter {
                         if (!avi.append(previous)) { full = true; break; }
                     }
                     if (full || frame.rgba == null) break;
+                    boolean black = allBlack && CapturePixels.allBlack(ByteBuffer.wrap(frame.rgba));
                     convert(frame.rgba, image, orientation);
                     free.add(frame.rgba);
                     encoded.reset();
@@ -88,13 +90,18 @@ final class ClipWriter {
                         jpeg.write(null, new IIOImage(image, null, null), options);
                     }
                     previous = encoded.toByteArray();
+                    int before = avi.count();
                     do {
                         if (!avi.append(previous)) { full = true; break; }
                     } while (avi.count() <= frame.slot);
+                    if (avi.count() > before) {
+                        allBlack = black;
+                        originals++;
+                    }
                     if (full) break;
-                    originals++;
                 }
-                return new Result(avi.count() == 0 ? null : avi.finish(), avi.count(), avi.count() - originals, full);
+                return new Result(avi.count() == 0 ? null : avi.finish(), avi.count(), avi.count() - originals,
+                        full, avi.count() > 0 && allBlack);
             } finally {
                 jpeg.dispose();
             }

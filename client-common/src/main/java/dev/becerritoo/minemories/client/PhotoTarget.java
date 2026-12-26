@@ -10,6 +10,22 @@ import net.minecraft.client.renderer.GameRenderer;
 
 /** 仅在快门的世界绘制段重定向帧图入口，不缩放游戏窗口，不递归调用 render。 */
 public final class PhotoTarget {
+    // Iris 1.12.3 给 RenderTarget 注入此虚方法。它按版本号决定是否换绑深度，
+    // 而窗口和新建的 TextureTarget 各自从 0 计数。为每个独立目标保留负数版本，
+    // 使来回切换（包括同分辨率）都会重新绑定。没有 Iris 时只是普通 TextureTarget。
+    static final class SensorTarget extends TextureTarget {
+        private static int nextVersion = Integer.MIN_VALUE;
+        private final int version = allocateVersion();
+
+        static int allocateVersion() { return nextVersion++; }
+
+        SensorTarget(int width, int height) {
+            super("Minemories sensor", width, height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
+        }
+
+        public int iris$getDepthBufferVersion() { return version; }
+    }
+
     private static TextureTarget target;
     private static StripReadback strips;
     private static boolean active, aligning, probing;
@@ -112,8 +128,7 @@ public final class PhotoTarget {
         if (frame == 0) CaptureManager.trace("独立目标 · " + shot.width() + "×" + shot.height());
         try {
             if (target != null && (target.width != shot.width() || target.height != shot.height())) release();
-            if (target == null) target = new TextureTarget("Minemories sensor", shot.width(), shot.height(),
-                    GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
+            if (target == null) target = new SensorTarget(shot.width(), shot.height());
             if (bracket) {
                 if (frame == 0) run.light = new BracketLight(renderer.gameRenderState().lightmapRenderState);
                 else uploadProbe(run.light, frame);

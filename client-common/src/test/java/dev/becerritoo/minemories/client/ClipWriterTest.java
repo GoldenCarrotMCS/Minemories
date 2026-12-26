@@ -20,6 +20,25 @@ import static org.junit.jupiter.api.Assertions.*;
 class ClipWriterTest {
     @TempDir Path folder;
 
+    @Test void blackRecordingIsKeptAndItsLinkOpensOnlyTheRecordingDirectory() throws Exception {
+        var writer = new ClipWriter(folder.resolve("相机 clips"), CaptureOrientation.NORMAL, () -> Long.MAX_VALUE);
+        try {
+            writer.ready.get(10, TimeUnit.SECONDS);
+            assertTrue(writer.offer(0, ByteBuffer.allocate(WIDTH * HEIGHT * 4)));
+        } finally {
+            writer.stop(3);
+        }
+        var result = writer.result.get(10, TimeUnit.SECONDS);
+        assertTrue(result.allBlack());
+        assertTrue(Files.isRegularFile(result.path()));
+        var message = ClipCapture.location(result.path());
+        assertTrue(message.getString().contains(result.path().getFileName().toString()));
+        var link = message.getSiblings().getFirst();
+        assertEquals("[打开录像目录]", link.getString());
+        var click = assertInstanceOf(net.minecraft.network.chat.ClickEvent.OpenFile.class, link.getStyle().getClickEvent());
+        assertEquals(folder.resolve("相机 clips").toAbsolutePath(), click.file().toPath());
+    }
+
     @Test
     void usesWallTimeAndLimitsDurationToThirtySeconds() {
         assertEquals(0, ClipTimeline.elapsedFrames(41_666_666L));
@@ -132,6 +151,7 @@ class ClipWriterTest {
         }
         var result = writer.result.get(10, TimeUnit.SECONDS);
         assertEquals(120, result.frames());
+        assertFalse(result.allBlack(), "首帧黑色不代表整段都是黑色");
         assertEquals(117, result.repeated());
         var video = ByteBuffer.wrap(Files.readAllBytes(result.path())).order(ByteOrder.LITTLE_ENDIAN);
         int index = 220 + video.getInt(216);

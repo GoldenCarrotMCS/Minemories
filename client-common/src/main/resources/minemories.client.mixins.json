@@ -9,6 +9,7 @@
     "RearShutterMixin",
     "KeyboardMixin",
     "GameRendererMixin",
+    "GlReadBufferMixin",
     "WallDisplayMixin",
     "PhotoMapMixin",
     "PhotoFrameMixin",

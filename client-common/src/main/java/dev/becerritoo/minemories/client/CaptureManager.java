@@ -323,6 +323,8 @@ public final class CaptureManager {
         }
         Path temporary = null;
         try {
+            boolean black = !token.isEmpty() && CapturePixels.allBlack(image.getPixelBytes());
+            if (black) trace("颜色读回全黑 · " + image.getWidth() + "×" + image.getHeight());
             if (!token.isEmpty()) trace("编码 PNG · " + image.getWidth() + "×" + image.getHeight());
             temporary = Files.createTempFile("minemories-preview-", ".png");
             image.writeToFile(temporary);
@@ -343,6 +345,7 @@ public final class CaptureManager {
                     return;
                 }
                 if (!token.isEmpty()) trace("打开照片预览");
+                if (black) client.player.sendSystemMessage(Component.literal("§e底片全黑，请检查预览后再保存。"));
                 PhotoProfile profile = photo.profile();
                 if (profile.equals(PhotoProfile.CLEAR)) {
                     client.gui.setScreen(new PreviewScreen(photo, image));

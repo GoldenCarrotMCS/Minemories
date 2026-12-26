@@ -20,7 +20,9 @@ jobs:
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v6
       - name: 测试并构建四个平台和资源包
-        run: ./gradlew clean test release -PverifyPhotoTransfer --stacktrace
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: xvfb-run -a ./gradlew clean test release -PverifyPhotoTransfer --stacktrace
 
       - name: 解码并检查本地短片样片
         shell: bash

@@ -4,9 +4,11 @@ import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 
 import static dev.becerritoo.minemories.client.MjpegAvi.*;
@@ -63,12 +65,21 @@ final class ClipCapture {
                 message = (result.storageFull() ? "空间或文件大小受限，已保存部分短片" : "短片已保存")
                         + " · " + result.frames() + " 帧 · 补帧 " + result.repeated();
                 if (clip.missedTail) message += " · 尾帧未读完";
-                if (client.player != null) client.player.sendSystemMessage(Component.literal(
-                        "MIRA · " + client.gameDirectory.toPath().relativize(result.path())));
+                if (result.allBlack()) message = "画面全黑 · " + message;
+                if (client.player != null) client.player.sendSystemMessage(location(result.path()));
             }
-            if (client.gui.screen() == screen && current == null && saving == clip.writer.result) screen.savedClip(message);
+            if (client.gui.screen() == screen && current == null && saving == clip.writer.result)
+                screen.savedClip(result != null && result.path() != null && !result.storageFull() && !clip.missedTail
+                        ? (result.allBlack() ? "画面全黑" : "已保存") + " · 在聊天栏打开录像目录" : message);
             if (client.player != null) client.player.sendSystemMessage(Component.literal(message));
         }));
+    }
+
+    static Component location(Path file) {
+        var folder = file.toAbsolutePath().normalize().getParent();
+        return Component.literal("MIRA · " + file.getFileName() + " · ")
+                .append(Component.literal("[打开录像目录]").withStyle(style -> style.withColor(0x65ddba)
+                        .withUnderlined(true).withClickEvent(new ClickEvent.OpenFile(folder))));
     }
 
     static boolean preparing() { return current != null && current.timeline.preparing(); }

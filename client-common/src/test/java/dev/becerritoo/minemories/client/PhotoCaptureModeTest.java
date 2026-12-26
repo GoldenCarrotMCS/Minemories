@@ -7,6 +7,32 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PhotoCaptureModeTest {
+    @Test void reportsOnlyPureBlackAndLeavesThePixelBufferIntact() {
+        ByteBuffer pixels = ByteBuffer.allocateDirect(8);
+        pixels.putInt(0, 0x000000ff);
+        assertTrue(CapturePixels.allBlack(pixels));
+        for (int channel = 0; channel < 3; channel++) {
+            pixels.put(4 + channel, (byte) 1);
+            assertFalse(CapturePixels.allBlack(pixels));
+            pixels.put(4 + channel, (byte) 0);
+        }
+        assertEquals(0, pixels.position());
+        assertEquals(0x000000ff, pixels.getInt(0));
+    }
+
+    @Test void irisDepthCacheRebindsWhenSwitchingBetweenWindowAndSensors() throws Exception {
+        var getter = PhotoTarget.SensorTarget.class.getMethod("iris$getDepthBufferVersion");
+        assertEquals(int.class, getter.getReturnType());
+        assertFalse(java.lang.reflect.Modifier.isStatic(getter.getModifiers()));
+        int hd = PhotoTarget.SensorTarget.allocateVersion();
+        int uhd = PhotoTarget.SensorTarget.allocateVersion();
+        assertTrue(hd < 0 && uhd < 0);
+        assertNotEquals(hd, uhd);
+        var shot = Shot.DEFAULT.nextSize();
+        assertEquals(3840, shot.width());
+        assertEquals(2160, shot.height());
+    }
+
     @Test void detectsMobileLaunchersAndGraphicsLibrariesButNotDesktopArmOrAngleAlone() {
         assertTrue(PhotoCaptureMode.detect(Map.of("FCL_VERSION_CODE", "1354")::get, k -> null));
         assertTrue(PhotoCaptureMode.detect(Map.of("POJAV_NATIVEDIR", "lib/arm64")::get, k -> null));
