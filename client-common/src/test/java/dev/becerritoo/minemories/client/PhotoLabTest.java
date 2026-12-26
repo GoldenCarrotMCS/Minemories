@@ -259,13 +259,70 @@ class PhotoLabTest {
         }
     }
 
+    @Test void stackedProofAndExportFollowRotatedSampleCounts() throws Exception {
+        var high = new PhotoProfile(PhotoProfile.Lens.CLEAR, 0, 0, 0, false, new Optics(35, Optics.Mode.M, 4, 6, 6));
+        var shot = new Shot(Shot.Format.SQUARE, 1, Shot.Drive.STACK, .5, .5, -1);
+        var bytes = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(32, 32, BufferedImage.TYPE_INT_RGB), "png", bytes);
+        short[] raw = new short[32 * 32 * 3];
+        java.util.Arrays.fill(raw, (short) 1024);
+        byte[] counts = new byte[32 * 32];
+        java.util.Arrays.fill(counts, 0, 512, (byte) 1);
+        java.util.Arrays.fill(counts, 512, 1024, (byte) 4);
+        var data = new Exposure.Result(shot, 4, 100, raw, 65535, counts);
+        var source = new PhotoData(bytes.toByteArray(), 32, 32, 1, high.captureToken("stack"), null, data);
+        var rotated = PhotoLab.rotate180(source);
+        var proof = PhotoLab.proof(rotated);
+        assertEquals(1, counts[0]);
+        assertEquals(4, proof.samples()[0]);
+        assertEquals(1, proof.samples()[1023]);
+        assertArrayEquals(new byte[]{4, 4, 1, 1}, high.optics().sampleCounts(proof.samples(), 32, 32, 2, 2));
+        var preview = proof.render(high);
+        var single = high.developLinear(proof.linear(), 0);
+        var export = ImageIO.read(new ByteArrayInputStream(PhotoLab.develop(rotated, high).pngBytes()));
+        int changed = 0;
+        for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+            assertEquals(preview.getRGB(x, y), export.getRGB(x, y));
+            if (y >= 16) assertEquals(single.getRGB(x, y), export.getRGB(x, y));
+            else if (single.getRGB(x, y) != export.getRGB(x, y)) changed++;
+        }
+        assertTrue(changed > 0);
+    }
+
+    @Test void sensorUniformIncludesCropAndLensFalloff() {
+        var profile = new PhotoProfile(PhotoProfile.Lens.CLEAR, 2, 0, 0, true);
+        var shot = new Shot(Shot.Format.SQUARE, 1, Shot.Drive.SINGLE, .5, .5, -1);
+        var data = ByteBuffer.allocate(96).position(80);
+        GpuViewfinder.sensor(data, profile, 0, shot, 2);
+        assertEquals(96, data.position());
+        assertEquals(1 / (.35 * 1.35), data.getFloat(80), 1e-6);
+        assertEquals(profile.optics().vignetteStrength(), data.getFloat(84), 1e-6);
+        assertEquals(.5f, data.getFloat(88));
+        assertEquals(1f, data.getFloat(92));
+        GpuViewfinder.sensor(data.position(80), PhotoProfile.CLEAR, 0, null, 2);
+        assertEquals(0f, data.getFloat(80));
+        assertEquals(0f, data.getFloat(84));
+        assertEquals(1f, data.getFloat(88));
+    }
+
     @Test void meterPreviewUsesTheProductionPreviewPathForExposure() {
         int[] pixels = new int[160 * 96];
         java.util.Arrays.fill(pixels, 0xc0c0c0);
         var profile = new PhotoProfile(PhotoProfile.Lens.CLEAR, 2, 0, 0, false);
         var sample = ViewfinderMeter.measure(pixels, profile);
-        assertTrue(sample.bins()[31] > 0);
-        assertTrue(sample.clipped() > 0);
+        var image = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
+        image.setRGB(0, 0, pixels[0]);
+        profile.developPreview(image, 0);
+        int code = image.getRGB(0, 0) & 255;
+        assertTrue(code > 192 && code < 248);
+        assertEquals(pixels.length, sample.bins()[code >> 3]);
+        assertEquals(100, sample.clipped());
+        java.util.Arrays.fill(pixels, 0xff0000);
+        var red = ViewfinderMeter.measure(pixels, PhotoProfile.CLEAR);
+        assertEquals(100, red.clipped());
+        assertTrue(red.highlights()[0]);
+        assertEquals(0, ViewfinderMeter.measure(pixels,
+                new PhotoProfile(PhotoProfile.Lens.CLEAR, -2, 0, 0, false)).clipped());
     }
 
     @Test void staleMeterCallbacksCannotRestoreExitedPreviewState() {

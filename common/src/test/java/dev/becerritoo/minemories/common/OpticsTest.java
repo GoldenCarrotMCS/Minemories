@@ -6,6 +6,25 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class OpticsTest {
+    @Test void fringeWidthIsBoundedAcrossResolutionsAndSubpixelBlurKeepsFineEdges() {
+        var zoom = Optics.dial(28, Optics.Mode.AUTO, 2, 2, 0);
+        var macro = Optics.dial(100, Optics.Mode.AUTO, 2, 2, 0);
+        double hd = zoom.chromaticScale(1920, 1080) * 1920;
+        assertTrue(hd > 0 && hd < 1.5);
+        assertEquals(hd, zoom.chromaticScale(4320, 7680) * 7680, 1e-9);
+        assertTrue(macro.chromaticScale(1920, 1080) * 1920 < hd);
+        assertEquals(0, Optics.STANDARD.chromaticScale(1920, 1080));
+        var lens = new Optics(85, Optics.Mode.A, 0, 4, 0);
+        var image = new BufferedImage(15, 15, BufferedImage.TYPE_INT_RGB);
+        double[] depth = new double[225];
+        Arrays.fill(depth, 2);
+        depth[16] = 2.1;
+        image.setRGB(1, 1, 0xffffff);
+        assertTrue(lens.blurRadius(2.1, 2, 15) < .5);
+        lens.focus(image, depth);
+        assertEquals(0xffffffff, image.getRGB(1, 1));
+    }
+
     @Test void depthAndSafeShutterFollowLensGeometry() {
         var lens = Optics.dial(50, Optics.Mode.A, 2, 2, 0);
         assertEquals(60, lens.handHeldSpeed());

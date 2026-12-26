@@ -9,6 +9,7 @@ layout(std140) uniform ViewfinderConfig {
     vec4 Lens;     // pixels/diopter, radius limit, filter, stock
     vec4 Peak;     // acceptable diopters and radius, contrast ramp
     vec4 Viewport; // normalized origin and extent of the LCD, or full EVF
+    vec4 Sensor;   // highlight shoulder, falloff, cropped width and height
 };
 layout(location = 0) in vec2 texCoord;
 layout(location = 0) out vec4 fragColor;
@@ -24,11 +25,16 @@ float diopters(vec2 uv) {
     return raw > 0.0 ? max(raw * Depth.x + Depth.y, 0.0) : 0.0;
 }
 
-vec3 develop(vec3 rgb) {
+vec3 develop(vec3 rgb, vec2 center) {
     vec3 linear = mix(pow((rgb + 0.055) / 1.055, vec3(2.4)), rgb / 12.92,
-                      lessThanEqual(rgb, vec3(0.04045))) * Exposure.x;
+                      lessThanEqual(rgb, vec3(0.04045))) * Exposure.x * vec3(Exposure.y, 1.0, Exposure.z);
+    float brightest = max(max(linear.r, linear.g), linear.b);
+    if (brightest > 0.65 && Sensor.x > 0.0) {
+        float excess = brightest - 0.65;
+        linear *= (0.65 + excess / (1.0 + Sensor.x * excess)) / brightest;
+    }
     vec3 c = mix(1.055 * pow(linear, vec3(1.0 / 2.4)) - 0.055, linear * 12.92,
-                 lessThanEqual(linear, vec3(0.0031308))) * vec3(Exposure.y, 1.0, Exposure.z);
+                 lessThanEqual(linear, vec3(0.0031308)));
     // PhotoProfile.Lens and FilmStock, in normalized sRGB.
     float gray = dot(c, LUMA);
     if (Lens.z == 1.0) c = c * vec3(1.06, 0.99, 0.80) + vec3(9, 4, 6) / 255.0;
@@ -39,7 +45,9 @@ vec3 develop(vec3 rgb) {
     if (Lens.w == 1.0) c += (c - dot(c, vec3(1.0/3.0))) * vec3(0.14, 0.18, 0.22) + vec3(0, 0, 4) / 255.0;
     else if (Lens.w == 2.0) c = c * vec3(0.95, 0.93, 0.88) + vec3(16, 12, 11) / 255.0;
     else if (Lens.w == 3.0) c = vec3((dot(c, vec3(0.28, 0.62, 0.10)) - 112.0/255.0) * 1.15 + 112.0/255.0);
-    return clamp(c, 0.0, 1.0);
+    vec2 offset = clamp((center * 2.0 - 1.0) / Sensor.zw, -1.0, 1.0);
+    float r2 = dot(offset, offset);
+    return clamp(c * (1.0 - Sensor.y * r2 * r2), 0.0, 1.0);
 }
 
 void main() {
@@ -74,7 +82,7 @@ void main() {
         }
         color = mix(color, sum / weight, min(radius / 3.0, 1.0));
     }
-    color = develop(color);
+    color = develop(color, center);
     if (Exposure.w > 0.0 && object > 0.0 && object <= Depth.z + 0.00001 && delta <= Peak.x && coc <= Peak.y) {
         vec3 dx = textureLod(Scene, center + vec2(pixel.x, 0), 0.0).rgb
                 - textureLod(Scene, center - vec2(pixel.x, 0), 0.0).rgb;

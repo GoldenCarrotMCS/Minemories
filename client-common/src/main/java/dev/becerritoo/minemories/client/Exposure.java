@@ -130,7 +130,11 @@ final class Exposure {
     private static float valueOf(float code) {
         return code <= 10.31475f ? code / (255 * 12.92f) : (float) Math.pow((code / 255.0 + .055) / 1.055, 2.4);
     }
-    record Result(Shot shot, int frames, long millis, short[] linear, int white) {
+    record Result(Shot shot, int frames, long millis, short[] linear, int white, byte[] samples) {
+        Result(Shot shot, int frames, long millis, short[] linear, int white) {
+            this(shot, frames, millis, linear, white, null);
+        }
+
         LinearRgb negative(int width, int height) {
             return linear == null ? null : new LinearRgb(width, height, white, linear);
         }
@@ -149,8 +153,8 @@ final class Exposure {
         }
         sum = null;
         previous = null;
+        var data = new Result(shot, count, (last - first) / 1_000_000L, linear, white, samples);
         samples = null;
-        var data = new Result(shot, count, (last - first) / 1_000_000L, linear, white);
         // 仅生成 A 图与初次回放，暗房后续始终使用未压缩的 linear。
         PhotoProfile.CLEAR.renderLinear(data.negative(width, height), 0, pixels);
         return data;

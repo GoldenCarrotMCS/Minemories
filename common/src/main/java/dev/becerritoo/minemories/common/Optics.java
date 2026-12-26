@@ -162,8 +162,8 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
             double blur = scaledRadius(distance, focus, scale);
             if (distance > 0 && distance < nearLimit) nearRadius = Math.max(nearRadius, (int) Math.round(blur));
             else if (distance >= nearLimit && Double.isFinite(distance)) background = true;
+            if (blur <= .5) continue;
             int radius = (int) Math.ceil(blur);
-            if (radius < 1) continue;
             if (distance > focus && radius >= 4) {
                 if (far == null) far = new BackgroundBlur(raster, depth, w, h, focus, spec().blades);
                 far.apply(x, y, distance, radius);
@@ -196,7 +196,7 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
                 }
             }
             if (total > 1.0) {
-                double mix = Math.min(1, radius / 3.0);
+                double mix = Math.min(1, blur / 3.0);
                 raster.write(index, (red / total) * mix + r0 * (1 - mix),
                         (green / total) * mix + g0 * (1 - mix), (blue / total) * mix + b0 * (1 - mix));
             }
@@ -209,7 +209,7 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
     public double minimumDistance() { return spec().nearDm / 10.0; }
 
     /** 用户开启暗角才生效；内置镜头沿用原曲线，其余镜头收光圈时衰减。 */
-    double vignetteStrength() {
+    public double vignetteStrength() {
         var lens = spec();
         int closed = Math.max(0, aperture - lens.widest);
         return mm == 35 ? lens.falloff : lens.falloff / (1 + closed * 0.35);
@@ -250,10 +250,36 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
         return raster.out;
     }
 
+    /** 有效帧数按绿色通道的畸变坐标取最近邻，缩略图取对应区域的中心。 */
+    public byte[] sampleCounts(byte[] counts, int width, int height, int w, int h) {
+        if (counts == null) return null;
+        if (counts.length != (long) width * height || w < 1 || h < 1 || w > width || h > height)
+            throw new IllegalArgumentException("降噪样本尺寸不符");
+        double distortion = width < 2 || height < 2 ? 0 : spec().distortion;
+        if (distortion == 0 && width == w && height == h) return counts;
+        byte[] out = new byte[w * h];
+        for (int y = 0; y < h; y++) {
+            double ny = (y + .5) * 2 / h - 1;
+            for (int x = 0; x < w; x++) {
+                double nx = (x + .5) * 2 / w - 1;
+                double radial = 1 + distortion * (nx * nx + ny * ny);
+                int sx = Math.clamp((int) ((1 + nx * radial) * .5 * width), 0, width - 1);
+                int sy = Math.clamp((int) ((1 + ny * radial) * .5 * height), 0, height - 1);
+                out[y * w + x] = counts[sy * width + sx];
+            }
+        }
+        return out;
+    }
+
+    // 以长边 480 像素时的色边宽度为上限，避免 UHD 和 8K 边缘出现多像素重影。
+    double chromaticScale(int w, int h) {
+        return spec().chromatic * Math.min(1, 480.0 / Math.max(w, h));
+    }
+
     private void warp(Raster raster, int w, int h) {
         var lens = spec();
         double distortion = lens.distortion;
-        double chromatic = lens.chromatic;
+        double chromatic = chromaticScale(w, h);
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
             double nx = (x + 0.5) * 2 / w - 1;
             double ny = (y + 0.5) * 2 / h - 1;
@@ -296,9 +322,9 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
         int x0 = (int) Math.floor(px), y0 = (int) Math.floor(py);
         int x1 = Math.min(width - 1, x0 + 1), y1 = Math.min(height - 1, y0 + 1);
         double tx = px - x0, ty = py - y0;
-        double a = source.read(y0 * width + x0, c) * (1 - tx) + source.read(y0 * width + x1, c) * tx;
-        double b = source.read(y1 * width + x0, c) * (1 - tx) + source.read(y1 * width + x1, c) * tx;
-        return a * (1 - ty) + b * ty;
+        double a = source.linear(y0 * width + x0, c) * (1 - tx) + source.linear(y0 * width + x1, c) * tx;
+        double b = source.linear(y1 * width + x0, c) * (1 - tx) + source.linear(y1 * width + x1, c) * tx;
+        return source.encode(a * (1 - ty) + b * ty);
     }
 
     // 两种像素格式走同一套光圈、边缘拒绝与色差采样；输入永远只读。
@@ -329,14 +355,10 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
         static final int[] LINEAR = new int[256];
         static final byte[] SRGB = new byte[65536];
         static {
-            for (int i = 0; i < LINEAR.length; i++) {
-                double s = i / 255.0;
-                LINEAR[i] = (int) Math.round(65535 * (s <= .04045 ? s / 12.92 : Math.pow((s + .055) / 1.055, 2.4)));
-            }
-            for (int i = 0; i < SRGB.length; i++) {
-                double x = i / 65535.0;
-                SRGB[i] = (byte) Math.round(255 * (x <= .0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - .055));
-            }
+            for (int i = 0; i < LINEAR.length; i++)
+                LINEAR[i] = (int) Math.round(65535 * SensorResponse.linear(i));
+            for (int i = 0; i < SRGB.length; i++)
+                SRGB[i] = (byte) Math.round(SensorResponse.display(i / 65535.0));
         }
     }
 

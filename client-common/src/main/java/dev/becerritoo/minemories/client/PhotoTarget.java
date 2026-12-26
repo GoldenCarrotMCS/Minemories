@@ -65,6 +65,7 @@ public final class PhotoTarget {
             return "透明附件过大，请降低尺寸";
         // 全尺寸景深 double[]、解码图、两张光学工作图及 PNG 编码/副本的堆余量估计。
         long perPixel = shot.drive() == Shot.Drive.SINGLE ? 32L : 56L;
+        if (shot.drive() == Shot.Drive.STACK) perPixel += 2; // 配准计数与畸变校正后的取样位置
         if (heap < perPixel * shot.width() * shot.height() + (128L << 20)) return "堆内存余量不足，请降低尺寸";
         return null;
     }

@@ -12,6 +12,8 @@ import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import dev.becerritoo.minemories.common.Optics;
 import dev.becerritoo.minemories.common.PhotoProfile;
+import dev.becerritoo.minemories.common.FilmProcess;
+import dev.becerritoo.minemories.common.SensorResponse;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Optional;
@@ -22,7 +24,7 @@ import org.joml.Matrix4f;
 
 /** 只写显示颜色。测光在前，正式快门不经过此通道。 */
 public final class GpuViewfinder {
-    private static final ByteBuffer DATA = ByteBuffer.allocateDirect(80).order(ByteOrder.nativeOrder());
+    private static final ByteBuffer DATA = ByteBuffer.allocateDirect(96).order(ByteOrder.nativeOrder());
     private static RenderPipeline pipeline;
     private static TextureTarget output;
     private static GpuBuffer uniforms;
@@ -91,7 +93,7 @@ public final class GpuViewfinder {
             var profile = status.profile();
             double live = sample == null ? 0 : sample.correction();
             draw(source, projection, profile, client.gui.screen() instanceof RearScreen rear ? rear.layout() : null,
-                    shot == null ? live : shot.correction(live),
+                    shot, shot == null ? live : shot.correction(live),
                     CameraAimController.focusSnapshot().target(profile.settings()), CameraAimController.display() == 0);
         } catch (RuntimeException failure) {
             unavailable = true;
@@ -100,8 +102,8 @@ public final class GpuViewfinder {
         }
     }
 
-    private static void draw(RenderTarget source, Matrix4f projection, PhotoProfile profile, RearLayout rear, double correction,
-                             double focus, boolean peak) {
+    private static void draw(RenderTarget source, Matrix4f projection, PhotoProfile profile, RearLayout rear,
+                             Shot shot, double correction, double focus, boolean peak) {
         if (!source.hasDepth() || source.getDepthTextureView() == null || source.getColorTextureView() == null
                 || source.getColorTexture().getFormat() != GpuFormat.RGBA8_UNORM)
             throw new IllegalStateException("不支持的取景附件");
@@ -120,8 +122,17 @@ public final class GpuViewfinder {
                 device.getDeviceInfo().isZZeroToOne());
         if (rear == null) DATA.putFloat(0).putFloat(0).putFloat(1).putFloat(1);
         else rear.writeViewport(DATA);
+        sensor(DATA, profile, correction, shot, source.width / (double) source.height);
         pass(source, output, compiled);
         source.copyColorFrom(output);
+    }
+
+    static void sensor(ByteBuffer data, PhotoProfile profile, double correction, Shot shot, double aspect) {
+        var response = SensorResponse.of(profile, correction, FilmProcess.NORMAL, false);
+        data.putFloat((float) response.shoulder())
+                .putFloat(profile.vignette() ? (float) profile.optics().vignetteStrength() : 0)
+                .putFloat(shot == null ? 1 : (float) shot.spanX(aspect))
+                .putFloat(shot == null ? 1 : (float) shot.spanY(aspect));
     }
 
     static void feedback(RenderTarget source, RenderTarget window, Shot shot) {
@@ -136,7 +147,7 @@ public final class GpuViewfinder {
         if (uniforms == null) uniforms = RenderSystem.getDevice().createBuffer(() -> "Minemories feedback",
                 GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, DATA.capacity());
         DATA.clear().putFloat(-1).position(64);
-        DATA.putFloat((1-w)/2).putFloat((1-h)/2).putFloat(w).putFloat(h);
+        DATA.putFloat((1-w)/2).putFloat((1-h)/2).putFloat(w).putFloat(h).position(DATA.capacity());
         pass(source, window, compiled);
     }
 

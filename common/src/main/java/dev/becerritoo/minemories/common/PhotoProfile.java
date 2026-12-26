@@ -125,25 +125,21 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
 
     private void develop(BufferedImage image, double meteringCorrection, boolean finishing, FilmProcess process) {
         int width = image.getWidth(), height = image.getHeight();
-        // sRGB -> 线性曝光 -> sRGB，查表避免逐像素 pow。
-        double gain = Math.scalb(exposureGain(meteringCorrection), process.stops);
-        double[] tone = new double[256];
-        for (int i = 0; i < tone.length; i++) {
-            double s = i / 255.0;
-            double linear = gain * (s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4));
-            tone[i] = 255 * (linear <= 0.0031308 ? 12.92 * linear : 1.055 * Math.pow(linear, 1 / 2.4) - 0.055);
-        }
+        var response = SensorResponse.of(this, meteringCorrection, process, false);
         double falloff = finishing && vignette ? optics.vignetteStrength() : 0;
+        double sensor = finishing ? sensorNoise() : 0;
         int[] row = new int[width];
         for (int y = 0; y < height; y++) {
             image.getRGB(0, y, width, 1, row, 0, width);
             double dy = (y + 0.5) * 2 / height - 1;
             for (int x = 0; x < width; x++) {
                 int pixel = row[x];
-                double r = tone[(pixel >> 16) & 255] * whiteBalanceRed();
-                double g = tone[(pixel >> 8) & 255];
-                double b = tone[pixel & 255] * whiteBalanceBlue();
-                row[x] = (pixel & 0xff000000) | finish(r, g, b, x, y, width, dy, falloff, finishing, process);
+                double r = SensorResponse.linear(pixel >> 16) * response.red();
+                double g = SensorResponse.linear(pixel >> 8) * response.green();
+                double b = SensorResponse.linear(pixel) * response.blue();
+                double scale = response.scale(Math.max(r, Math.max(g, b)));
+                row[x] = (pixel & 0xff000000) | finish(r * scale, g * scale, b * scale,
+                        x, y, width, dy, falloff, finishing, process, sensor);
             }
             image.setRGB(0, y, width, 1, row, 0, width);
         }
@@ -155,43 +151,65 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
     }
 
     public BufferedImage developLinear(LinearRgb image, double correction, FilmProcess process) {
+        return developLinear(image, correction, process, null);
+    }
+
+    /** 四帧降噪只按每个位置实际通过配准的样本数减弱传感器噪声。 */
+    public BufferedImage developLinear(LinearRgb image, double correction, FilmProcess process, byte[] samples) {
+        if (samples != null && samples.length != image.width() * image.height())
+            throw new IllegalArgumentException("降噪样本尺寸不符");
         var result = new BufferedImage(image.width(), image.height(), BufferedImage.TYPE_INT_RGB);
         int[] out = ((java.awt.image.DataBufferInt) result.getRaster().getDataBuffer()).getData();
-        renderLinear(image, correction, out, process.forStock(stock));
+        renderLinear(image, correction, out, process.forStock(stock), samples);
         return result;
     }
 
     public void renderLinear(LinearRgb image, double correction, int[] out) {
-        renderLinear(image, correction, out, FilmProcess.NORMAL);
+        renderLinear(image, correction, out, FilmProcess.NORMAL, null);
     }
 
-    private void renderLinear(LinearRgb image, double correction, int[] out, FilmProcess process) {
+    private void renderLinear(LinearRgb image, double correction, int[] out, FilmProcess process, byte[] samples) {
         int w = image.width(), h = image.height();
         if (out.length != w * h) throw new IllegalArgumentException("输出尺寸不符");
-        double gain = Math.scalb(exposureGain(correction), process.stops) / image.unity();
-        double red = gain * whiteBalanceRed(), blue = gain * whiteBalanceBlue();
+        var response = SensorResponse.of(this, correction, process, image.unity() < 65535);
+        double red = response.red() / image.unity(), green = response.green() / image.unity();
+        double blue = response.blue() / image.unity();
         double falloff = vignette ? optics.vignetteStrength() : 0;
-        boolean bracket = image.unity() < 65535;
+        double sensor = sensorNoise();
         for (int y = 0, i = 0; y < h; y++) {
             double dy = (y + .5) * 2 / h - 1;
             for (int x = 0; x < w; x++, i++) {
-                double r = image.sample(i, 0) * red, g = image.sample(i, 1) * gain, b = image.sample(i, 2) * blue;
-                double peak = Math.max(r, Math.max(g, b));
-                if (bracket && peak > .65) {
-                    // 一个像素共享肩部曲线的缩放系数，防止高光各通道分别饱和而偏色。
-                    double scale = (.65 + .35 * (peak - .65) / (peak - .30)) / peak;
-                    r *= scale; g *= scale; b *= scale;
-                }
-                out[i] = 0xff000000 | finish(display(r), display(g), display(b), x, y, w, dy, falloff, true, process);
+                double r = image.sample(i, 0) * red, g = image.sample(i, 1) * green, b = image.sample(i, 2) * blue;
+                double scale = response.scale(Math.max(r, Math.max(g, b)));
+                double noise = samples == null ? sensor : sensor * STACK_GAIN[Math.clamp(samples[i], 1, 4)];
+                out[i] = 0xff000000 | finish(r * scale, g * scale, b * scale, x, y, w, dy, falloff, true, process, noise);
             }
         }
     }
 
-    private static double display(double value) {
-        return 255 * (value <= .0031308 ? value * 12.92 : 1.055 * Math.pow(value, 1 / 2.4) - .055);
+    private static final double[] STACK_GAIN = {1, 1, Math.sqrt(.5), Math.sqrt(1.0 / 3), .5};
+
+    /** 即时相纸模拟数码感光。负片使用乳剂颗粒，ISO 100 保留干净基线。 */
+    public double sensorNoise() {
+        return stock == FilmStock.INSTANT ? (Math.sqrt(1 << optics.iso()) - 1) * 1.25 : 0;
     }
 
-    private int finish(double r, double g, double b, int x, int y, int width, double dy, double falloff, boolean finishing, FilmProcess process) {
+    private int finish(double r, double g, double b, int x, int y, int width, double dy,
+                       double falloff, boolean finishing, FilmProcess process, double sensor) {
+        r = SensorResponse.display(r);
+        g = SensorResponse.display(g);
+        b = SensorResponse.display(b);
+        if (sensor > 0) {
+            // 两个均匀样本的差产生中心集中的亮度噪声，暗部叠加较弱的独立色噪。
+            int bits = hash(x, y, 0x73b1);
+            double shadow = 1 - (.213 * r + .715 * g + .072 * b) / 255;
+            double amplitude = sensor * (.22 + .78 * shadow * shadow);
+            double common = ((bits & 255) - (bits >>> 8 & 255)) * amplitude / 128;
+            double color = amplitude * .32 * shadow / 127.5;
+            r += common + ((bits >>> 16 & 255) - 127.5) * color;
+            g += common;
+            b += common + ((bits >>> 24) - 127.5) * color;
+        }
         double luma = 0.213 * r + 0.715 * g + 0.072 * b;
         switch (lens) {
             case CLEAR -> { }
@@ -224,9 +242,8 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
         double radius = dx * dx + dy * dy;
         double light = 1 - falloff * radius * radius;
         // 同一位置的颗粒固定，不因 A/B 切换或重复冲洗而闪烁。
-        int hash = (x * 0x1f123bb5 ^ y * 0x5f356495);
-        hash = (hash ^ (hash >>> 16)) * 0x45d9f3b;
-        double noise = finishing ? Math.max(0, grain + optics.iso() * 0.38 + process.grain) * ((hash >>> 24) - 127.5) / 16 : 0;
+        double amount = finishing ? Math.max(0, grain + (stock == FilmStock.INSTANT ? 0 : optics.iso() * .38) + process.grain) : 0;
+        double noise = amount == 0 ? 0 : amount * ((hash(x, y, 0) >>> 24) - 127.5) / 16;
         return channel(r * light + noise) << 16
                 | channel(g * light + noise) << 8 | channel(b * light + noise);
     }
@@ -248,6 +265,12 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
         if (equals(CLEAR)) return;
         optics.applyLensEffects(image);
         develop(image, meteringCorrection, true, process.forStock(stock));
+    }
+
+    private static int hash(int x, int y, int salt) {
+        int value = x * 0x1f123bb5 ^ y * 0x5f356495 ^ salt;
+        value = (value ^ (value >>> 16)) * 0x45d9f3b;
+        return value ^ (value >>> 16);
     }
 
     private static int channel(double value) {

@@ -3,6 +3,8 @@ package dev.becerritoo.minemories.client;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.renderpearl.api.GpuFormat;
+import dev.becerritoo.minemories.common.FilmProcess;
+import dev.becerritoo.minemories.common.SensorResponse;
 import dev.becerritoo.minemories.common.PhotoProfile;
 import dev.becerritoo.minemories.common.Protocol;
 import java.awt.image.BufferedImage;
@@ -181,6 +183,7 @@ public final class ViewfinderMeter {
                     ? profile.settings().reading(crop, shot.u(), shot.v())
                     : shot.correction(profile.settings().correction(crop, shot.u(), shot.v()));
         }
+        var response = SensorResponse.of(profile, correction, FilmProcess.NORMAL, false);
         profile.developPreview(frame, correction);
         int[] bins = new int[32];
         boolean[] highlights = new boolean[32 * 18];
@@ -189,7 +192,7 @@ public final class ViewfinderMeter {
             int pixel = frame.getRGB(x, y);
             int luma = (54 * (pixel >> 16 & 255) + 183 * (pixel >> 8 & 255) + 19 * (pixel & 255)) >> 8;
             peak = Math.max(peak, ++bins[luma >> 3]);
-            if (luma >= 250) {
+            if (luma >= 250 || response.highlight(rgb[y * w + x])) {
                 clipped++;
                 highlights[y * 18 / h * 32 + x * 32 / w] = true;
             }

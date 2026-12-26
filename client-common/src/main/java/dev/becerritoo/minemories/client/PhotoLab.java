@@ -31,13 +31,13 @@ final class PhotoLab {
     }
 
     /** A 保留未虚化原片，B 以同一原片的测光值处理；每次调参都从干净副本开始。 */
-    record Proof(BufferedImage original, BufferedImage focused, LinearRgb linear, double correction) {
+    record Proof(BufferedImage original, BufferedImage focused, LinearRgb linear, double correction, byte[] samples) {
         BufferedImage render(PhotoProfile profile) {
             return render(profile, FilmProcess.NORMAL);
         }
 
         BufferedImage render(PhotoProfile profile, FilmProcess process) {
-            if (linear != null) return profile.developLinear(linear, correction, process);
+            if (linear != null) return profile.developLinear(linear, correction, process, samples);
             var copy = new BufferedImage(focused.getWidth(), focused.getHeight(), BufferedImage.TYPE_INT_RGB);
             copy.setData(focused.getRaster());
             profile.developCapture(copy, correction, process);
@@ -72,14 +72,15 @@ final class PhotoLab {
             var small = raw.reduce(w, h);
             var original = PhotoProfile.CLEAR.developLinear(small, 0);
             var optical = optics(source, raw, profile);
-            return new Proof(original, null, optical == raw ? small : optical.reduce(w, h), correction);
+            return new Proof(original, null, optical == raw ? small : optical.reduce(w, h), correction,
+                    profile.optics().sampleCounts(source.exposure().samples(), raw.width(), raw.height(), w, h));
         }
         var image = decode(source);
         var original = thumbnail(image);
         double correction = prepare(source, image, profile);
         return new Proof(original, source.plane() == null && (source.exposure() == null
                 || dev.becerritoo.minemories.common.CameraMotion.radius(profile.optics(),
-                Math.max(image.getWidth(), image.getHeight()), false) == 0) ? original : thumbnail(image), null, correction);
+                Math.max(image.getWidth(), image.getHeight()), false) == 0) ? original : thumbnail(image), null, correction, null);
     }
 
     private static LinearRgb linear(PhotoData source) {
@@ -147,7 +148,12 @@ final class PhotoLab {
                 rotated = new short[raw.length];
                 for (int i = 0; i < raw.length; i += 3) System.arraycopy(raw, i, rotated, raw.length - 3 - i, 3);
             }
-            data = new Exposure.Result(shot, data.frames(), data.millis(), rotated, data.white());
+            byte[] counts = data.samples(), reversed = null;
+            if (counts != null) {
+                reversed = new byte[counts.length];
+                for (int i = 0; i < counts.length; i++) reversed[counts.length - 1 - i] = counts[i];
+            }
+            data = new Exposure.Result(shot, data.frames(), data.millis(), rotated, data.white(), reversed);
         }
         var plane = source.plane();
         DepthPlane rotatedPlane = plane == null ? null : (width, height) -> {
@@ -174,7 +180,9 @@ final class PhotoLab {
         } else {
             double correction = source.shot().aeLock() != null ? source.shot().aeLock()
                 : profile.settings().correction(raw, source.shot().u(), source.shot().v());
-            image = profile.developLinear(optics(source, raw, profile), correction, process);
+            int w = raw.width(), h = raw.height();
+            image = profile.developLinear(optics(source, raw, profile), correction, process,
+                    profile.optics().sampleCounts(source.exposure().samples(), w, h, w, h));
         }
         return encode(image, source, null, source.exposure(), process);
     }

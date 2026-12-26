@@ -184,6 +184,7 @@ class ExposureTest {
         int[] output = new int[5];
         var result = e.finish(output, 5, 1);
         assertSame(surface, e.reference());
+        assertArrayEquals(new byte[]{1, 4, 1, 4, 4}, result.samples());
         for (int x = 0; x < 4; x++) assertEquals(origin[x], output[x] & 0xffffff);
         double expected = (.2158605 + 3 * .2622507) / 4;
         assertEquals(expected, Short.toUnsignedInt(result.linear()[12]) / 65535.0, .00002);
