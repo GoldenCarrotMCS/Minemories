@@ -1,6 +1,8 @@
 package dev.becerritoo.minemories.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.becerritoo.minemories.common.Protocol.Dial;
+import net.minecraft.client.input.MouseButtonEvent;
 
 /** 机背显示、GPU 取景区域与鼠标命中共用 GUI 坐标。 */
 record RearLayout(int width, int height, int side, int row, Box live) {
@@ -46,7 +48,7 @@ record RearLayout(int width, int height, int side, int row, Box live) {
     Box viewSwitch() { return new Box(6, 4, side, 16); }
     Box shutter() { return new Box(width / 2 - 32, height - 22, 64, 18); }
     boolean shutterPress(int button, double x, double y) {
-        return button == 0 && buttonAt(x, y) == Button.SHUTTER;
+        return press(button, x, y) == Button.SHUTTER;
     }
     Box drive() { return new Box(side + 9, height - 22, width / 2 - side - 44, 18); }
     Box size() { return new Box(width / 2 + 35, height - 22, width / 2 - side - 44, 18); }
@@ -54,7 +56,30 @@ record RearLayout(int width, int height, int side, int row, Box live) {
     Box exit() { return new Box(width - side - 6, height - 22, side, 18); }
     Box aid(int index) { return new Box(width / 2 - 57 + index * 39, 4, 36, 16); }
 
-    enum Button { VIEW, SHUTTER, EXIT, GEAR, DRIVE, SIZE, DISPLAY, GRID, FORMAT, LIVE, NONE }
+    enum Button { VIEW, SHUTTER, EXIT, GEAR, DRIVE, SIZE, DISPLAY, GRID, FORMAT, LIVE, FOCUS, AE_LOCK, NONE }
+
+    // 26.3 使用 SDL 的鼠标键码。提前拦截的快门和普通 GUI 点击共用同一套判定。
+    Button press(int button, double x, double y) {
+        Button target = buttonAt(x, y);
+        return switch (button) {
+            case InputConstants.MOUSE_BUTTON_LEFT -> target;
+            case InputConstants.MOUSE_BUTTON_RIGHT -> switch (target) {
+                case LIVE -> Button.FOCUS;
+                case DRIVE, SIZE -> target;
+                default -> Button.NONE;
+            };
+            case InputConstants.MOUSE_BUTTON_MIDDLE -> target == Button.LIVE ? Button.AE_LOCK : Button.NONE;
+            default -> Button.NONE;
+        };
+    }
+
+    static int step(int button) {
+        return switch (button) {
+            case InputConstants.MOUSE_BUTTON_LEFT -> 1;
+            case InputConstants.MOUSE_BUTTON_RIGHT -> -1;
+            default -> 0;
+        };
+    }
 
     // 全屏时按钮浮在取景画面上方，右键也不应穿透按钮选焦。
     Button buttonAt(double x, double y) {
@@ -70,6 +95,13 @@ record RearLayout(int width, int height, int side, int row, Box live) {
             if (aid(2).contains(x, y)) return Button.FORMAT;
         }
         return live.contains(x, y) ? Button.LIVE : Button.NONE;
+    }
+
+    record Turn(double horizontal, double vertical) { }
+
+    // 按下位置决定本次拖动的归属。以相邻 GUI 坐标计算位移，越过按钮也不触发点击。
+    Turn drag(MouseButtonEvent from, MouseButtonEvent to, int mm) {
+        return new Turn(turn(to.x() - from.x(), mm), turn(to.y() - from.y(), mm));
     }
 
     // Entity.turn 每单位转 0.15°。拖过整个屏宽，35 mm 平移约 18°。

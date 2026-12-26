@@ -29,8 +29,6 @@ public final class CameraAimController {
     private static FocusSnapshot focus = FocusSnapshot.initial();
     private static volatile Protocol.DialState dialState;
     private static final Protocol.Dial[] DIALS = Protocol.Dial.values();
-    // KeyEvent.key() 提供窗口键码，三个加载器的共享源码不直接依赖 GLFW。
-    private static final int KEY_RIGHT = 262, KEY_LEFT = 263, KEY_DOWN = 264, KEY_UP = 265;
     private static int selected;
     private static boolean editing;
 
@@ -75,7 +73,7 @@ public final class CameraAimController {
             screen.pressShutter();
             return true;
         }
-        if (key == 'R' && client.player != null && client.gui.screen() == null && !client.player.isUsingItem()
+        if (key == InputConstants.KEY_R && client.player != null && client.gui.screen() == null && !client.player.isUsingItem()
                 && isCamera(client.player.getMainHandItem())) {
             if (!NetworkBridge.cameraControl(new byte[]{Protocol.VERSION, Protocol.CAMERA_PANEL})) return false;
             trackCamera(client);
@@ -83,7 +81,7 @@ public final class CameraAimController {
             return true;
         }
         if (!visible(client)) return false;
-        if (key == 'R' && status != null && dialState != null) {
+        if (key == InputConstants.KEY_R && status != null && dialState != null) {
             if (NetworkBridge.cameraControl(Protocol.encodeEdit(!editing))) {
                 editing = !editing;
                 if (editing && display == 2) display = 0;
@@ -92,11 +90,11 @@ public final class CameraAimController {
         }
         if (editing) {
             switch (key) {
-                case KEY_UP -> selected = Math.floorMod(selected - 1, DIALS.length);
-                case KEY_DOWN -> selected = (selected + 1) % DIALS.length;
-                case KEY_LEFT, KEY_RIGHT -> NetworkBridge.cameraControl(
-                        Protocol.encodeDial(dial(0), key == KEY_RIGHT ? 1 : -1));
-                case 'V' -> display = (display + 1) % 2;
+                case InputConstants.KEY_UP -> selected = Math.floorMod(selected - 1, DIALS.length);
+                case InputConstants.KEY_DOWN -> selected = (selected + 1) % DIALS.length;
+                case InputConstants.KEY_LEFT, InputConstants.KEY_RIGHT -> NetworkBridge.cameraControl(
+                        Protocol.encodeDial(dial(0), key == InputConstants.KEY_RIGHT ? 1 : -1));
+                case InputConstants.KEY_V -> display = (display + 1) % 2;
                 default -> { return false; }
             }
             return true;
@@ -106,15 +104,15 @@ public final class CameraAimController {
 
     static boolean aid(int key) {
         switch (key) {
-            case 'V' -> display = (display + 1) % 3;
-            case 'G' -> {
+            case InputConstants.KEY_V -> display = (display + 1) % 3;
+            case InputConstants.KEY_G -> {
                 // 简洁显示隐藏所有辅助。第一次按 G 先恢复可见网格，避免在后台空转。
                 if (display == 2) {
                     display = 0;
                     if (grid == 3) grid = 0;
                 } else grid = (grid + 1) % 4;
             }
-            case 'B' -> aspect = (aspect + 1) % 3;
+            case InputConstants.KEY_B -> aspect = (aspect + 1) % 3;
             default -> { return false; }
         }
         return true;

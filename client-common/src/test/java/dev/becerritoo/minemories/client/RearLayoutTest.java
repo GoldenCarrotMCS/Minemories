@@ -1,7 +1,10 @@
 package dev.becerritoo.minemories.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.becerritoo.minemories.common.Protocol.Dial;
 import dev.becerritoo.minemories.client.RearLayout.Button;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
 import java.nio.ByteBuffer;
 import java.util.EnumSet;
 import org.junit.jupiter.api.Test;
@@ -15,13 +18,61 @@ class RearLayoutTest {
                 var b = layout.shutter();
                 for (int x = 0; x < layout.width(); x++) {
                     double y = b.y() + b.h() / 2.0;
-                    assertEquals(b.contains(x, y), layout.shutterPress(0, x, y));
-                    assertFalse(layout.shutterPress(1, x, y));
+                    assertEquals(b.contains(x, y), layout.shutterPress(InputConstants.MOUSE_BUTTON_LEFT, x, y));
+                    assertFalse(layout.shutterPress(InputConstants.MOUSE_BUTTON_RIGHT, x, y));
                 }
-                assertFalse(layout.shutterPress(0, b.x(), b.y() - .01));
-                assertFalse(layout.shutterPress(0, b.x(), b.y() + b.h()));
+                assertFalse(layout.shutterPress(InputConstants.MOUSE_BUTTON_LEFT, b.x(), b.y() - .01));
+                assertFalse(layout.shutterPress(InputConstants.MOUSE_BUTTON_LEFT, b.x(), b.y() + b.h()));
             }
         }
+    }
+
+    @Test void realMouseButtonsSeparateTurningFocusAndMeteringInBothViews() {
+        var rear = RearLayout.fit(641, 359);
+        for (var layout : new RearLayout[]{rear, rear.fullScreen()}) {
+            double x = layout.width() / 2.0, y = layout.height() / 2.0;
+            assertEquals(Button.LIVE, layout.press(InputConstants.MOUSE_BUTTON_LEFT, x, y));
+            assertEquals(Button.FOCUS, layout.press(InputConstants.MOUSE_BUTTON_RIGHT, x, y));
+            assertEquals(Button.AE_LOCK, layout.press(InputConstants.MOUSE_BUTTON_MIDDLE, x, y));
+            assertEquals(Button.NONE, layout.press(InputConstants.MOUSE_BUTTON_4, x, y));
+            var shutter = layout.shutter();
+            assertEquals(Button.SHUTTER, layout.press(InputConstants.MOUSE_BUTTON_LEFT, x, shutter.y()));
+            assertEquals(Button.NONE, layout.press(InputConstants.MOUSE_BUTTON_RIGHT, x, shutter.y()));
+            assertEquals(Button.NONE, layout.press(InputConstants.MOUSE_BUTTON_MIDDLE, x, shutter.y()));
+            assertFalse(layout.shutterPress(InputConstants.MOUSE_BUTTON_LEFT, x, y));
+        }
+    }
+
+    @Test void draggingAcrossShutterAndReleasingInOneFrameGivesTheSameTurnAsSeveralFrames() {
+        var rear = RearLayout.fit(640, 360);
+        var left = new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0);
+        for (var layout : new RearLayout[]{rear, rear.fullScreen()}) {
+            var down = new MouseButtonEvent(270, 145, left);
+            var move = new MouseButtonEvent(285.5, 218.75, left);
+            var up = new MouseButtonEvent(320, 345, left);
+            assertEquals(Button.LIVE, layout.press(down.button(), down.x(), down.y()));
+            assertTrue(layout.shutter().contains(up.x(), up.y()));
+            var direct = layout.drag(down, up, 35);
+            var first = layout.drag(down, move, 35);
+            var last = layout.drag(move, up, 35);
+            assertTrue(direct.horizontal() > 0 && direct.vertical() > 0);
+            assertEquals(direct.horizontal(), first.horizontal() + last.horizontal(), 1e-9);
+            assertEquals(direct.vertical(), first.vertical() + last.vertical(), 1e-9);
+            assertEquals(new RearLayout.Turn(0, 0), layout.drag(up, up, 35));
+            assertTrue(layout.drag(up, down, 35).horizontal() < 0);
+        }
+    }
+
+    @Test void leftAndRightStepInOppositeDirectionsOnlyOnAdjustableControls() {
+        var layout = RearLayout.fit(427, 240);
+        assertEquals(1, RearLayout.step(InputConstants.MOUSE_BUTTON_LEFT));
+        assertEquals(-1, RearLayout.step(InputConstants.MOUSE_BUTTON_RIGHT));
+        assertEquals(0, RearLayout.step(InputConstants.MOUSE_BUTTON_MIDDLE));
+        for (var box : new RearLayout.Box[]{layout.drive(), layout.size()}) {
+            assertEquals(layout.buttonAt(box.x(), box.y()), layout.press(InputConstants.MOUSE_BUTTON_RIGHT, box.x(), box.y()));
+            assertEquals(Button.NONE, layout.press(InputConstants.MOUSE_BUTTON_MIDDLE, box.x(), box.y()));
+        }
+        assertEquals(Button.NONE, layout.press(InputConstants.MOUSE_BUTTON_RIGHT, layout.gear().x(), layout.gear().y()));
     }
 
     @Test void allVisibleButtonsWinOverLiveViewAndHiddenControlsDoNotInterceptIt() {
@@ -51,6 +102,7 @@ class RearLayoutTest {
             for (double y : new double[]{box.y(), box.y() + box.h() / 2.0, box.y() + box.h() - .01}) {
                 assertNull(layout.at(x, y));
                 assertEquals(expected, layout.buttonAt(x, y));
+                assertEquals(expected, layout.press(InputConstants.MOUSE_BUTTON_LEFT, x, y));
             }
         }
     }

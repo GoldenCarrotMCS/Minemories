@@ -1,5 +1,6 @@
 package dev.becerritoo.minemories.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.becerritoo.minemories.client.net.NetworkBridge;
 import dev.becerritoo.minemories.common.Protocol;
 import dev.becerritoo.minemories.common.CaptureSettings;
@@ -26,7 +27,8 @@ final class RearScreen extends Screen {
     private final int session, slot;
     private RearLayout layout;
     private Protocol.RearState state;
-    private boolean dragging, turned, finished, preferencesChanged;
+    private MouseButtonEvent dragPoint;
+    private boolean turned, finished, preferencesChanged;
     private long lastReply, nextRefresh, waitingSince;
     private Shot shot = Shot.DEFAULT;
     private String notice;
@@ -57,9 +59,9 @@ final class RearScreen extends Screen {
 
     private void aid(int key) {
         notice = null;
-        if (key != 'B') {
+        if (key != InputConstants.KEY_B) {
             CameraAimController.aid(key);
-            if (layout.full()) warn(key == 'V' ? displayTitle() : gridTitle());
+            if (layout.full()) warn(key == InputConstants.KEY_V ? displayTitle() : gridTitle());
             return;
         }
         var formats = Shot.Format.values();
@@ -95,7 +97,8 @@ final class RearScreen extends Screen {
         }
         var rear = RearLayout.fit(width, height);
         layout = layout != null && layout.full() ? rear.fullScreen() : rear;
-        dragging = turned = false;
+        dragPoint = null;
+        turned = false;
     }
 
     RearLayout layout() { return layout; }
@@ -139,7 +142,7 @@ final class RearScreen extends Screen {
     @Override public void extractBackground(GuiGraphicsExtractor g, int mx, int my, float partial) { }
 
     @Override public void removed() {
-        dragging = false;
+        dragPoint = null;
         if (preferencesChanged) MinemoriesClient.config().save();
         if (!finished) send(RearAction.CLOSE, null);
         CameraAimController.clearAim();
@@ -189,7 +192,7 @@ final class RearScreen extends Screen {
 
     void pressShutter() {
         if (finished || request.busy()) return;
-        if (dragging) endDrag();
+        if (dragPoint != null) endDrag();
         AbstractWidget.playButtonClickSound(minecraft.getSoundManager());
         var action = RearRequest.shutterAction(state.camera().frames());
         LOGGER.log(System.Logger.Level.INFO, "背屏快门按下 · " + action + " · " + shot.sizeTitle());
@@ -256,9 +259,9 @@ final class RearScreen extends Screen {
 
     @Override public boolean keyPressed(KeyEvent event) {
         if (request.busy()) return true;
-        if (event.key() == 'L') { toggleExposure(); return true; }
-        if (event.key() == 'R') { equipment(); return true; }
-        if (event.key() == 'O') {
+        if (event.key() == InputConstants.KEY_L) { toggleExposure(); return true; }
+        if (event.key() == InputConstants.KEY_R) { equipment(); return true; }
+        if (event.key() == InputConstants.KEY_O) {
             var config = MinemoriesClient.config();
             var modes = CaptureOrientation.values();
             config.cameraOrientation = modes[(config.cameraOrientation.ordinal() + 1) % modes.length];
@@ -266,72 +269,80 @@ final class RearScreen extends Screen {
             warn("成片方向 · " + config.cameraOrientation.title + "（O 切换）");
             return true;
         }
-        if (event.key() == 'B' || event.key() == 'G' || event.key() == 'V') { aid(event.key()); return true; }
+        if (event.key() == InputConstants.KEY_B || event.key() == InputConstants.KEY_G || event.key() == InputConstants.KEY_V) {
+            aid(event.key());
+            return true;
+        }
         return super.keyPressed(event);
     }
 
     @Override public boolean mouseClicked(MouseButtonEvent e, boolean twice) {
         if (request.busy() || !CameraAimController.sameCamera(minecraft)) return true;
         // 窗口外松键可能丢失 release。下一次左键按下必然是一次新操作。
-        if (dragging && e.button() == 0) endDrag();
-        if (dragging) return true;
+        if (dragPoint != null && e.button() == InputConstants.MOUSE_BUTTON_LEFT) endDrag();
+        if (dragPoint != null) return true;
         double x = e.x(), y = e.y();
         Dial dial = layout.at(x, y);
-        if (dial != null && (e.button() == 0 || e.button() == 1)) {
-            change(dial, e.button() == 0 ? 1 : -1);
+        int step = RearLayout.step(e.button());
+        if (dial != null && step != 0) {
+            change(dial, step);
             return true;
         }
-        var live = layout.live();
-        var target = layout.buttonAt(x, y);
-        if (e.button() == 1 && (target == RearLayout.Button.DRIVE || target == RearLayout.Button.SIZE)) {
-            output(target, -1);
-            return true;
-        }
-        if (e.button() == 2 && target == RearLayout.Button.LIVE) { toggleExposure(); return true; }
-        if (e.button() == 1 && target == RearLayout.Button.LIVE) {
-            var point = shot.point((x - live.x()) / live.w(), (y - live.y()) / live.h(), live.w() / (double) live.h());
-            if (point != shot) {
-                notice = null;
-                shot = point;
-                if (state.camera().profile().settings().focus() == CaptureSettings.Focus.AFS) lockPoint();
-                configure(shot);
-                if (state.camera().profile().settings().focus() == CaptureSettings.Focus.MF) warn("MF 手动距离保持不变");
-            } else warn("请在成片画幅内选焦");
-            return true;
-        }
-        if (e.button() != 0) return false;
+        var target = layout.press(e.button(), x, y);
         switch (target) {
             case VIEW -> layout = layout.full() ? RearLayout.fit(width, height) : layout.fullScreen();
             case EXIT -> onClose();
             case GEAR -> equipment();
-            case DISPLAY -> aid('V');
-            case GRID -> aid('G');
-            case FORMAT -> aid('B');
-            case DRIVE, SIZE -> output(target, 1);
+            case DISPLAY -> aid(InputConstants.KEY_V);
+            case GRID -> aid(InputConstants.KEY_G);
+            case FORMAT -> aid(InputConstants.KEY_B);
+            case DRIVE, SIZE -> output(target, step);
             case SHUTTER -> pressShutter();
-            case LIVE -> dragging = true;
-            case NONE -> { }
+            case LIVE -> dragPoint = e;
+            case FOCUS -> selectFocus(x, y);
+            case AE_LOCK -> toggleExposure();
+            case NONE -> { return false; }
         }
         return true;
+    }
+
+    private void selectFocus(double x, double y) {
+        var live = layout.live();
+        var point = shot.point((x - live.x()) / live.w(), (y - live.y()) / live.h(), live.w() / (double) live.h());
+        if (point == shot) { warn("请在成片画幅内选焦"); return; }
+        notice = null;
+        shot = point;
+        if (state.camera().profile().settings().focus() == CaptureSettings.Focus.AFS) lockPoint();
+        configure(shot);
+        if (state.camera().profile().settings().focus() == CaptureSettings.Focus.MF) warn("MF 手动距离保持不变");
     }
 
     @Override public boolean mouseDragged(MouseButtonEvent e, double dx, double dy) {
-        if (request.busy() || !dragging || e.button() != 0) return false;
-        if (layout.live().contains(e.x(), e.y()) && CameraAimController.sameCamera(minecraft)) {
-            int mm = state.camera().profile().optics().mm();
-            minecraft.player.turn(layout.turn(dx, mm), layout.turn(dy, mm));
-            turned = true;
-        }
+        if (dragPoint == null || e.button() != InputConstants.MOUSE_BUTTON_LEFT) return false;
+        turnTo(e);
         return true;
     }
 
+    private void turnTo(MouseButtonEvent e) {
+        if (request.busy() || !CameraAimController.sameCamera(minecraft)) return;
+        var turn = layout.drag(dragPoint, e, state.camera().profile().optics().mm());
+        dragPoint = e;
+        if (turn.horizontal() == 0 && turn.vertical() == 0) return;
+        minecraft.player.turn(turn.horizontal(), turn.vertical());
+        turned = true;
+    }
+
     @Override public boolean mouseReleased(MouseButtonEvent e) {
-        if (e.button() == 0 && dragging) endDrag();
+        if (dragPoint != null && e.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+            // 同一帧内按下、移动、松开时，游戏可能还没派发 mouseDragged。
+            turnTo(e);
+            endDrag();
+        }
         return true;
     }
 
     private void endDrag() {
-        dragging = false;
+        dragPoint = null;
         if (turned && CameraAimController.sameCamera(minecraft)) {
             // 不等下一游戏刻：同一刻的 AF-S 锁焦或快门必须排在最后一次转向之后。
             var player = minecraft.player;
@@ -342,7 +353,7 @@ final class RearScreen extends Screen {
     }
 
     @Override public boolean mouseScrolled(double x, double y, double dx, double dy) {
-        if (!request.busy() && !dragging && dy != 0) {
+        if (!request.busy() && dragPoint == null && dy != 0) {
             int step = dy > 0 ? 1 : -1;
             var target = layout.buttonAt(x, y);
             if (target == RearLayout.Button.DRIVE || target == RearLayout.Button.SIZE) output(target, step);
@@ -376,7 +387,7 @@ final class RearScreen extends Screen {
         g.fillGradient(0, bottom, width, height, BODY, PANEL);
         g.fill(0, y, x, bottom, BODY);
         g.fill(right, y, width, bottom, BODY);
-        int rail = dragging ? MINT : EDGE;
+        int rail = dragPoint != null ? MINT : EDGE;
         g.fill(x - 2, y - 2, right + 2, y, rail);
         g.fill(x - 2, bottom, right + 2, bottom + 2, rail);
         g.fill(x - 2, y, x, bottom, rail);
@@ -402,7 +413,7 @@ final class RearScreen extends Screen {
             case SIZE -> shot.drive() == Shot.Drive.SINGLE ? "尺寸  HD / UHD / 4320p" : "多帧尺寸  HD / UHD";
             case GEAR -> "左键或 R 打开器材面板";
             case SHUTTER -> camera.frames() == 0 ? "左键或回车装卷" : "左键或回车拍摄 · " + shot.drive().title;
-            default -> "右键选焦 · L/中键锁曝光 · O 方向";
+            default -> "左键拖动 · 右键选焦 · L/中键锁曝光";
         };
         g.centeredText(font, info, width / 2, y - 13, hover == null ? DIM : GOLD);
         var optics = camera.profile().optics();

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.becerritoo.minemories.common.CaptureSettings;
 import org.junit.jupiter.api.Test;
 
@@ -12,17 +13,17 @@ class CameraAimControllerTest {
         int originalDisplay = CameraAimController.display(), originalGrid = CameraAimController.grid();
         try {
             for (int grid = 0; grid < 4; grid++) {
-                for (int i = 0; i < 5 && CameraAimController.grid() != grid; i++) CameraAimController.aid('G');
-                for (int i = 0; i < 3 && CameraAimController.display() != 2; i++) CameraAimController.aid('V');
+                for (int i = 0; i < 5 && CameraAimController.grid() != grid; i++) CameraAimController.aid(InputConstants.KEY_G);
+                for (int i = 0; i < 3 && CameraAimController.display() != 2; i++) CameraAimController.aid(InputConstants.KEY_V);
                 assertEquals(grid, CameraAimController.grid());
                 assertEquals(2, CameraAimController.display());
-                assertTrue(CameraAimController.aid('G'));
+                assertTrue(CameraAimController.aid(InputConstants.KEY_G));
                 assertEquals(0, CameraAimController.display());
                 assertEquals(grid == 3 ? 0 : grid, CameraAimController.grid());
             }
         } finally {
-            for (int i = 0; i < 5 && CameraAimController.grid() != originalGrid; i++) CameraAimController.aid('G');
-            for (int i = 0; i < 3 && CameraAimController.display() != originalDisplay; i++) CameraAimController.aid('V');
+            for (int i = 0; i < 5 && CameraAimController.grid() != originalGrid; i++) CameraAimController.aid(InputConstants.KEY_G);
+            for (int i = 0; i < 3 && CameraAimController.display() != originalDisplay; i++) CameraAimController.aid(InputConstants.KEY_V);
         }
     }
 
