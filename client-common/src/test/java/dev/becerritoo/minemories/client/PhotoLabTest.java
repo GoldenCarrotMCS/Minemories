@@ -15,6 +15,33 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PhotoLabTest {
+    @Test void lockedMeterSurvivesReframingRotationAndDevelopment() throws Exception {
+        var profile = new PhotoProfile(PhotoProfile.Lens.CLEAR, 0, 0, 0, false, Optics.STANDARD,
+                FilmStock.INSTANT, new CaptureSettings(CaptureSettings.Meter.SPOT, 5500, CaptureSettings.Focus.AFC, 0));
+        var shot = Shot.DEFAULT.exposure(-1.0).point(.6, .5, 1.6).sizeStep(1).locked(35);
+        assertTrue(Shot.canLock(profile));
+        assertFalse(Shot.canLock(PhotoProfile.CLEAR));
+        assertThrows(IllegalArgumentException.class, () -> shot.exposure(Double.NaN));
+        assertEquals(-1, ViewfinderMeter.measure(new int[160 * 96], profile, shot, 1.6).correction());
+        var bytes = new ByteArrayOutputStream();
+        var image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) image.setRGB(x, y, 0x555555);
+        ImageIO.write(image, "png", bytes);
+        for (boolean multi : new boolean[]{false, true}) {
+            short[] raw = multi ? new short[64 * 64 * 3] : null;
+            if (multi) java.util.Arrays.fill(raw, (short) 6000);
+            var result = new Exposure.Result(multi ? shot.driveStep(1) : shot, multi ? 2 : 1, 0, raw, 65535);
+            var photo = new PhotoData(bytes.toByteArray(), 64, 64, 1, profile.captureToken("test"), null, result);
+            var rotated = PhotoLab.rotate180(photo);
+            var proof = PhotoLab.proof(rotated);
+            assertEquals(-1, proof.correction());
+            var export = PhotoLab.develop(rotated, profile);
+            assertEquals(proof.render(profile).getRGB(32, 32),
+                    ImageIO.read(new ByteArrayInputStream(export.pngBytes())).getRGB(32, 32));
+            assertTrue(PhotoStorage.metadataJson(export, profile).contains("\"aeLockEV\": -1.0"));
+        }
+    }
+
     @Test void proofsUseTheSamePixelBudgetInBothOrientations() throws Exception {
         for (int width : new int[]{720, 1440}) {
             int height = 2160 - width;

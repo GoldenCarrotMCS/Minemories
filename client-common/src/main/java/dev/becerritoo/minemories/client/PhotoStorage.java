@@ -62,6 +62,7 @@ final class PhotoStorage {
                 + (photo.exposure() == null ? "" : "  \"frames\": " + photo.exposure().frames() + ",\n"
                     + "  \"durationMs\": " + photo.exposure().millis() + ",\n"
                     + "  \"drive\": \"" + photo.shot().drive() + "\",\n"
+                    + "  \"aeLockEV\": " + photo.shot().aeLock() + ",\n"
                     + "  \"linearUnity\": " + photo.exposure().white() + ",\n"
                     + "  \"focusUV\": [" + photo.shot().u() + "," + photo.shot().v() + "],\n")
                 + "  \"profile\": " + profileJson(photo.profile()) + ",\n"

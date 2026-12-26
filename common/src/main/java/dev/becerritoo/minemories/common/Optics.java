@@ -52,6 +52,28 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
     public String fNumber() { return fNumber(aperture); }
     double apertureValue() { return Double.parseDouble(STOPS[aperture]); }
     public String speed() { return "1/" + SPEEDS[shutter]; }
+    public int denominator() { return SPEEDS[shutter]; }
+    /** 全画幅倒数法则，向更快的可用档位取整。 */
+    public int handHeldSpeed() {
+        for (int speed : SPEEDS) if (speed >= mm) return speed;
+        return SPEEDS[SPEEDS.length - 1];
+    }
+
+    public record DepthRange(double near, double far, double hyperfocal) {
+        public boolean contains(double distance) { return distance >= near && distance <= far; }
+    }
+
+    /** 薄透镜，36 mm 画幅，容许弥散圈直径 0.03 mm。仅作拍摄参考。 */
+    public DepthRange depthRange(double meters) {
+        double f = mm / 1000.0;
+        double base = f * f / (apertureValue() * .00003);
+        double hyper = base + f;
+        if (!Double.isFinite(meters)) return new DepthRange(base, Double.POSITIVE_INFINITY, hyper);
+        double subject = Math.max(minimumDistance(), meters);
+        return new DepthRange(base * subject / (base + subject - f),
+                subject >= hyper ? Double.POSITIVE_INFINITY : base * subject / (hyper - subject), hyper);
+    }
+
     public String sensitivity() { return "ISO " + (100 << iso); }
     public String summary() {
         return mode + "   " + mm + "mm   " + fNumber() + "   " + speed() + "   " + sensitivity();

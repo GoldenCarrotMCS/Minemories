@@ -32,22 +32,27 @@ public record CaptureSettings(Meter meter, int kelvin, Focus focus, int distance
     }
 
     public double correction(BufferedImage image, double u, double v) {
-        return correction(image.getWidth(), image.getHeight(), u, v, (x, y) -> {
+        return Math.clamp(reading(image, u, v), -2, 2);
+    }
+
+    /** 手动曝光表显示未截断的偏差，自动增益仍限制在两档。 */
+    public double reading(BufferedImage image, double u, double v) {
+        return reading(image.getWidth(), image.getHeight(), u, v, (x, y) -> {
             int rgb = image.getRGB(x, y);
             return 0.213 * linear(rgb >> 16) + 0.715 * linear(rgb >> 8) + 0.072 * linear(rgb);
         });
     }
 
     public double correction(LinearRgb image, double u, double v) {
-        return correction(image.width(), image.height(), u, v, (x, y) -> {
+        return Math.clamp(reading(image.width(), image.height(), u, v, (x, y) -> {
             int i = y * image.width() + x;
             return (0.213 * image.sample(i, 0) + 0.715 * image.sample(i, 1) + 0.072 * image.sample(i, 2)) / image.unity();
-        });
+        }), -2, 2);
     }
 
     private interface Luminance { double at(int x, int y); }
 
-    private double correction(int w, int h, double u, double v, Luminance luma) {
+    private double reading(int w, int h, double u, double v, Luminance luma) {
         if (meter == Meter.OFF) return 0;
         if (meter != Meter.SPOT) { u = .5; v = .5; }
         int sx = Math.max(1, w / 96), sy = Math.max(1, h / 64);
@@ -60,7 +65,7 @@ public record CaptureSettings(Meter meter, int kelvin, Focus focus, int distance
             sum += weight * luma.at(x, y);
             weights += weight;
         }
-        return weights == 0 ? 0 : Math.clamp(Math.log(0.18 / Math.max(0.001, sum / weights)) / Math.log(2), -2, 2);
+        return weights == 0 ? 0 : Math.log(0.18 / Math.max(0.001, sum / weights)) / Math.log(2);
     }
 
     private static double linear(int channel) {

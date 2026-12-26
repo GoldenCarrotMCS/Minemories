@@ -214,7 +214,7 @@ public final class CameraAimController {
         }
     }
 
-    static void leavingForPanel(Shot shot) { panelShot = shot.locked(-1); }
+    static void leavingForPanel(Shot shot) { panelShot = shot.locked(-1).exposure(null); }
 
     public static void receiveNotice(Protocol.RearNotice notice) {
         var client = Minecraft.getInstance();

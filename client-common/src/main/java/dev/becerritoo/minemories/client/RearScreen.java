@@ -102,6 +102,13 @@ final class RearScreen extends Screen {
 
     void confirm(Protocol.RearState value) {
         if (value.session() != session) return;
+        var profile = value.camera().profile();
+        if (shot.aeLock() != null && (!Shot.canLock(profile) || state == null
+                || state.camera().profile().settings().meter() != profile.settings().meter()
+                || !state.camera().profile().optics().equals(profile.optics()))) {
+            shot = shot.exposure(null);
+            warn("曝光参数已变更 · AE-L 已解除");
+        }
         state = value;
         waitingSince = 0;
         lastReply = System.nanoTime();
@@ -233,8 +240,23 @@ final class RearScreen extends Screen {
         onClose();
     }
 
+    private void toggleExposure() {
+        if (shot.aeLock() != null) {
+            configure(shot.exposure(null));
+            warn("已恢复实时测光");
+        } else if (!Shot.canLock(state.camera().profile())) {
+            warn("请开启测光并使用 AUTO、A 或 S 档");
+        } else {
+            var sample = ViewfinderMeter.sample();
+            if (sample == null || waitingSince != 0) { warn("等待测光稳定后再锁定"); return; }
+            configure(shot.exposure(sample.correction()));
+            warn("AE-L 已锁定 · 可重新构图 · L 解锁");
+        }
+    }
+
     @Override public boolean keyPressed(KeyEvent event) {
         if (request.busy()) return true;
+        if (event.key() == 'L') { toggleExposure(); return true; }
         if (event.key() == 'R') { equipment(); return true; }
         if (event.key() == 'O') {
             var config = MinemoriesClient.config();
@@ -265,6 +287,7 @@ final class RearScreen extends Screen {
             output(target, -1);
             return true;
         }
+        if (e.button() == 2 && target == RearLayout.Button.LIVE) { toggleExposure(); return true; }
         if (e.button() == 1 && target == RearLayout.Button.LIVE) {
             var point = shot.point((x - live.x()) / live.w(), (y - live.y()) / live.h(), live.w() / (double) live.h());
             if (point != shot) {
@@ -379,7 +402,7 @@ final class RearScreen extends Screen {
             case SIZE -> shot.drive() == Shot.Drive.SINGLE ? "尺寸  HD / UHD / 4320p" : "多帧尺寸  HD / UHD";
             case GEAR -> "左键或 R 打开器材面板";
             case SHUTTER -> camera.frames() == 0 ? "左键或回车装卷" : "左键或回车拍摄 · " + shot.drive().title;
-            default -> shot.width() + "×" + shot.height() + " · 右键选焦 · O 方向";
+            default -> "右键选焦 · L/中键锁曝光 · O 方向";
         };
         g.centeredText(font, info, width / 2, y - 13, hover == null ? DIM : GOLD);
         var optics = camera.profile().optics();

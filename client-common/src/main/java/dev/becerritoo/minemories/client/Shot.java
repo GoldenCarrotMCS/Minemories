@@ -5,7 +5,20 @@ import dev.becerritoo.minemories.common.PhotoProfile;
 import org.joml.Matrix4f;
 
 /** 一个背屏快门的不可变参数。u/v 相对于成片，左上角为原点。 */
-record Shot(Format format, int scale, Drive drive, double u, double v, int lock) {
+record Shot(Format format, int scale, Drive drive, double u, double v, int lock, Double aeLock) {
+    Shot(Format format, int scale, Drive drive, double u, double v, int lock) {
+        this(format, scale, drive, u, v, lock, null);
+    }
+    Shot exposure(Double stops) {
+        if (stops != null && (!Double.isFinite(stops) || Math.abs(stops) > 2))
+            throw new IllegalArgumentException("无效锁定曝光");
+        return new Shot(format, scale, drive, u, v, lock, stops);
+    }
+    double correction(double live) { return aeLock == null ? live : aeLock; }
+    static boolean canLock(PhotoProfile profile) {
+        return profile.optics().mode() != dev.becerritoo.minemories.common.Optics.Mode.M
+                && profile.settings().meter() != CaptureSettings.Meter.OFF;
+    }
     enum Format {
         WIDE("16:9", 1920, 1080), STILL("3:2", 1620, 1080), CLASSIC("4:3", 1440, 1080),
         SQUARE("1:1", 1080, 1080), PORTRAIT("2:3", 1080, 1620), VERTICAL("3:4", 1080, 1440), TALL("9:16", 1080, 1920);
@@ -34,12 +47,12 @@ record Shot(Format format, int scale, Drive drive, double u, double v, int lock)
         int count = drive == Drive.SINGLE ? 3 : 2;
         int index = large() ? 2 : scale - 1;
         int next = 1 << Math.floorMod(index + step, count);
-        return new Shot(format, next, drive, u, v, lock);
+        return new Shot(format, next, drive, u, v, lock, aeLock);
     }
     Shot driveStep(int step) {
         if (large()) return this;
         var modes = Drive.values();
-        return new Shot(format, scale, modes[Math.floorMod(drive.ordinal() + step, modes.length)], u, v, lock);
+        return new Shot(format, scale, modes[Math.floorMod(drive.ordinal() + step, modes.length)], u, v, lock, aeLock);
     }
     int width() { return scale * format.w; }
     int height() { return scale * format.h; }
@@ -53,9 +66,9 @@ record Shot(Format format, int scale, Drive drive, double u, double v, int lock)
     }
     Shot point(double x, double y, double aspect) {
         double a = .5 + (x - .5) / spanX(aspect), b = .5 + (y - .5) / spanY(aspect);
-        return a < 0 || a > 1 || b < 0 || b > 1 ? this : new Shot(format, scale, drive, a, b, -1);
+        return a < 0 || a > 1 || b < 0 || b > 1 ? this : new Shot(format, scale, drive, a, b, -1, aeLock);
     }
-    Shot locked(int dm) { return new Shot(format, scale, drive, u, v, dm); }
+    Shot locked(int dm) { return new Shot(format, scale, drive, u, v, dm, aeLock); }
     PhotoProfile focused(PhotoProfile p) {
         var s = p.settings();
         if (lock < 0 || s.focus() != CaptureSettings.Focus.AFS) return p;

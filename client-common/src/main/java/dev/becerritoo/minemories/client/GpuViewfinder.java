@@ -83,13 +83,15 @@ public final class GpuViewfinder {
             return;
         }
         var source = client.gameRenderer.mainRenderTarget();
-        ViewfinderMeter.render(source, client.gui.screen() instanceof RearScreen screen ? screen.shot() : null);
+        Shot shot = client.gui.screen() instanceof RearScreen screen ? screen.shot() : null;
+        ViewfinderMeter.render(source, shot);
         if (unavailable) return;
         try {
             var sample = ViewfinderMeter.sample();
             var profile = status.profile();
+            double live = sample == null ? 0 : sample.correction();
             draw(source, projection, profile, client.gui.screen() instanceof RearScreen rear ? rear.layout() : null,
-                    sample == null ? 0 : sample.correction(),
+                    shot == null ? live : shot.correction(live),
                     CameraAimController.focusSnapshot().target(profile.settings()), CameraAimController.display() == 0);
         } catch (RuntimeException failure) {
             unavailable = true;

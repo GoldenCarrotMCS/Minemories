@@ -46,7 +46,8 @@ final class PhotoLab {
         if (raw != null) {
             double scale = proofScale(raw.width(), raw.height());
             int w = Math.max(1, (int) (raw.width() * scale)), h = Math.max(1, (int) (raw.height() * scale));
-            double correction = profile.settings().correction(raw, source.shot().u(), source.shot().v());
+            double correction = source.shot().aeLock() != null ? source.shot().aeLock()
+                : profile.settings().correction(raw, source.shot().u(), source.shot().v());
             var small = raw.reduce(w, h);
             var original = PhotoProfile.CLEAR.developLinear(small, 0);
             var optical = optics(source, raw, profile);
@@ -73,7 +74,8 @@ final class PhotoLab {
 
     // 单帧保留原始 PNG 路径。曝光在景深、畸变前测量。
     private static double prepare(PhotoData source, BufferedImage image, PhotoProfile profile) {
-        double correction = profile.settings().correction(image, source.shot().u(), source.shot().v());
+        double correction = source.shot().aeLock() != null ? source.shot().aeLock()
+                : profile.settings().correction(image, source.shot().u(), source.shot().v());
         if (source.plane() != null && image.getWidth() >= 5 && image.getHeight() >= 5) {
             var field = source.plane().field(image.getWidth(), image.getHeight());
             profile.optics().focus(image, field, profile.settings(), source.shot().u(), source.shot().v());
@@ -114,7 +116,7 @@ final class PhotoLab {
         var data = source.exposure();
         if (data != null) {
             var s = data.shot();
-            var shot = new Shot(s.format(), s.scale(), s.drive(), 1 - s.u(), 1 - s.v(), s.lock());
+            var shot = new Shot(s.format(), s.scale(), s.drive(), 1 - s.u(), 1 - s.v(), s.lock(), s.aeLock());
             short[] raw = data.linear(), rotated = null;
             if (raw != null) {
                 rotated = new short[raw.length];
@@ -140,7 +142,8 @@ final class PhotoLab {
             double correction = prepare(source, image, profile);
             profile.developCapture(image, correction);
         } else {
-            double correction = profile.settings().correction(raw, source.shot().u(), source.shot().v());
+            double correction = source.shot().aeLock() != null ? source.shot().aeLock()
+                : profile.settings().correction(raw, source.shot().u(), source.shot().v());
             image = profile.developLinear(optics(source, raw, profile), correction);
         }
         return encode(image, source, null, source.exposure());

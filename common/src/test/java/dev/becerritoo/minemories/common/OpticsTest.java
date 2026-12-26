@@ -6,6 +6,18 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class OpticsTest {
+    @Test void depthAndSafeShutterFollowLensGeometry() {
+        var lens = Optics.dial(50, Optics.Mode.A, 2, 2, 0);
+        assertEquals(60, lens.handHeldSpeed());
+        assertEquals(250, Optics.dial(200, Optics.Mode.AUTO, 2, 2, 0).handHeldSpeed());
+        var range = lens.depthRange(3);
+        assertEquals(20.8833, range.hyperfocal(), .001);
+        assertTrue(range.contains(3));
+        assertTrue(range.near() > 2 && range.far() < 4);
+        assertTrue(Double.isInfinite(lens.depthRange(range.hyperfocal()).far()));
+        assertEquals(range.hyperfocal() - .05, lens.depthRange(Double.POSITIVE_INFINITY).near(), .001);
+        assertTrue(lens.depthRange(0).near() > 0);
+    }
     @Test void studioLensesKeepFocalLengthsWithoutCroppingOutsideTheFrame() {
         for (int mm : new int[]{24, 28, 35, 40, 55, 70, 100, 200}) {
             var lens = Optics.dial(mm, Optics.Mode.AUTO, 2, 2, 0);

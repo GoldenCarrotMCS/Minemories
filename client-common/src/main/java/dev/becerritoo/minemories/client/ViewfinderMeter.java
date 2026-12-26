@@ -175,6 +175,9 @@ public final class ViewfinderMeter {
         int x0 = (w - cw) / 2, y0 = (h - ch) / 2;
         double correction = shot == null ? profile.settings().correction(frame)
                 : profile.settings().correction(frame.getSubimage(x0, y0, cw, ch), shot.u(), shot.v());
+        if (shot != null && profile.optics().mode() == dev.becerritoo.minemories.common.Optics.Mode.M)
+            correction = profile.settings().reading(frame.getSubimage(x0, y0, cw, ch), shot.u(), shot.v());
+        else if (shot != null) correction = shot.correction(correction);
         profile.developPreview(frame, correction);
         int[] bins = new int[32];
         boolean[] highlights = new boolean[32 * 18];

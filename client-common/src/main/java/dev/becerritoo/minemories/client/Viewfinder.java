@@ -87,6 +87,7 @@ public final class Viewfinder {
         boolean editing = CameraAimController.editing() && profile != null && state != null;
         if (editing) dialPanel(profile, state);
         if (CameraAimController.rearActive(client)) {
+            if (shot != null && profile != null) rearGuide(shot, profile, sample, target, focus.measured(), display);
             if (tooClose) label("过近 · 最近 " + distance(near), 4, h == g.guiHeight() ? 26 : 4, WARN);
             if (display != 2 && sample != null && w >= 240 && h >= 145) histogram(sample);
             return;
@@ -205,6 +206,56 @@ public final class Viewfinder {
             if (sample != null) meter += " " + (sample.correction() > 0 ? "+" : "") + Math.round(sample.correction() * 10) / 10.0;
             label(meter, 6, cy + 25, MINT);
         }
+    }
+
+    private void rearGuide(Shot shot, PhotoProfile profile, ViewfinderMeter.Sample sample,
+                           double target, double measured, int display) {
+        boolean full = h == g.guiHeight();
+        int bottom = h - (full ? 41 : 18);
+        var lens = profile.optics();
+        if (display == 2) {
+            if (shot.aeLock() != null) label("AE-L", w - 43, bottom, GOLD);
+            return;
+        }
+        int available = w - (w >= 240 && h >= 145 ? 85 : 10);
+        String meter = null;
+        if (shot.aeLock() != null) meter = "AE-L " + ev(shot.aeLock());
+        else if (lens.mode() == Optics.Mode.M) {
+            meter = profile.settings().meter() == CaptureSettings.Meter.OFF ? "M · 请开启测光"
+                    : sample == null ? "M · 测光中" : "M " + ev(profile.exposureStops(0) - sample.correction());
+        } else if (sample != null && profile.settings().meter() != CaptureSettings.Meter.OFF)
+            meter = profile.settings().meter().label + " " + ev(sample.correction());
+        boolean slow = shot.drive() == Shot.Drive.SLOW || shot.drive() == Shot.Drive.TRAIL;
+        if (slow || lens.denominator() < lens.handHeldSpeed()) {
+            String hint = slow ? "建议固定机位" : "建议 1/" + lens.handHeldSpeed() + "s";
+            rightLabel(hint, bottom - 15, WARN, available);
+        }
+        if (meter != null) rightLabel(meter, bottom, shot.aeLock() != null ? GOLD : WHITE, available);
+        if (target <= 0 || h < 100) return;
+        var range = lens.depthRange(target);
+        boolean manual = profile.settings().focus() == CaptureSettings.Focus.MF;
+        String guide = "景深约 " + meters(range.near()) + "–" + meters(range.far()) + "m";
+        if (manual && measured > 0) guide = (range.contains(measured) ? "范围内" :
+                measured < range.near() ? "调近" : "调远") + " · " + guide;
+        int top = full ? 26 : 4;
+        rightLabel(guide, top, manual && measured > 0 && !range.contains(measured) ? GOLD : MINT, w - 10);
+        if (h >= 135) rightLabel("超焦距 " + meters(range.hyperfocal()) + "m", top + 15, DIM, w - 10);
+    }
+
+    private void rightLabel(String text, int y, int color, int available) {
+        int width = font.width(text) + 9;
+        if (width <= available) label(text, w - width - 4, y, color);
+    }
+
+    private static String ev(double value) {
+        double rounded = Math.round(value * 10) / 10.0;
+        return (rounded > 0 ? "+" : "") + rounded + " EV";
+    }
+
+    private static String meters(double value) {
+        if (!Double.isFinite(value)) return "∞";
+        return value < 10 ? Double.toString(Math.round(value * 100) / 100.0)
+                : Double.toString(Math.round(value * 10) / 10.0);
     }
 
     private void pitch(int angle) {
