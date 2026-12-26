@@ -21,7 +21,7 @@ final class ClipCapture {
     private final ClipWriter writer;
     private final ClipTimeline timeline;
     private boolean timedOut, missedTail;
-    private final Readback[] buffers = new Readback[2];
+    private final Readback[] buffers = new Readback[3];
     private TextureTarget target;
     private int first, pending, last = -1;
 
@@ -123,7 +123,7 @@ final class ClipCapture {
             }
         }
         if (timeline.expired(now)) { stop(); return; }
-        int slot = timeline.slot(now);
+        int slot = timeline.captureSlot(now);
         drain();
         if (slot <= last || pending == buffers.length || !writer.hasSpace()) return;
         if (target == null) target = new TextureTarget("MIRA 1080p", WIDTH, HEIGHT, GpuFormat.RGBA8_UNORM, null);

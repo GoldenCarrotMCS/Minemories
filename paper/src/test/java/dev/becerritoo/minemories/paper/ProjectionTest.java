@@ -28,17 +28,47 @@ class ProjectionTest {
     }
 
     @Test void realTimeClockSkipsLateFramesAndEndsOrLoopsExactlyAtDuration() {
-        assertEquals(0, Video.index(124_999_999, 240, false));
-        assertEquals(1, Video.index(125_000_000, 240, false));
-        assertEquals(239, Video.index(29_999_999_999L, 240, false));
-        assertEquals(-1, Video.index(30_000_000_000L, 240, false));
-        assertEquals(3, Video.index(30_375_000_000L, 240, true));
+        for (int fps : new int[]{8, 24, 60}) {
+            var clock = new Video.Clock(fps, fps * 30, 0, false, false);
+            assertEquals(clock, Video.Clock.decode(Video.decode(clock.encode(id))));
+            assertEquals(0, clock.frame(0));
+            assertEquals(fps * 30 - 1, clock.frame(29_999_999_999L));
+            assertEquals(-1, clock.frame(30_000_000_000L));
+            assertEquals(0, new Video.Clock(fps, fps * 30, 600_000_000_000L, false, true).frame(0));
+        }
+        var clock = new Video.Clock(60, 1800, -1_000_000_000L, false, false);
+        assertEquals(-1, clock.frame(999_999_999L));
+        assertEquals(0, clock.frame(1_016_666_666L));
+        assertEquals(1, clock.frame(1_016_666_667L));
+        assertEquals(630, new Video.Clock(60, 1800, 10_500_000_000L, true, false).frame(5_000_000_000L));
+        assertEquals(31, ProjectionService.bufferEnd(0, 1800, 60, false));
+        assertEquals(1800, ProjectionService.bufferEnd(1799, 1800, 60, false));
+        assertEquals(1830, ProjectionService.bufferEnd(1799, 1800, 60, true));
+        assertEquals(1800, Video.decode(Video.signal(Video.BEGIN_60, id, 1800)).value());
+        assertThrows(IllegalArgumentException.class, () -> Video.signal(Video.BEGIN_60, id, 1801));
+        assertThrows(IllegalArgumentException.class, () -> Video.signal(Video.BEGIN_24, id, 721));
+        assertThrows(IllegalArgumentException.class, () -> new Video.Clock(8, 241, 0, false, false));
+        assertThrows(IllegalArgumentException.class, () -> new Video.Clock(30, 60, 0, false, false));
+    }
+
+    @Test void oldServerFilesRemainEightFps(@TempDir Path folder) throws Exception {
+        var clip = new VideoLibrary.Clip(UUID.randomUUID(), id);
+        var jpeg = Video.jpeg(new BufferedImage(Video.WIDTH, Video.HEIGHT, BufferedImage.TYPE_INT_RGB));
+        try (var out = new java.io.DataOutputStream(java.nio.file.Files.newOutputStream(folder.resolve(clip.name())))) {
+            out.writeInt(0x4d4d5601);
+            out.writeInt(1);
+            out.writeInt(jpeg.length);
+            out.write(jpeg);
+        }
+        var movie = new VideoLibrary(folder).load(clip);
+        assertEquals(8, movie.fps());
+        assertArrayEquals(jpeg, movie.frames()[0]);
     }
 
     @Test void onlyOrderedCompleteClipsSurviveRestart(@TempDir Path folder) throws Exception {
         var library = new VideoLibrary(folder);
         var clip = new VideoLibrary.Clip(UUID.randomUUID(), id);
-        var upload = new VideoLibrary.Upload(id, 2);
+        var upload = new VideoLibrary.Upload(id, 2, 60);
         byte[] jpeg = Video.jpeg(new BufferedImage(Video.WIDTH, Video.HEIGHT, BufferedImage.TYPE_INT_RGB));
         assertFalse(upload.add(new Video(Video.UPLOAD, UUID.randomUUID(), 0, jpeg)));
         assertFalse(upload.add(new Video(Video.UPLOAD, id, 1, jpeg)));
@@ -49,8 +79,9 @@ class ProjectionTest {
         library.save(clip, upload);
         var restarted = new VideoLibrary(folder);
         assertEquals(clip, restarted.scan().get(id));
-        assertEquals(2, restarted.load(clip).length);
-        assertEquals(Video.WIDTH, Video.read(restarted.load(clip)[0]).getWidth());
+        assertEquals(60, restarted.load(clip).fps());
+        assertEquals(2, restarted.load(clip).frames().length);
+        assertEquals(Video.WIDTH, Video.read(restarted.load(clip).frames()[0]).getWidth());
         restarted.delete(clip);
         upload.frames[1] = new byte[]{1, 2, 3};
         assertThrows(IOException.class, () -> library.save(clip, upload));

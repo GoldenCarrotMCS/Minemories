@@ -20,20 +20,27 @@ class ProjectionCopyTest {
         Path source;
         try (var writer = new MjpegAvi(directory, () -> Long.MAX_VALUE)) {
             byte[] red = frame(Color.RED), blue = frame(Color.BLUE);
-            for (int i = 0; i < 24; i++) assertTrue(writer.append(i < 12 ? red : blue));
+            for (int i = 0; i < 60; i++) assertTrue(writer.append(i < 30 ? red : blue));
             assertTrue(ProjectionCopy.choices(directory).isEmpty());
             source = writer.finish();
         }
         Files.writeString(directory.resolve("other.avi"), "unsupported");
         assertEquals(List.of(source), ProjectionCopy.choices(directory));
         byte[] original = Files.readAllBytes(source);
-        byte[][] images = ProjectionCopy.convert(source);
+        var movie = ProjectionCopy.convert(source);
+        assertEquals(60, movie.fps());
+        byte[][] images = movie.frames();
         assertEquals(Video.FPS, images.length);
         for (int i = 0; i < images.length; i++) {
             Color c = new Color(Video.read(images[i]).getRGB(100, 100));
-            assertTrue((i < 4 ? c.getRed() : c.getBlue()) > 240);
+            assertTrue((i < 30 ? c.getRed() : c.getBlue()) > 240);
         }
         assertArrayEquals(original, Files.readAllBytes(source));
+        original[132] = 24;
+        Files.write(source, original);
+        var legacy = ProjectionCopy.convert(source);
+        assertEquals(24, legacy.fps());
+        assertEquals(60, legacy.frames().length);
         original[216] ^= 1;
         Files.write(source, original);
         assertThrows(IOException.class, () -> ProjectionCopy.convert(source));

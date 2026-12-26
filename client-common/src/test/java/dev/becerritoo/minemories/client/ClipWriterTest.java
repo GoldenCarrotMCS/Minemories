@@ -41,15 +41,15 @@ class ClipWriterTest {
 
     @Test
     void usesWallTimeAndLimitsDurationToThirtySeconds() {
-        assertEquals(0, ClipTimeline.elapsedFrames(41_666_666L));
-        assertEquals(1, ClipTimeline.elapsedFrames(41_666_667L));
+        assertEquals(0, ClipTimeline.elapsedFrames(16_666_666L));
+        assertEquals(1, ClipTimeline.elapsedFrames(16_666_667L));
         assertEquals(1, ClipTimeline.durationFrames(1));
-        assertEquals(1, ClipTimeline.durationFrames(41_666_666L));
-        assertEquals(2, ClipTimeline.durationFrames(41_666_667L));
-        assertEquals(24, ClipTimeline.durationFrames(1_000_000_000L));
-        assertEquals(719, ClipTimeline.elapsedFrames(29_999_999_999L));
-        assertEquals(720, ClipTimeline.elapsedFrames(30_000_000_000L));
-        assertEquals(720, ClipTimeline.durationFrames(Long.MAX_VALUE));
+        assertEquals(1, ClipTimeline.durationFrames(16_666_666L));
+        assertEquals(2, ClipTimeline.durationFrames(16_666_667L));
+        assertEquals(60, ClipTimeline.durationFrames(1_000_000_000L));
+        assertEquals(1799, ClipTimeline.elapsedFrames(29_999_999_999L));
+        assertEquals(1800, ClipTimeline.elapsedFrames(30_000_000_000L));
+        assertEquals(1800, ClipTimeline.durationFrames(Long.MAX_VALUE));
     }
 
     @Test
@@ -75,33 +75,33 @@ class ClipWriterTest {
             for (int i = 0; i < rgba.capacity(); i += 4) rgba.put(i, (byte) 255);
             assertTrue(writer.offer(1, rgba));
             for (int i = 0; i < rgba.capacity(); i += 4) rgba.putInt(i, 0x0000ffff);
-            assertTrue(writer.offer(12, rgba));
-            assertFalse(writer.offer(720, rgba));
+            assertTrue(writer.offer(30, rgba));
+            assertFalse(writer.offer(1800, rgba));
         } finally {
-            writer.stop(24);
-            writer.stop(25);
+            writer.stop(60);
+            writer.stop(61);
         }
         var result = writer.result.get(10, TimeUnit.SECONDS);
-        assertEquals(24, result.frames());
-        assertEquals(22, result.repeated());
+        assertEquals(60, result.frames());
+        assertEquals(58, result.repeated());
         assertFalse(result.storageFull());
         var video = ByteBuffer.wrap(Files.readAllBytes(result.path())).order(ByteOrder.LITTLE_ENDIAN);
         assertEquals("RIFF", tag(video, 0));
         assertEquals(video.limit() - 8, video.getInt(4));
         assertEquals("AVI ", tag(video, 8));
-        assertEquals(24, video.getInt(48));
+        assertEquals(60, video.getInt(48));
         assertEquals(1, video.getInt(56));
         assertEquals(WIDTH, video.getInt(64));
         assertEquals(HEIGHT, video.getInt(68));
         assertEquals("MJPG", tag(video, 112));
         assertEquals(1, video.getInt(128));
         assertEquals(FPS, video.getInt(132));
-        assertEquals(24, video.getInt(140));
+        assertEquals(60, video.getInt(140));
         assertEquals("movi", tag(video, 220));
         int idx = 220 + video.getInt(216);
         assertEquals("idx1", tag(video, idx));
-        assertEquals(24 * 16, video.getInt(idx + 4));
-        for (int n : new int[]{0, 11, 12, 23}) {
+        assertEquals(60 * 16, video.getInt(idx + 4));
+        for (int n : new int[]{0, 29, 30, 59}) {
             int entry = idx + 8 + 16 * n;
             int chunk = 220 + video.getInt(entry + 8);
             assertEquals("00dc", tag(video, chunk));
@@ -111,8 +111,41 @@ class ClipWriterTest {
             assertEquals(WIDTH, image.getWidth());
             assertEquals(HEIGHT, image.getHeight());
             int rgb = image.getRGB(100, 100);
-            assertTrue(n < 12 ? (rgb >> 16 & 255) > 240 : (rgb & 255) > 240);
+            assertTrue(n < 30 ? (rgb >> 16 & 255) > 240 : (rgb & 255) > 240);
         }
+    }
+
+    @Test void sixtyDistinctFramesStayInOrderThroughRecordingAndProjection() throws Exception {
+        var writer = new ClipWriter(folder, CaptureOrientation.NORMAL, () -> Long.MAX_VALUE);
+        try {
+            writer.ready.get(10, TimeUnit.SECONDS);
+            var rgba = ByteBuffer.allocate(WIDTH * HEIGHT * 4);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+            for (int i = 0; i < 60; i++) {
+                java.util.Arrays.fill(rgba.array(), (byte) (i * 4));
+                while (!writer.hasSpace() && System.nanoTime() < deadline && !writer.result.isDone()) Thread.sleep(1);
+                assertTrue(writer.offer(i, rgba));
+            }
+        } finally { writer.stop(60); }
+        var result = writer.result.get(10, TimeUnit.SECONDS);
+        assertEquals(60, result.frames());
+        assertEquals(0, result.repeated());
+        var movie = ProjectionCopy.convert(result.path());
+        assertEquals(60, movie.fps());
+        assertEquals(60, movie.frames().length);
+        var buffer = new PlaybackBuffer(java.util.UUID.randomUUID(), Runnable::run);
+        buffer.sync(new dev.becerritoo.minemories.common.Video.Clock(60, 60, 0, false, false), 0);
+        for (int i = 0; i < 60; i += 3) {
+            for (int n = i; n < i + 3; n++) buffer.offer(n, movie.frames()[n]);
+            for (int n = i; n < i + 3; n++) {
+                long time = (n * 1_000_000_000L + 59) / 60;
+                var pixels = buffer.poll(time);
+                assertNotNull(pixels);
+                assertEquals(n * 4, pixels[0] & 255, 1);
+                assertNull(buffer.poll(time));
+            }
+        }
+        assertTrue(buffer.expired(2_500_000_000L));
         // 仅供 CI 使用独立解码器验证，样片不进入发行包。
         var directory = Files.createDirectories(Path.of("build", "verification"));
         Files.copy(result.path(), directory.resolve("mira.avi"), StandardCopyOption.REPLACE_EXISTING);
@@ -139,7 +172,7 @@ class ClipWriterTest {
                 assertEquals(elapsed == 0 ? 28 : elapsed == pan.duration() / 2 ? 70 : 40, sample.zoomMm());
                 java.util.Arrays.fill(rgba.array(), (byte) Math.round((sample.yaw() - 170) * 12));
                 int slot = timeline.slot(start + elapsed);
-                if (slot == 117) {
+                if (slot == 294) {
                     // 模拟按停止时最后一张已提交，下一帧才读回。
                     timeline.stop(start + pan.duration(), slot);
                     assertTrue(timeline.awaitTail(start + pan.duration() + 50_000_000L, 1));
@@ -150,17 +183,17 @@ class ClipWriterTest {
             writer.stop(timeline.frames());
         }
         var result = writer.result.get(10, TimeUnit.SECONDS);
-        assertEquals(120, result.frames());
+        assertEquals(300, result.frames());
         assertFalse(result.allBlack(), "首帧黑色不代表整段都是黑色");
-        assertEquals(117, result.repeated());
+        assertEquals(297, result.repeated());
         var video = ByteBuffer.wrap(Files.readAllBytes(result.path())).order(ByteOrder.LITTLE_ENDIAN);
         int index = 220 + video.getInt(216);
-        for (int slot : new int[]{0, 59, 60, 116, 117, 119}) {
+        for (int slot : new int[]{0, 149, 150, 293, 294, 299}) {
             int entry = index + 8 + 16 * slot;
             int chunk = 220 + video.getInt(entry + 8);
             var image = ImageIO.read(new ByteArrayInputStream(video.array(), chunk + 8, video.getInt(chunk + 4)));
             int gray = image.getRGB(20, 20) & 255;
-            assertEquals(slot < 60 ? 0 : slot < 117 ? 120 : 240, gray, 2);
+            assertEquals(slot < 150 ? 0 : slot < 294 ? 120 : 240, gray, 2);
         }
     }
 

@@ -14,7 +14,7 @@ import java.util.function.LongSupplier;
 
 /** 单视频流 AVI 1.0。逐帧写入，只有索引常驻内存。写完头和索引后才公开成片。 */
 final class MjpegAvi implements AutoCloseable {
-    static final int WIDTH = 1920, HEIGHT = 1080, FPS = 24, LIMIT = 30 * FPS;
+    static final int WIDTH = 1920, HEIGHT = 1080, FPS = 60, LIMIT = 30 * FPS;
     static final long RESERVE = 128L << 20;
     private static final int HEADER = 224;
     private static final DateTimeFormatter NAME = DateTimeFormatter.ofPattern("'MIRA_'yyyy-MM-dd_HH.mm.ss");

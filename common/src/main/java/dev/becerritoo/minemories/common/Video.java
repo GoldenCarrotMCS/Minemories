@@ -11,22 +11,72 @@ import javax.imageio.stream.MemoryCacheImageOutputStream;
 /** 协议 6 的可选扩展。一次只传一张有限尺寸的 JPEG，不传文件名、路径或 AVI。 */
 public record Video(int kind, UUID id, int value, byte[] image) {
     public static final int HELLO = 24, ACCESS = 25, BEGIN = 26, READY = 27, UPLOAD = 28,
-            FRAME = 29, STOP = 30, RESULT = 31;
-    public static final int WIDTH = 320, HEIGHT = 180, FPS = 8, MAX = FPS * 30, BYTES = Protocol.CHUNK_BYTES;
+            FRAME = 29, STOP = 30, RESULT = 31,
+            SUBSCRIBE = 32, BEGIN_24 = 33, BEGIN_60 = 34, CLOCK = 35, BUFFER = 36;
+    public static final int WIDTH = 320, HEIGHT = 180, FPS = 60, MAX = FPS * 30, BYTES = Protocol.CHUNK_BYTES;
     private static final int HEADER = 20;
     public static final UUID NONE = new UUID(0, 0);
 
     public Video {
         boolean valid = switch (kind) {
-            case HELLO, READY, STOP -> value == 0;
+            case HELLO, SUBSCRIBE, READY, STOP -> value == 0;
             case ACCESS, RESULT -> value == 0 || value == 1;
-            case BEGIN -> value >= 1 && value <= MAX;
-            case UPLOAD, FRAME -> value >= 0 && value < MAX;
+            case BEGIN, BEGIN_24, BEGIN_60 -> validCount(value, rate(kind));
+            case CLOCK -> value >= 1 && value <= MAX && image != null && image.length == 10;
+            case UPLOAD, FRAME, BUFFER -> value >= 0 && value < MAX;
             default -> false;
         };
         if (!valid || id == null || image == null || image.length > BYTES
-                || (kind == UPLOAD || kind == FRAME) != (image.length > 0))
+                || (kind == UPLOAD || kind == FRAME || kind == BUFFER || kind == CLOCK) != (image.length > 0))
             throw new IllegalArgumentException("短片消息越界");
+    }
+
+    public static int rate(int kind) {
+        return switch (kind) {
+            case BEGIN -> 8;
+            case BEGIN_24 -> 24;
+            case BEGIN_60 -> 60;
+            default -> throw new IllegalArgumentException("无效短片上传");
+        };
+    }
+
+    public static boolean validCount(int count, int fps) {
+        return (fps == 8 || fps == 24 || fps == 60) && count > 0 && count <= fps * 30;
+    }
+
+    public record Movie(int fps, byte[][] frames) {
+        public Movie {
+            if (!validCount(frames.length, fps)) throw new IllegalArgumentException("无效短片");
+        }
+    }
+
+    /** 以纳秒锚定播放位置，负值为开播前的预缓冲期。 */
+    public record Clock(int fps, int count, long position, boolean paused, boolean loop) {
+        public Clock {
+            if (!validCount(count, fps) || position < -1_000_000_000L || position > 601_000_000_000L)
+                throw new IllegalArgumentException("无效放映时钟");
+        }
+
+        public byte[] encode(UUID wall) {
+            var body = ByteBuffer.allocate(10).put((byte) fps)
+                    .put((byte) ((paused ? 1 : 0) | (loop ? 2 : 0))).putLong(position);
+            return new Video(CLOCK, wall, count, body.array()).encode();
+        }
+
+        public static Clock decode(Video packet) {
+            if (packet.kind != CLOCK) throw new IllegalArgumentException();
+            var body = ByteBuffer.wrap(packet.image);
+            int fps = body.get(), flags = body.get();
+            if ((flags & ~3) != 0) throw new IllegalArgumentException();
+            return new Clock(fps, packet.value, body.getLong(), (flags & 1) != 0, (flags & 2) != 0);
+        }
+
+        public int frame(long sinceSync) {
+            long nanos = paused ? position : position + sinceSync;
+            if (nanos < 0) return -1;
+            int slot = slot(nanos, fps);
+            return loop ? slot % count : slot < count ? slot : -1;
+        }
     }
 
     public static byte[] signal(int kind, UUID id, int value) {
@@ -76,8 +126,8 @@ public record Video(int kind, UUID id, int value, byte[] image) {
         } finally { writer.dispose(); }
     }
 
-    public static int index(long elapsedNanos, int frames, boolean loop) {
-        long frame = Math.max(0L, elapsedNanos) / (1_000_000_000L / FPS);
-        return loop ? (int) (frame % frames) : frame >= frames ? -1 : (int) frame;
+    // 先乘后除，避免 60 Hz 的非整数帧周期在循环时积累误差。
+    public static int slot(long nanos, int fps) {
+        return (int) (Math.clamp(nanos, 0L, 602_000_000_000L) * fps / 1_000_000_000L);
     }
 }

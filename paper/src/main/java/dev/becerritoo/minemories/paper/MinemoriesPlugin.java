@@ -202,7 +202,7 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
         } catch (Protocol.ProtocolException ignored) {
             return;
         }
-        if (opcode >= Video.HELLO && opcode <= Video.RESULT) {
+        if (opcode >= Video.HELLO && opcode <= Video.BUFFER) {
             if (projections != null) projections.receive(player, payload);
         } else if (opcode == Protocol.WALL_REQUEST || opcode == Protocol.PRINT_REQUEST) {
             if (cameras != null && assets != null) cameras.wall.transfers.request(player, payload, assets);

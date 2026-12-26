@@ -1,0 +1,87 @@
+package dev.becerritoo.minemories.client;
+
+import dev.becerritoo.minemories.common.Video;
+import java.io.IOException;
+import java.util.LinkedHashMap;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+
+/** 收包线程只安排解码，渲染线程按时钟取图，不等待未完成的任务。 */
+final class PlaybackBuffer {
+    private static final int CAPACITY = 40;
+    final UUID wall;
+    private final LinkedHashMap<Integer, CompletableFuture<int[]>> images = new LinkedHashMap<>();
+    private Video.Clock clock;
+    private long received;
+    private int displayed = -1;
+
+    private final java.util.concurrent.Executor executor;
+
+    PlaybackBuffer(UUID wall) { this(wall, java.util.concurrent.ForkJoinPool.commonPool()); }
+
+    PlaybackBuffer(UUID wall, java.util.concurrent.Executor executor) {
+        this.wall = wall;
+        this.executor = executor;
+    }
+
+    void sync(Video.Clock update, long now) {
+        if (clock != null && (clock.fps() != update.fps() || clock.count() != update.count())) clear();
+        if (clock != null && !clock.paused() && !update.paused() && clock.loop() == update.loop()) {
+            // 小幅网络抖动不应让画面跳回上一帧。大幅偏差、中途加入和控制操作直接校时。
+            long predicted = clock.position() + now - received;
+            long error = update.position() - predicted;
+            if (Math.abs(error) < 100_000_000L) {
+                update = new Video.Clock(update.fps(), update.count(),
+                        Math.max(-1_000_000_000L, predicted + error / 8), false, update.loop());
+            }
+        }
+        clock = update;
+        received = now;
+    }
+
+    boolean expired(long now) { return clock == null || now - received >= 2_500_000_000L; }
+
+    void offer(int index, byte[] jpeg) {
+        if (clock == null || index < 0 || index >= clock.count() || images.containsKey(index)) return;
+        if (images.size() == CAPACITY) {
+            var oldest = images.firstEntry();
+            if (!oldest.getValue().isDone()) return;
+            images.pollFirstEntry();
+        }
+        images.put(index, CompletableFuture.supplyAsync(() -> {
+            try {
+                var image = Video.read(jpeg);
+                return image.getRGB(0, 0, Video.WIDTH, Video.HEIGHT, null, 0, Video.WIDTH);
+            } catch (IOException | RuntimeException invalid) { return null; }
+        }, executor));
+    }
+
+    int[] poll(long now) {
+        if (expired(now)) return null;
+        int target = clock.frame(now - received);
+        if (target < 0) return null;
+        // 低帧率显示器可以直接跳过已过期的帧，但绝不提前显示下一帧。
+        for (int lag = 0; lag < Math.min(clock.count(), 8); lag++) {
+            int index = target - lag;
+            if (index < 0) {
+                if (!clock.loop()) break;
+                index += clock.count();
+            }
+            if (index == displayed) break;
+            var job = images.get(index);
+            if (job == null || !job.isDone() || job.isCompletedExceptionally()) continue;
+            var pixels = job.getNow(null);
+            if (pixels == null) continue;
+            displayed = index;
+            return pixels;
+        }
+        return null;
+    }
+
+    void clear() {
+        for (var task : images.values()) task.cancel(false);
+        images.clear();
+        clock = null;
+        displayed = -1;
+    }
+}

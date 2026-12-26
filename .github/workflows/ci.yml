@@ -34,7 +34,7 @@ jobs:
           ffprobe -v error -count_frames -show_streams -of json fabric/build/verification/mira.avi |
             jq -e '(.streams | length) == 1 and (.streams[0] |
               .codec_name == "mjpeg" and .width == 1920 and .height == 1080 and
-              .r_frame_rate == "24/1" and .nb_read_frames == "24" and (.duration | tonumber) == 1)'
+              .r_frame_rate == "60/1" and .nb_read_frames == "60" and (.duration | tonumber) == 1)'
 
       - name: 检查发行文件是否齐全
         shell: bash

@@ -17,17 +17,17 @@ class ClipTimelineTest {
         assertEquals(0, clock.slot(ready));
         assertFalse(clock.expired(ready + 29_999_999_999L));
         assertTrue(clock.expired(ready + 30_000_000_000L));
-        clock.stop(ready + 31_000_000_000L, 719);
-        assertEquals(720, clock.frames());
+        clock.stop(ready + 31_000_000_000L, 1799);
+        assertEquals(1800, clock.frames());
     }
 
     @Test
     void cancellationAndTimeoutDoNotCreateFrames() {
-        var cancelled = new ClipTimeline(72, 0);
+        var cancelled = new ClipTimeline(180, 0);
         cancelled.stop(100, -1);
         assertFalse(cancelled.start(200, true));
         assertEquals(0, cancelled.frames());
-        var slow = new ClipTimeline(72, 0);
+        var slow = new ClipTimeline(180, 0);
         assertTrue(slow.expired(10_000_000_000L));
         assertFalse(slow.start(10_000_000_000L, true));
         slow.stop(10_000_000_000L, -1);
@@ -36,15 +36,25 @@ class ClipTimelineTest {
 
     @Test
     void tailWaitIsBoundedAndDoesNotExtendTheClip() {
-        var clock = new ClipTimeline(72, 0);
+        var clock = new ClipTimeline(180, 0);
         assertTrue(clock.start(0, true));
-        clock.stop(1_000_000_000L, 24);
+        clock.stop(1_000_000_000L, 60);
         assertTrue(clock.awaitTail(1_499_999_999L, 1));
         assertFalse(clock.awaitTail(1_500_000_000L, 1));
         assertFalse(clock.awaitTail(1_000_000_000L, 0));
-        clock.stop(3_000_000_000L, 71);
-        assertEquals(24, clock.slot(3_000_000_000L));
-        assertEquals(25, clock.frames());
+        clock.stop(3_000_000_000L, 179);
+        assertEquals(60, clock.slot(3_000_000_000L));
+        assertEquals(61, clock.frames());
+    }
+
+    @Test void jitterAroundVsyncDoesNotDropEveryOtherFrame() {
+        var clock = new ClipTimeline(LIMIT, 0);
+        assertTrue(clock.start(0, true));
+        for (int i = 0; i < LIMIT; i++) {
+            long nanos = i * 1_000_000_000L / FPS + (i % 2 == 0 ? 750_000 : -750_000);
+            assertEquals(i, clock.captureSlot(nanos));
+        }
+        assertEquals(1799, clock.captureSlot(29_999_999_999L));
     }
 
     @Test

@@ -5,7 +5,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import dev.becerritoo.minemories.client.net.NetworkBridge;
 import dev.becerritoo.minemories.common.Video;
-import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.UUID;
@@ -15,16 +14,16 @@ import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
-/** 上传只能从玩家按键启动。播放只保留正在解码的一帧和一张可复用纹理。 */
+/** 上传只能从玩家按键启动。播放使用有界预缓冲和一张可复用纹理。 */
 public final class VideoClient {
     private static final Identifier NAME = Identifier.fromNamespaceAndPath("minemories", "projection");
     private static DynamicTexture texture;
-    private static UUID showing, decoding;
-    private static CompletableFuture<BufferedImage> next;
-    private static long expires, hello;
+    private static UUID showing;
+    private static PlaybackBuffer playback;
+    private static long hello;
     private static VideoClient sending;
     private final UUID transfer = UUID.randomUUID();
-    private final CompletableFuture<byte[][]> copy;
+    private final CompletableFuture<Video.Movie> copy;
     private final RearScreen owner;
     private int index;
     private boolean requested, ready;
@@ -55,18 +54,21 @@ public final class VideoClient {
             return;
         }
         if (!copy.isDone()) return;
-        byte[][] images = copy.join();
+        var movie = copy.join();
+        byte[][] images = movie.frames();
         if (!requested) {
             requested = true;
             deadline = System.nanoTime() + 10_000_000_000L;
-            if (!NetworkBridge.cameraControl(Video.signal(Video.BEGIN, transfer, images.length))) fail("上传请求发送失败");
-        } else if (ready && index < images.length) {
+            if (!NetworkBridge.cameraControl(Video.signal(movie.fps() == 60 ? Video.BEGIN_60 : Video.BEGIN_24, transfer, images.length))) fail("上传请求发送失败");
+        }
+        // 限制上行至每 tick 3 帧。完整的 30 秒片段按正常游戏速度约需 30 秒上传。
+        for (int n = 0; ready && n < 3 && index < images.length; n++) {
             if (!NetworkBridge.cameraControl(new Video(Video.UPLOAD, transfer, index, images[index]).encode())) {
                 fail("短片传输中断");
                 return;
             }
             index++;
-            if (Minecraft.getInstance().gui.screen() == owner && (index % 20 == 0 || index == images.length))
+            if (Minecraft.getInstance().gui.screen() == owner && (index % 60 == 0 || index == images.length))
                 owner.warn("上传放映副本 " + index + " / " + images.length);
         }
     }
@@ -95,20 +97,26 @@ public final class VideoClient {
                     sending = null;
                 } else if (sending.requested && !sending.ready) {
                     sending.ready = true;
-                    sending.deadline = System.nanoTime() + 60_000_000_000L;
+                    sending.deadline = System.nanoTime() + 110_000_000_000L;
                 }
             }
             case Video.STOP -> {
-                if (packet.id().equals(showing)) showing = null;
-                if (packet.id().equals(decoding)) next = null;
+                if (playback != null && playback.wall.equals(packet.id())) clear(Minecraft.getInstance());
             }
-            case Video.FRAME -> {
-                if (next != null || Minecraft.getInstance().level == null) return;
-                decoding = packet.id();
-                next = CompletableFuture.supplyAsync(() -> {
-                    try { return Video.read(packet.image()); }
-                    catch (IOException invalid) { return null; }
-                });
+            case Video.CLOCK -> {
+                if (Minecraft.getInstance().level == null) return;
+                Video.Clock sync;
+                try { sync = Video.Clock.decode(packet); }
+                catch (IllegalArgumentException invalid) { return; }
+                if (playback == null || !playback.wall.equals(packet.id())) {
+                    if (playback != null) playback.clear();
+                    showing = null;
+                    playback = new PlaybackBuffer(packet.id());
+                }
+                playback.sync(sync, System.nanoTime());
+            }
+            case Video.BUFFER -> {
+                if (playback != null && playback.wall.equals(packet.id())) playback.offer(packet.value(), packet.image());
             }
         }
     }
@@ -118,24 +126,19 @@ public final class VideoClient {
     }
 
     static void clear(Minecraft client) {
-        next = null;
+        if (playback != null) playback.clear();
+        playback = null;
         showing = null;
         hello = 0;
         if (texture != null) client.getTextureManager().release(NAME);
         texture = null;
     }
 
-    static void frame(Minecraft client, long now) {
-        if (now >= expires && texture != null) {
-            client.getTextureManager().release(NAME);
-            texture = null;
-            showing = null;
-        }
-        if (next == null || !next.isDone()) return;
-        var job = next;
-        next = null;
-        if (job.isCompletedExceptionally()) return;
-        var image = job.join();
+    static void frame(Minecraft client) {
+        if (playback == null) return;
+        long nanos = System.nanoTime();
+        if (playback.expired(nanos)) { clear(client); return; }
+        var image = playback.poll(nanos);
         if (image == null) return;
         try {
             if (texture == null) {
@@ -146,17 +149,16 @@ public final class VideoClient {
             }
             NativeImage pixels = texture.getPixels();
             for (int y = 0; y < Video.HEIGHT; y++)
-                for (int x = 0; x < Video.WIDTH; x++) pixels.setPixel(x, y, image.getRGB(x, y));
+                for (int x = 0; x < Video.WIDTH; x++) pixels.setPixel(x, y, image[y * Video.WIDTH + x]);
             texture.upload();
-            showing = decoding;
-            expires = now + 2500;
+            showing = playback.wall;
         } catch (RuntimeException failed) { clear(client); }
     }
 
     static Identifier visible(UUID wall, long now) {
         if (now >= hello) {
             hello = now + 3000;
-            NetworkBridge.cameraControl(Video.signal(Video.HELLO, Video.NONE, 0));
+            NetworkBridge.cameraControl(Video.signal(Video.SUBSCRIBE, Video.NONE, 0));
         }
         return wall.equals(showing) ? NAME : null;
     }

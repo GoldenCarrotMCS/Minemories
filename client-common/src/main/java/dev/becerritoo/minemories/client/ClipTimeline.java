@@ -42,6 +42,12 @@ final class ClipTimeline {
         return started ? Math.min(limit, elapsedFrames((stopped ? stoppedAt : now) - start)) : 0;
     }
 
+    // 选最近的帧位。60 Hz 垂直同步的小幅提前不会被误判为重复帧。
+    int captureSlot(long now) {
+        long elapsed = Math.clamp(now - start, 0L, 30_000_000_000L);
+        return Math.min(limit - 1, (int) ((elapsed * FPS + 500_000_000L) / 1_000_000_000L));
+    }
+
     void stop(long now, int lastSlot) {
         if (stopped) return;
         stopped = true;

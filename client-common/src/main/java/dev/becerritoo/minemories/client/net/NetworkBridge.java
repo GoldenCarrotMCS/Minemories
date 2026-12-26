@@ -231,7 +231,7 @@ public final class NetworkBridge {
         } catch (Protocol.ProtocolException ignored) {
             return;
         }
-        if (opcode >= Video.HELLO && opcode <= Video.RESULT) {
+        if (opcode >= Video.HELLO && opcode <= Video.BUFFER) {
             VideoClient.receive(data);
         } else if (opcode == Protocol.TICKET_RESPONSE) {
             handleTicketResponse(data);

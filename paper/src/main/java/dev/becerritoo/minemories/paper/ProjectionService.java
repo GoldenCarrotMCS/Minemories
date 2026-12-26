@@ -23,6 +23,7 @@ final class ProjectionService {
     private final Map<UUID, Long> deadlines = new HashMap<>(), viewers = new LinkedHashMap<>(),
             cooldown = new HashMap<>(), checks = new HashMap<>();
     private final Set<UUID> deleting = new HashSet<>(), saving = new HashSet<>();
+    private final Set<UUID> buffered = new HashSet<>();
     private boolean ready, closed;
     private Show show;
 
@@ -68,6 +69,10 @@ final class ProjectionService {
         catch (IllegalArgumentException bad) { return; }
         long now = System.nanoTime();
         switch (part.kind()) {
+            case Video.SUBSCRIBE -> {
+                buffered.add(who);
+                viewers.put(who, now + 8_000_000_000L);
+            }
             case Video.HELLO -> {
                 if (part.id().equals(Video.NONE)) viewers.put(who, now + 8_000_000_000L);
                 else if (checks.getOrDefault(who, Long.MIN_VALUE) <= now) {
@@ -77,7 +82,7 @@ final class ProjectionService {
                     send(player, Video.signal(Video.ACCESS, part.id(), allow ? 1 : 0));
                 }
             }
-            case Video.BEGIN -> {
+            case Video.BEGIN, Video.BEGIN_24, Video.BEGIN_60 -> {
                 if (cooldown.getOrDefault(who, Long.MIN_VALUE) > now) return;
                 cooldown.put(who, now + 3_000_000_000L);
                 if (!active(player) || !Access.videoUpload(player)) {
@@ -88,8 +93,8 @@ final class ProjectionService {
                         || clips.values().stream().filter(c -> c.owner().equals(who)).count() >= VideoLibrary.PERSONAL) {
                     result(player, part.id(), false, "短片库已满，请先删除旧片");
                 } else {
-                    uploads.put(who, new Upload(part.id(), part.value()));
-                    deadlines.put(who, now + 45_000_000_000L);
+                    uploads.put(who, new Upload(part.id(), part.value(), Video.rate(part.kind())));
+                    deadlines.put(who, now + 90_000_000_000L);
                     send(player, Video.signal(Video.READY, part.id(), 0));
                 }
             }
@@ -210,9 +215,10 @@ final class ProjectionService {
                 if (host.isOnline()) host.sendMessage("§c加载失败或放映权限已失效。");
                 return;
             }
-            next.frames = frames;
-            next.start = System.nanoTime();
-            host.sendMessage("§a开始放映 · /minemories video pause | resume | loop | stop");
+            next.frames = frames.frames();
+            next.fps = frames.fps();
+            next.start = System.nanoTime() + 1_000_000_000L;
+            host.sendMessage("§a预缓冲 1 秒 · " + next.fps + " FPS · /minemories video pause | resume | loop | stop");
         });
     }
 
@@ -233,27 +239,76 @@ final class ProjectionService {
         });
         Show s = show;
         if (s == null || s.frames == null) return;
-        int frame = Video.index(s.elapsed(now), s.frames.length, s.loop);
-        if (frame < 0 || now - s.created > 600_000_000_000L) { stop(); return; }
-        if (frame == s.last && now - s.sent < 1_000_000_000L) return;
-        if (!permitted(s)) { stop(); return; }
-        s.sent = now;
-        s.last = frame;
-        if (viewers.isEmpty()) return;
-        var data = new Video(Video.FRAME, s.wall, frame, s.frames[frame]).encode();
-        var ids = List.copyOf(viewers.keySet());
-        int remaining = 256 * 1024;
-        for (int i = 0; i < ids.size() && remaining >= data.length; i++) {
-            s.cursor %= ids.size();
-            var viewer = Bukkit.getPlayer(ids.get(s.cursor++));
-            // 观看不要求 use、放映或其他权限。仅向已登录、正在追踪墙贴的模组端发帧。
-            if (viewer == null || !walls.inRange(viewer, s.wall)
-                    || plugin.settings().requireAuthMe() && !plugin.isAuthenticated(viewer)
-                    || walls.visible(viewer, s.wall) == null) continue;
-            send(viewer, data);
-            s.audience.add(viewer.getUniqueId());
-            remaining -= data.length;
+        long elapsed = s.elapsed(now);
+        int slot = Video.slot(elapsed, s.fps);
+        if ((!s.loop && slot >= s.frames.length) || now - s.created > 600_000_000_000L || !permitted(s)) {
+            stop();
+            return;
         }
+        s.streams.keySet().retainAll(viewers.keySet());
+        if (viewers.isEmpty()) return;
+        var ids = List.copyOf(viewers.keySet());
+        int budget = 256 * 1024;
+        for (int i = 0; i < ids.size() && budget >= Video.BYTES + 64; i++) {
+            s.cursor %= ids.size();
+            var id = ids.get(s.cursor++);
+            var viewer = Bukkit.getPlayer(id);
+            var stream = s.streams.computeIfAbsent(id, ignored -> new Stream());
+            if (viewer == null || !walls.inRange(viewer, s.wall)) {
+                s.streams.remove(id);
+                continue;
+            }
+            // 登录、追踪和遮挡按观众检查，观看不要求摄影权限。
+            if (now >= stream.verify) {
+                if (plugin.settings().requireAuthMe() && !plugin.isAuthenticated(viewer)
+                        || walls.visible(viewer, s.wall) == null) {
+                    s.streams.remove(id);
+                    continue;
+                }
+                stream.verify = now + 200_000_000L;
+            }
+            s.audience.add(id);
+            if (!buffered.contains(id)) {
+                // dev.55 客户端仍逐帧显示，节流至原有速率。
+                if (elapsed >= 0 && now >= stream.sync) {
+                    int index = slot % s.frames.length;
+                    var data = new Video(Video.FRAME, s.wall, index % 240, s.frames[index]).encode();
+                    send(viewer, data);
+                    budget -= data.length;
+                    stream.sync = now + (s.paused ? 1_000_000_000L : 125_000_000L);
+                }
+                continue;
+            }
+            if (now >= stream.sync) {
+                var clock = new Video.Clock(s.fps, s.frames.length, elapsed, s.paused, s.loop);
+                var packet = clock.encode(s.wall);
+                send(viewer, packet);
+                budget -= packet.length;
+                stream.sync = now + 500_000_000L;
+            }
+            // 每 tick 可送多帧。慢连接错过的帧不追补，避免持续落后于放映时钟。
+            stream.next = Math.max(slot, stream.next);
+            int end = bufferEnd(slot, s.frames.length, s.fps, s.loop);
+            for (int n = 0; n < 6 && stream.next < end; n++) {
+                int index = stream.next % s.frames.length;
+                byte[] jpeg = s.frames[index];
+                if (budget < jpeg.length + 20) break;
+                var data = new Video(Video.BUFFER, s.wall, index, jpeg).encode();
+                send(viewer, data);
+                budget -= data.length;
+                stream.next++;
+            }
+        }
+    }
+
+    static int bufferEnd(int slot, int count, int fps, boolean loop) {
+        int end = slot + Math.min(count, fps / 2 + 1);
+        return loop ? end : Math.min(count, end);
+    }
+
+    private static final class Stream {
+        long sync, verify;
+        int next;
     }
 
     private void stop() {
@@ -270,12 +325,13 @@ final class ProjectionService {
     void quit(Player player) {
         UUID id = player.getUniqueId();
         viewers.remove(id);
+        buffered.remove(id);
         deadlines.remove(id);
         uploads.remove(id);
         cooldown.remove(id);
         checks.remove(id);
         if (show != null && show.host == player) stop();
-        if (show != null) show.audience.remove(id);
+        if (show != null) { show.audience.remove(id); show.streams.remove(id); }
     }
 
     boolean busy() { return !saving.isEmpty() || !deleting.isEmpty() || !uploads.isEmpty(); }
@@ -294,8 +350,9 @@ final class ProjectionService {
         final Set<UUID> audience = new HashSet<>();
         final long created = System.nanoTime();
         byte[][] frames;
-        long start, sent, offset;
-        int last = -1, cursor;
+        final Map<UUID, Stream> streams = new HashMap<>();
+        long start, offset;
+        int fps, cursor;
         boolean paused, loop;
 
         Show(Player host, Clip clip, UUID wall) {
@@ -306,7 +363,9 @@ final class ProjectionService {
 
         long elapsed(long now) { return offset + (paused ? 0 : now - start); }
         void seek(long now) {
-            offset = elapsed(now) % (frames.length * (1_000_000_000L / Video.FPS));
+            offset = elapsed(now);
+            if (loop && offset > 0) offset = (offset * fps % (frames.length * 1_000_000_000L)) / fps;
+            streams.clear();
             start = now;
         }
     }

@@ -126,7 +126,7 @@ public final class WallPhotos {
             world = client.level;
         }
         now = System.nanoTime() / 1_000_000;
-        VideoClient.frame(client, now);
+        VideoClient.frame(client);
         if (world == null || (PANELS.isEmpty() && pending == null)) return;
         PANELS.values().removeIf(panel -> now - panel.seen > 2000 || (panel.print != null
                 ? !panel.print.alive() : world.getEntity(panel.tag.wall()) == null));

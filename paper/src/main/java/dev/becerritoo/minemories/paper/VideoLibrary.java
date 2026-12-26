@@ -8,7 +8,7 @@ import java.util.*;
 /** 文件名中的作者和编号均由服务器产生。仅在后台线程读取或写入。 */
 final class VideoLibrary {
     static final int PERSONAL = 5, TOTAL = 100;
-    private static final int MAGIC = 0x4d4d5601;
+    private static final int LEGACY = 0x4d4d5601, MAGIC = 0x4d4d5602;
     private final Path folder;
     VideoLibrary(Path folder) { this.folder = folder; }
 
@@ -18,11 +18,13 @@ final class VideoLibrary {
 
     static final class Upload {
         final UUID transfer;
+        final int fps;
         final byte[][] frames;
         private int position;
 
-        Upload(UUID transfer, int count) {
-            if (count < 1 || count > Video.MAX) throw new IllegalArgumentException();
+        Upload(UUID transfer, int count, int fps) {
+            if (!Video.validCount(count, fps)) throw new IllegalArgumentException();
+            this.fps = fps;
             this.transfer = transfer;
             frames = new byte[count][];
         }
@@ -59,6 +61,7 @@ final class VideoLibrary {
         try {
             try (var out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(temp)))) {
                 out.writeInt(MAGIC);
+                out.writeInt(upload.fps);
                 out.writeInt(upload.frames.length);
                 for (byte[] frame : upload.frames) {
                     // 不直接转发客户端提供的 JPEG 或其元数据。
@@ -71,12 +74,14 @@ final class VideoLibrary {
         } finally { Files.deleteIfExists(temp); }
     }
 
-    byte[][] load(Clip clip) throws IOException {
+    Video.Movie load(Clip clip) throws IOException {
         try (var in = new DataInputStream(new BufferedInputStream(
                 Files.newInputStream(folder.resolve(clip.name()), LinkOption.NOFOLLOW_LINKS)))) {
-            if (in.readInt() != MAGIC) throw new IOException("未知短片格式");
+            int magic = in.readInt();
+            if (magic != MAGIC && magic != LEGACY) throw new IOException("未知短片格式");
+            int fps = magic == LEGACY ? 8 : in.readInt();
             int count = in.readInt();
-            if (count < 1 || count > Video.MAX) throw new IOException("无效时长");
+            if (!Video.validCount(count, fps)) throw new IOException("无效时长");
             var frames = new byte[count][];
             for (int i = 0; i < count; i++) {
                 int size = in.readInt();
@@ -85,7 +90,7 @@ final class VideoLibrary {
                 in.readFully(frames[i]);
             }
             if (in.read() != -1) throw new IOException("短片尾部异常");
-            return frames;
+            return new Video.Movie(fps, frames);
         }
     }
 

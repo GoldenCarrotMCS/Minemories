@@ -8,6 +8,8 @@ import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.function.LongSupplier;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
@@ -16,22 +18,29 @@ import javax.imageio.stream.MemoryCacheImageOutputStream;
 
 import static dev.becerritoo.minemories.client.MjpegAvi.*;
 
-/** 渲染线程只交付已就绪的 RGBA 帧。慢磁盘或编码器最多占用三个帧槽。 */
+/** 渲染线程只交付已就绪的 RGBA 帧。慢磁盘或编码器最多占用四个帧槽。 */
 final class ClipWriter {
     record Result(Path path, int frames, int repeated, boolean storageFull, boolean allBlack) { }
-    private record Frame(int slot, byte[] rgba) { }
-    private final ArrayBlockingQueue<byte[]> free = new ArrayBlockingQueue<>(3);
-    private final ArrayBlockingQueue<Frame> pending = new ArrayBlockingQueue<>(4);
+    private record Frame(int slot, Future<Encoded> encoded) { }
+    private record Encoded(byte[] source, byte[] jpeg, boolean black) { }
+    private static final int SLOTS = 4;
+    private final java.util.concurrent.ExecutorService codecs = Executors.newFixedThreadPool(
+            Math.min(2, Runtime.getRuntime().availableProcessors()), Thread.ofPlatform().daemon().name("MIRA JPEG ", 0).factory());
+    private final CaptureOrientation orientation;
+    private volatile boolean checkBlack = true;
+    private final ArrayBlockingQueue<byte[]> free = new ArrayBlockingQueue<>(SLOTS);
+    private final ArrayBlockingQueue<Frame> pending = new ArrayBlockingQueue<>(SLOTS + 1);
     final CompletableFuture<Result> result = new CompletableFuture<>();
     final CompletableFuture<Void> ready = new CompletableFuture<>();
     private boolean stopped;
 
     ClipWriter(Path folder, CaptureOrientation orientation, LongSupplier available) {
+        this.orientation = orientation;
         // 正常退出时让写入线程补完索引。它只接收有界队列，不调用游戏或 GPU 接口。
         Thread.ofPlatform().name("MIRA video").daemon(false).start(() -> {
-            try { result.complete(write(folder, orientation, available)); }
+            try { result.complete(write(folder, available)); }
             catch (Throwable error) { result.completeExceptionally(error); }
-            finally { ready.complete(null); }
+            finally { codecs.shutdownNow(); ready.complete(null); }
         });
     }
 
@@ -42,7 +51,11 @@ final class ClipWriter {
         byte[] bytes = free.poll();
         if (bytes == null) return false;
         rgba.get(0, bytes);
-        pending.add(new Frame(slot, bytes));
+        try {
+            pending.add(new Frame(slot, codecs.submit(() -> encode(bytes))));
+        } catch (java.util.concurrent.RejectedExecutionException closed) {
+            return false;
+        }
         return true;
     }
 
@@ -52,59 +65,59 @@ final class ClipWriter {
         pending.add(new Frame(Math.clamp(frames, 0, LIMIT), null));
     }
 
-    private Result write(Path folder, CaptureOrientation orientation, LongSupplier available)
-            throws IOException, InterruptedException {
+    private Encoded encode(byte[] rgba) throws IOException {
+        var image = IMAGES.get();
+        boolean black = checkBlack && CapturePixels.allBlack(ByteBuffer.wrap(rgba));
+        convert(rgba, image, orientation);
+        var jpeg = ImageIO.getImageWritersByFormatName("jpeg").next();
+        try {
+            var options = jpeg.getDefaultWriteParam();
+            options.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+            options.setCompressionQuality(.90f);
+            var encoded = new ByteArrayOutputStream(512 << 10);
+            try (var output = new MemoryCacheImageOutputStream(encoded)) {
+                jpeg.setOutput(output);
+                jpeg.write(null, new IIOImage(image, null, null), options);
+            }
+            return new Encoded(rgba, encoded.toByteArray(), black);
+        } finally { jpeg.dispose(); }
+    }
+
+    private static final ThreadLocal<BufferedImage> IMAGES = ThreadLocal.withInitial(
+            () -> new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_3BYTE_BGR));
+
+    private Result write(Path folder, LongSupplier available) throws Exception {
         try (var avi = new MjpegAvi(folder, available)) {
             if (available.getAsLong() <= RESERVE) return new Result(null, 0, 0, true, false);
-            var image = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_3BYTE_BGR);
-            var jpeg = ImageIO.getImageWritersByFormatName("jpeg").next();
-            try {
-                for (int n = 0; n < 3; n++) free.add(new byte[WIDTH * HEIGHT * 4]);
-                ready.complete(null);
-                var options = jpeg.getDefaultWriteParam();
-                options.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
-                options.setCompressionQuality(.90f);
-                var encoded = new ByteArrayOutputStream(512 << 10);
-                int originals = 0;
-                boolean full = false;
-                boolean allBlack = true;
-                byte[] previous = null;
-                while (true) {
-                    var frame = pending.poll(35, java.util.concurrent.TimeUnit.SECONDS);
-                    if (frame == null) break;
-                    if (frame.rgba != null && frame.slot < avi.count()) {
-                        free.add(frame.rgba);
-                        continue;
-                    }
-                    // 用最近的画面补齐缺口，保持实际时长。首帧迟到时向前补齐。
-                    while (previous != null && avi.count() < frame.slot) {
-                        if (!avi.append(previous)) { full = true; break; }
-                    }
-                    if (full || frame.rgba == null) break;
-                    boolean black = allBlack && CapturePixels.allBlack(ByteBuffer.wrap(frame.rgba));
-                    convert(frame.rgba, image, orientation);
-                    free.add(frame.rgba);
-                    encoded.reset();
-                    try (var output = new MemoryCacheImageOutputStream(encoded)) {
-                        jpeg.setOutput(output);
-                        jpeg.write(null, new IIOImage(image, null, null), options);
-                    }
-                    previous = encoded.toByteArray();
-                    int before = avi.count();
-                    do {
-                        if (!avi.append(previous)) { full = true; break; }
-                    } while (avi.count() <= frame.slot);
-                    if (avi.count() > before) {
-                        allBlack = black;
-                        originals++;
-                    }
-                    if (full) break;
+            for (int n = 0; n < SLOTS; n++) free.add(new byte[WIDTH * HEIGHT * 4]);
+            ready.complete(null);
+            int originals = 0;
+            boolean full = false;
+            byte[] previous = null;
+            // 并行转码，按采集顺序写入。写完才还槽位，限制慢盘下的积压。
+            while (true) {
+                var frame = pending.poll(35, java.util.concurrent.TimeUnit.SECONDS);
+                if (frame == null) break;
+                while (previous != null && avi.count() < frame.slot) {
+                    if (!avi.append(previous)) { full = true; break; }
                 }
-                return new Result(avi.count() == 0 ? null : avi.finish(), avi.count(), avi.count() - originals,
-                        full, avi.count() > 0 && allBlack);
-            } finally {
-                jpeg.dispose();
+                if (full || frame.encoded == null) break;
+                var encoded = frame.encoded.get();
+                free.add(encoded.source);
+                if (frame.slot < avi.count()) continue;
+                previous = encoded.jpeg;
+                int before = avi.count();
+                do {
+                    if (!avi.append(previous)) { full = true; break; }
+                } while (avi.count() <= frame.slot);
+                if (avi.count() > before) {
+                    checkBlack &= encoded.black;
+                    originals++;
+                }
+                if (full) break;
             }
+            return new Result(avi.count() == 0 ? null : avi.finish(), avi.count(), avi.count() - originals,
+                    full, avi.count() > 0 && checkBlack);
         }
     }
 

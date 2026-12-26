@@ -288,7 +288,7 @@ final class RearScreen extends Screen {
         if (automatic) pan.begin(false, System.nanoTime());
         var source = minecraft.gameRenderer.mainRenderTarget();
         warn(source.width < MjpegAvi.WIDTH || source.height < MjpegAvi.HEIGHT
-                ? "本地无声 · 当前窗口放大至 1080p" : "本地无声短片 · 1080p 24 FPS");
+                ? "本地无声 · 当前窗口放大至 1080p" : "本地无声短片 · 1080p 60 FPS");
     }
 
     boolean armingPan() { return pan.arming(); }
@@ -420,7 +420,7 @@ final class RearScreen extends Screen {
     }
 
     private void output(RearLayout.Button button, int step) {
-        if (beforeClip != null) { warn("短片固定为 1080p 24 FPS"); return; }
+        if (beforeClip != null) { warn("短片固定为 1080p 60 FPS"); return; }
         if (safe) { warn("兼容拍摄 · 单张 · " + dimensions()); return; }
         if (button == RearLayout.Button.DRIVE && shot.large()) {
             warn("4320p 仅限单张，请先将尺寸切回 HD 或 UHD");
@@ -876,7 +876,7 @@ final class RearScreen extends Screen {
         button(g, layout.aid(0), displayTitle(), mx, my, PANEL);
         button(g, layout.aid(1), gridTitle(), mx, my, PANEL);
         button(g, layout.aid(2), shot.format().title, mx, my, PANEL);
-        button(g, layout.drive(), beforeClip != null ? "24 FPS" : shot.large() ? "仅单张" : shot.drive().title, mx, my, PANEL);
+        button(g, layout.drive(), beforeClip != null ? "60 FPS" : shot.large() ? "仅单张" : shot.drive().title, mx, my, PANEL);
         button(g, layout.size(), beforeClip != null ? "1080p" : safe ? "兼容 HD" : shot.sizeTitle(), mx, my, PANEL);
         for (int i = 0; i < 8; i++) {
             dial(g, layout.dial(false, i), RearLayout.LEFT[i], hover);
