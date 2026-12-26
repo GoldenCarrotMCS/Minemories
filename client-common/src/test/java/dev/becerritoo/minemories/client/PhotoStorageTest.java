@@ -23,6 +23,22 @@ class PhotoStorageTest {
         }
     }
 
+    @Test void metadataKeepsReadableSettingsAndDistinguishesTrackingFromInfinity() {
+        var lens = Optics.dial(35, Optics.Mode.M, 3, 4, 2);
+        var profile = new PhotoProfile(PhotoProfile.Lens.CLEAR, 0, 0, 0, false, lens, FilmStock.PORTRAIT,
+                new CaptureSettings(CaptureSettings.Meter.SPOT, 5500, CaptureSettings.Focus.MF, 0));
+        var photo = new PhotoData(new byte[]{1}, 1, 1, 1L, profile.captureToken("test"));
+        String metadata = PhotoStorage.metadataJson(photo, PhotoProfile.CLEAR);
+        assertTrue(metadata.contains("\"stock\":\"PORTRAIT\",\"meter\":\"SPOT\""));
+        assertTrue(metadata.contains("\"fNumber\":\"F5.6\",\"shutterDenominator\":500"));
+        assertTrue(metadata.contains("\"isoValue\":400,\"handHeldSpeed\":60"));
+        assertTrue(metadata.contains("\"hyperfocalMeters\":7."));
+        assertTrue(metadata.contains("\"focusDm\":0,\"focus\":\"MF\""));
+        assertTrue(metadata.contains("\"focusDm\":null,\"focus\":\"AFC\""));
+        assertFalse(metadata.contains("Infinity"));
+        assertFalse(metadata.contains("NaN"));
+    }
+
     @Test void metadataSeparatesCaptureAndDevelopmentWithoutTokenOrLocation() {
         var photo = new PhotoData(new byte[] {1, 2}, 2, 1, 1234L, "secret-token");
         var selected = new PhotoProfile(PhotoProfile.Lens.CLEAR, -3, 0, 0, false, Optics.STANDARD, FilmStock.INSTANT,

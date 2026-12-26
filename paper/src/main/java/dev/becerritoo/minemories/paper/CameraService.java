@@ -1009,6 +1009,12 @@ final class CameraService implements Listener, AutoCloseable {
 
     boolean isRoll(ItemStack item) { return KIND_ROLL.equals(kind(item)); }
 
+    Optional<PhotoProfile> heldSettings(Player player) {
+        var check = validateCamera(player.getInventory().getItemInMainHand());
+        if (!check.valid()) return Optional.empty();
+        return Optional.of(panel.profile(player, items, store.nextStock(check.record().id())));
+    }
+
     PhotoProfile studioProfile(Player player, UUID camera) {
         return focus(player, panel.profile(player, items, store.nextStock(camera)), player.getEyeLocation(), -1);
     }

@@ -1,5 +1,7 @@
 package dev.becerritoo.minemories.paper;
 
+import dev.becerritoo.minemories.common.CaptureSettings;
+import dev.becerritoo.minemories.common.Optics;
 import dev.becerritoo.minemories.paper.CameraItems.Gear;
 import net.momirealms.craftengine.bukkit.api.CraftEngineFurniture;
 import net.momirealms.craftengine.bukkit.api.event.FurnitureInteractEvent;
@@ -119,7 +121,7 @@ final class Studio implements Listener {
         menu.button(16, icon(items.remote(), "无线快门", "先与已放置的三脚架配对", "携带快门，主手持相机，仅在游戏内交付"), () -> shutter(player));
         menu.button(18, icon(Material.EMERALD, "每周主题", "完成环境主题拍摄领取奖励", "查看进度与领取绿宝石"),
                 () -> cameras.challenges.open(player));
-        menu.button(26, icon(Material.WRITABLE_BOOK, "摄影委托", "接受一份每日拍摄委托", "完成后领取金锭报酬"),
+        menu.button(26, icon(Material.WRITABLE_BOOK, "摄影委托", "每日取景与专业技法，可分别领取", "完成后领取金锭报酬"),
                 () -> cameras.commissions.open(player));
         menu.button(24, icon(items.gear(Gear.DRIVE), "摄影工作室", "布光、多帧快门与好友邀请"), () -> workshop(player));
         menu.button(20, icon(items.focusDial(), "拍摄档案", "主手持照片，查看快门参数与原片编号"), () -> details(player));
@@ -156,9 +158,25 @@ final class Studio implements Listener {
                     p.settings().focusLabel() + " · 测光：" + p.settings().meter().label, p.exposure() + " · " + p.settings().kelvin() + " K"));
             menu.inventory.setItem(16, icon(cameras.items().film(p.stock()), p.stock().label(), "滤镜 · " + p.lens().title,
                     "快门记录不包含拍后调整"));
+            var lens = p.optics();
+            var range = lens.depthRange(p.settings().meters());
+            boolean tracking = p.settings().focus() == CaptureSettings.Focus.AFC;
+            menu.inventory.setItem(20, icon(Material.SPYGLASS, "景深参考 · 服务器测距",
+                    "超焦距约 " + meters(range.hyperfocal()),
+                    tracking ? "AF-C 随画面跟焦" : "对焦距离 " + meters(p.settings().meters()),
+                    tracking ? "未记录最终焦平面" : "清晰范围约 " + meters(range.near()) + " – " + meters(range.far())));
+            menu.inventory.setItem(24, icon(Material.FEATHER, "手持拍摄参考",
+                    "安全快门约 1/" + lens.handHeldSpeed() + " s",
+                    lens.mode() == Optics.Mode.AUTO ? "AUTO 免手震模拟"
+                            : lens.denominator() < lens.handHeldSpeed() ? "慢于参考值，建议固定机位" : "已达到手持参考速度",
+                    "要凝固运动主体，可尝试更快的快门"));
         }
         menu.button(22, icon(Material.ARROW, "返回摄影中心"), () -> home(player));
         player.openInventory(menu.inventory);
+    }
+
+    private static String meters(double value) {
+        return Double.isFinite(value) ? String.format(java.util.Locale.ROOT, "%.2f m", value) : "∞";
     }
 
     private void select(Player player, String title, Predicate<ItemStack> filter, IntConsumer choice) {

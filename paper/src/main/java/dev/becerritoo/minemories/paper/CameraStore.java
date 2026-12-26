@@ -508,12 +508,17 @@ final class CameraStore implements AutoCloseable {
     }
 
     synchronized boolean completeCommission(UUID player, String commissionKey) {
+        return completeCommission(player, commissionKey, System.currentTimeMillis());
+    }
+
+    synchronized boolean completeCommission(UUID player, String commissionKey, long captured) {
         try (Connection db = connect(); PreparedStatement update = db.prepareStatement(
                 "UPDATE photo_commissions SET status=2,completed_at=? WHERE player_uuid=? AND commission_key=? "
-                        + "AND status=1")) {
+                        + "AND status=1 AND accepted_at<=?")) {
             update.setLong(1, System.currentTimeMillis());
             update.setString(2, player.toString());
             update.setString(3, commissionKey);
+            update.setLong(4, captured);
             return update.executeUpdate() == 1;
         } catch (SQLException ex) {
             throw failure("无法完成摄影委托", ex);

@@ -196,6 +196,28 @@ class CameraStoreTest {
     }
 
     @Test
+    void professionalCommissionUsesShutterTimeAndPersistsIndependently() {
+        UUID player = UUID.randomUUID();
+        String pro = "2026-12-25-pro";
+        String daily = "2026-12-25-forest";
+        try (var store = new CameraStore(temporary.toFile())) {
+            assertTrue(store.acceptCommission(player, daily));
+            assertTrue(store.acceptCommission(player, pro));
+            assertFalse(store.completeCommission(player, pro, 1L));
+            assertFalse(store.claimCommission(player, pro));
+            assertTrue(store.completeCommission(player, pro, System.currentTimeMillis()));
+        }
+        try (var store = new CameraStore(temporary.toFile())) {
+            assertFalse(store.commissionState(player, daily).completed());
+            assertFalse(store.completeCommission(player, pro, System.currentTimeMillis()));
+            assertTrue(store.claimCommission(player, pro));
+            assertFalse(store.claimCommission(player, pro));
+            assertTrue(store.completeCommission(player, daily));
+            assertTrue(store.claimCommission(player, daily));
+        }
+    }
+
+    @Test
     void commissionMovesFromAcceptedToCompletedToClaimedOnce() {
         UUID player = UUID.randomUUID();
         try (var store = new CameraStore(temporary.toFile())) {

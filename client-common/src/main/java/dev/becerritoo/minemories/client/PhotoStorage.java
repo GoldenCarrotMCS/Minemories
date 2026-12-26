@@ -75,6 +75,12 @@ final class PhotoStorage {
         return "{\"lens\":\"" + profile.lens().name() + "\",\"mm\":" + optics.mm()
                 + ",\"mode\":\"" + optics.mode() + "\",\"aperture\":" + optics.aperture()
                 + ",\"shutter\":" + optics.shutter() + ",\"iso\":" + optics.iso()
+                + ",\"stock\":\"" + profile.stock() + "\",\"meter\":\"" + profile.settings().meter() + "\""
+                + ",\"fNumber\":\"" + optics.fNumber() + "\",\"shutterDenominator\":" + optics.denominator()
+                + ",\"isoValue\":" + (100 << optics.iso()) + ",\"handHeldSpeed\":" + optics.handHeldSpeed()
+                + ",\"hyperfocalMeters\":" + optics.depthRange(profile.settings().meters()).hyperfocal()
+                + ",\"focusDm\":" + (profile.settings().focus() == dev.becerritoo.minemories.common.CaptureSettings.Focus.AFC
+                        ? "null" : Integer.toString(profile.settings().distance()))
                 + ",\"focus\":\"" + profile.settings().focus() + "\",\"kelvin\":"
                 + profile.settings().kelvin() + ",\"evStops\":" + profile.ev() / 2.0
                 + ",\"warmth\":" + profile.warmth() + ",\"grain\":" + profile.grain()

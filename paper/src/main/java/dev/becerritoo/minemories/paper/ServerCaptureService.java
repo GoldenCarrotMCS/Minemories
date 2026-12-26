@@ -256,6 +256,7 @@ final class ServerCaptureService implements AutoCloseable {
             boolean printed = print && world != null && cameras.deliverPrint(player, location, shot.photoId(),
                     result.mapPixels(), playerName, pending.caption(), shot.stock(), info);
             DeliveryResult status = DeliveryResult.of(print, printed, result.published(), result.delivery(), shot.stock());
+            if (printed || status.success()) cameras.commissions.recordProfessional(pending.playerId(), info);
             if (player != null) player.sendMessage((status.success() ? "§a" : "§e") + status.message());
             plugin.getLogger().info("Render fotográfico de " + playerName + ": "
                     + result.elapsedMillis() + " ms, " + humanBytes(result.imageBytes())
