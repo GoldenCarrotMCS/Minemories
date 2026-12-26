@@ -1,6 +1,7 @@
 package dev.becerritoo.minemories.client;
 
 import dev.becerritoo.minemories.common.PhotoProfile;
+import dev.becerritoo.minemories.common.FilmProcess;
 import dev.becerritoo.minemories.common.LinearRgb;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
@@ -32,11 +33,31 @@ final class PhotoLab {
     /** A 保留未虚化原片，B 以同一原片的测光值处理；每次调参都从干净副本开始。 */
     record Proof(BufferedImage original, BufferedImage focused, LinearRgb linear, double correction) {
         BufferedImage render(PhotoProfile profile) {
-            if (linear != null) return profile.developLinear(linear, correction);
+            return render(profile, FilmProcess.NORMAL);
+        }
+
+        BufferedImage render(PhotoProfile profile, FilmProcess process) {
+            if (linear != null) return profile.developLinear(linear, correction, process);
             var copy = new BufferedImage(focused.getWidth(), focused.getHeight(), BufferedImage.TYPE_INT_RGB);
             copy.setData(focused.getRaster());
-            profile.developCapture(copy, correction);
+            profile.developCapture(copy, correction, process);
             return copy;
+        }
+
+        // 三条试印都取同一中心区域，以便在相同位置比较阴影与高光。
+        BufferedImage strip(PhotoProfile profile) {
+            int w = original.getWidth(), h = original.getHeight();
+            var strip = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+            var g = strip.createGraphics();
+            try {
+                for (var process : FilmProcess.values()) {
+                    int x = process.ordinal() * w / 3, end = (process.ordinal() + 1) * w / 3;
+                    int start = (w - (end - x)) / 2;
+                    var image = render(profile, process);
+                    g.drawImage(image, x, 0, end, h, start, 0, start + end - x, h, null);
+                }
+            } finally { g.dispose(); }
+            return strip;
         }
     }
 
@@ -134,30 +155,35 @@ final class PhotoLab {
             CaptureOrientation.ROTATE_180.correct(field, width, height);
             return field;
         };
-        return encode(image, source, rotatedPlane, data);
+        return encode(image, source, rotatedPlane, data, source.process());
     }
 
     static PhotoData develop(PhotoData source, PhotoProfile profile) {
+        return develop(source, profile, FilmProcess.NORMAL);
+    }
+
+    static PhotoData develop(PhotoData source, PhotoProfile profile, FilmProcess process) {
         if (profile.equals(PhotoProfile.CLEAR)) return source;
+        process = process.forStock(profile.stock());
         var raw = linear(source);
         BufferedImage image;
         if (raw == null) {
             image = decode(source);
             double correction = prepare(source, image, profile);
-            profile.developCapture(image, correction);
+            profile.developCapture(image, correction, process);
         } else {
             double correction = source.shot().aeLock() != null ? source.shot().aeLock()
                 : profile.settings().correction(raw, source.shot().u(), source.shot().v());
-            image = profile.developLinear(optics(source, raw, profile), correction);
+            image = profile.developLinear(optics(source, raw, profile), correction, process);
         }
-        return encode(image, source, null, source.exposure());
+        return encode(image, source, null, source.exposure(), process);
     }
 
-    private static PhotoData encode(BufferedImage image, PhotoData source, DepthPlane plane, Exposure.Result data) {
+    private static PhotoData encode(BufferedImage image, PhotoData source, DepthPlane plane, Exposure.Result data, FilmProcess process) {
         try (var bytes = new ByteArrayOutputStream()) {
             if (!ImageIO.write(image, "png", bytes)) throw new IOException("PNG no disponible");
             return new PhotoData(bytes.toByteArray(), image.getWidth(), image.getHeight(),
-                    source.capturedAtEpochMillis(), source.cameraCaptureToken(), plane, data);
+                    source.capturedAtEpochMillis(), source.cameraCaptureToken(), plane, data, process);
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }

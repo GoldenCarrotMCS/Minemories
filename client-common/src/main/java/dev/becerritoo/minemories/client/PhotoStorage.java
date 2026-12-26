@@ -65,6 +65,7 @@ final class PhotoStorage {
                     + "  \"aeLockEV\": " + photo.shot().aeLock() + ",\n"
                     + "  \"linearUnity\": " + photo.exposure().white() + ",\n"
                     + "  \"focusUV\": [" + photo.shot().u() + "," + photo.shot().v() + "],\n")
+                + "  \"filmProcess\": \"" + photo.process() + "\",\n"
                 + "  \"profile\": " + profileJson(photo.profile()) + ",\n"
                 + "  \"developed\": " + profileJson(selected) + "\n}";
     }

@@ -5,6 +5,7 @@ import dev.becerritoo.minemories.common.PhotoProfile;
 import dev.becerritoo.minemories.common.Optics;
 import dev.becerritoo.minemories.common.Protocol;
 import dev.becerritoo.minemories.common.FilmStock;
+import dev.becerritoo.minemories.common.FilmProcess;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -39,6 +40,36 @@ class PhotoLabTest {
             assertEquals(proof.render(profile).getRGB(32, 32),
                     ImageIO.read(new ByteArrayInputStream(export.pngBytes())).getRGB(32, 32));
             assertTrue(PhotoStorage.metadataJson(export, profile).contains("\"aeLockEV\": -1.0"));
+        }
+    }
+
+    @Test void trialStripsCompareTheSameNegativeWithoutChangingIsoOrRawPixels() throws Exception {
+        var image = new BufferedImage(90, 60, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < 60; y++) for (int x = 0; x < 90; x++) image.setRGB(x, y, x * 0x020202);
+        var bytes = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", bytes);
+        var profile = new PhotoProfile(PhotoProfile.Lens.CLEAR, 0, 0, 0, false, Optics.STANDARD, FilmStock.DAYLIGHT);
+        assertEquals(FilmProcess.NORMAL, FilmProcess.PUSH.forStock(FilmStock.INSTANT));
+        for (boolean multi : new boolean[]{false, true}) {
+            short[] raw = multi ? new short[90 * 60 * 3] : null;
+            if (multi) java.util.Arrays.fill(raw, (short) 6700);
+            var data = new Exposure.Result(multi ? Shot.DEFAULT.driveStep(1) : Shot.DEFAULT, multi ? 2 : 1, 0, raw, 65535);
+            var source = new PhotoData(bytes.toByteArray(), 90, 60, 1, profile.captureToken("film"), null, data);
+            var proof = PhotoLab.proof(source);
+            var strip = proof.strip(profile);
+            int last = 0;
+            for (var process : FilmProcess.values()) {
+                var output = PhotoLab.develop(source, profile, process);
+                int pixel = ImageIO.read(new ByteArrayInputStream(output.pngBytes())).getRGB(45, 30);
+                assertEquals(pixel, strip.getRGB(15 + 30 * process.ordinal(), 30));
+                assertTrue((pixel & 255) > last);
+                last = pixel & 255;
+                assertEquals(profile, output.profile());
+                assertEquals(process, output.process());
+                assertTrue(PhotoStorage.metadataJson(output, profile).contains("\"filmProcess\": \"" + process + "\""));
+            }
+            assertArrayEquals(bytes.toByteArray(), source.pngBytes());
+            if (multi) assertEquals(6700, raw[0]);
         }
     }
 

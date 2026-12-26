@@ -2,6 +2,8 @@ package dev.becerritoo.minemories.client;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.becerritoo.minemories.common.PhotoProfile;
+import dev.becerritoo.minemories.common.FilmProcess;
+import dev.becerritoo.minemories.common.FilmStock;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.util.Arrays;
@@ -26,6 +28,10 @@ final class DarkroomScreen extends Screen {
     private final int[] histogram = new int[64];
     private PhotoProfile profile;
     private PhotoLab.Proof proof;
+    private FilmProcess process;
+    private boolean strip;
+    private Button testPrint;
+    private final Button[] processes = new Button[3];
     private int left, top, w, h, controls;
     private boolean original, registered, busy, loading;
     private String message = "正在加载…";
@@ -37,6 +43,7 @@ final class DarkroomScreen extends Screen {
         this.previous = previous;
         this.caption = caption;
         this.profile = this.initial = profile;
+        process = previous == null ? FilmProcess.NORMAL : previous.process();
     }
 
     @Override protected void init() {
@@ -54,14 +61,32 @@ final class DarkroomScreen extends Screen {
                 (profile.grain() + 1) % 3, profile.vignette()));
         vignette = button("", controls, y + 73, 124, () -> change(profile.ev(), profile.warmth(),
                 profile.grain(), !profile.vignette()));
-        compare = button("", controls, y + 96, 124, () -> { original = !original; update(); });
+        compare = button("", controls, y + 96, 124, () -> { strip = false; original = !original; update(); });
         rotate = button("旋转 180°", controls, y + 119, 68, this::rotate);
         button("重置", controls + 70, y + 119, 54, () -> {
             profile = negative.profile();
+            process = FilmProcess.NORMAL;
+            strip = false;
             original = false;
             update();
         });
         button(previous == null ? "取消" : "返回", left + 10, top + h - 28, 76, this::onClose);
+        if (profile.stock() != FilmStock.INSTANT) {
+            testPrint = button("", left + 90, top + h - 28, 75, () -> {
+                strip = !strip;
+                original = false;
+                update();
+            });
+            int area = controls - left - 28;
+            for (var choice : FilmProcess.values()) {
+                int i = choice.ordinal();
+                processes[i] = button(choice.label, left + 10 + i * area / 3, top + h - 64, area / 3 - 1, () -> {
+                    process = choice;
+                    strip = false;
+                    update();
+                });
+            }
+        }
         apply = button("确认调整", controls, top + h - 28, 124, this::develop);
         update();
         if (proof == null && !loading) {
@@ -108,10 +133,15 @@ final class DarkroomScreen extends Screen {
         compare.setMessage(Component.literal(original ? "B  /  调整效果" : "A  /  查看原片"));
         grain.setMessage(Component.literal("颗粒：" + profile.grain()));
         vignette.setMessage(Component.literal("暗角：" + (profile.vignette() ? "开" : "关")));
-        apply.active = !busy && !original && proof != null;
+        if (testPrint != null) {
+            testPrint.active = !busy && proof != null;
+            testPrint.setMessage(Component.literal(strip ? "退出试印" : "试印 · " + process.label));
+            for (var button : processes) button.visible = strip;
+        }
+        apply.active = !busy && !original && !strip && proof != null;
         rotate.active = !busy && proof != null;
         if (proof == null) return;
-        BufferedImage copy = original ? proof.original() : proof.render(profile);
+        BufferedImage copy = original ? proof.original() : strip ? proof.strip(profile) : proof.render(profile, process);
         int pw = copy.getWidth(), ph = copy.getHeight();
         Arrays.fill(histogram, 0);
         NativeImage pixels = new NativeImage(pw, ph, false);
@@ -152,7 +182,8 @@ final class DarkroomScreen extends Screen {
         rotate.active = false;
         apply.active = false;
         PhotoProfile selected = profile;
-        CompletableFuture.supplyAsync(() -> PhotoLab.develop(negative, selected)).whenComplete((result, error) ->
+        FilmProcess selectedProcess = process;
+        CompletableFuture.supplyAsync(() -> PhotoLab.develop(negative, selected, selectedProcess)).whenComplete((result, error) ->
                 minecraft.execute(() -> {
                     if (minecraft.gui.screen() != this) return;
                     busy = false;
@@ -186,7 +217,7 @@ final class DarkroomScreen extends Screen {
     @Override public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float delta) {
         int center = controls + 62;
         g.centeredText(font, "白平衡  " + profile.settings().kelvin() + " K", (left + controls) / 2, top + 11, GOLD);
-        g.centeredText(font, Component.literal(original ? "A   /   原片" : "B  /  " + profile.stock().title + " · " + profile.lens().title),
+        g.centeredText(font, Component.literal(strip ? "中心试印 · 选下方样张" : original ? "A   /   原片" : "B  /  " + profile.stock().title + " · " + profile.lens().title),
                 center, top + 11, 0xffa5dddc);
         g.centeredText(font, Component.literal(profile.exposure()), center, top + 42, GOLD);
         g.centeredText(font, Component.literal("微调  " + (profile.warmth() > 0 ? "+" : "") + profile.warmth()),
@@ -202,15 +233,18 @@ final class DarkroomScreen extends Screen {
             int x = mid - dw / 2, y = top + 28 + (available - dh) / 2;
             g.fill(x - 1, y - 1, x + dw + 1, y + dh + 1, 0xff776950);
             g.blit(RenderPipelines.GUI_TEXTURED, PROOF, x, y, 0, 0, dw, dh, pw, ph, pw, ph);
+            if (strip) {
+                for (int i = 1; i < 3; i++) g.fill(x + dw * i / 3, y, x + dw * i / 3 + 1, y + dh, GOLD);
+            }
             int peak = Arrays.stream(histogram).max().orElse(1);
-            for (int i = 0; i < 64; i++) {
+            for (int i = 0; !strip && i < 64; i++) {
                 int bar = (int) (24 * Math.sqrt(histogram[i] / (double) peak));
                 int start = left + 10;
                 g.fill(start + i * area / 64, base - bar, start + (i + 1) * area / 64, base,
                         i == 0 || i == 63 ? 0xffef785d : 0xff82b6bb);
             }
         } else g.centeredText(font, Component.literal(message), mid, top + h / 2, 0xffeeeeee);
-        g.text(font, Component.literal(busy ? "正在处理…" : negative.width() + " × " + negative.height()),
+        if (testPrint == null) g.text(font, Component.literal(busy ? "正在处理…" : negative.width() + " × " + negative.height()),
                 left + 92, top + h - 22, GOLD);
         super.extractRenderState(g, mx, my, delta);
     }

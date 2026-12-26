@@ -120,9 +120,13 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
     }
 
     private void develop(BufferedImage image, double meteringCorrection, boolean finishing) {
+        develop(image, meteringCorrection, finishing, FilmProcess.NORMAL);
+    }
+
+    private void develop(BufferedImage image, double meteringCorrection, boolean finishing, FilmProcess process) {
         int width = image.getWidth(), height = image.getHeight();
         // sRGB -> 线性曝光 -> sRGB，查表避免逐像素 pow。
-        double gain = exposureGain(meteringCorrection);
+        double gain = Math.scalb(exposureGain(meteringCorrection), process.stops);
         double[] tone = new double[256];
         for (int i = 0; i < tone.length; i++) {
             double s = i / 255.0;
@@ -139,7 +143,7 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
                 double r = tone[(pixel >> 16) & 255] * whiteBalanceRed();
                 double g = tone[(pixel >> 8) & 255];
                 double b = tone[pixel & 255] * whiteBalanceBlue();
-                row[x] = (pixel & 0xff000000) | finish(r, g, b, x, y, width, dy, falloff, finishing);
+                row[x] = (pixel & 0xff000000) | finish(r, g, b, x, y, width, dy, falloff, finishing, process);
             }
             image.setRGB(0, y, width, 1, row, 0, width);
         }
@@ -147,16 +151,24 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
 
     /** 输入是已经过光学处理、尚未压缩高光的线性底片。最后一步才量化为显示 RGB。 */
     public BufferedImage developLinear(LinearRgb image, double correction) {
+        return developLinear(image, correction, FilmProcess.NORMAL);
+    }
+
+    public BufferedImage developLinear(LinearRgb image, double correction, FilmProcess process) {
         var result = new BufferedImage(image.width(), image.height(), BufferedImage.TYPE_INT_RGB);
         int[] out = ((java.awt.image.DataBufferInt) result.getRaster().getDataBuffer()).getData();
-        renderLinear(image, correction, out);
+        renderLinear(image, correction, out, process.forStock(stock));
         return result;
     }
 
     public void renderLinear(LinearRgb image, double correction, int[] out) {
+        renderLinear(image, correction, out, FilmProcess.NORMAL);
+    }
+
+    private void renderLinear(LinearRgb image, double correction, int[] out, FilmProcess process) {
         int w = image.width(), h = image.height();
         if (out.length != w * h) throw new IllegalArgumentException("输出尺寸不符");
-        double gain = exposureGain(correction) / image.unity();
+        double gain = Math.scalb(exposureGain(correction), process.stops) / image.unity();
         double red = gain * whiteBalanceRed(), blue = gain * whiteBalanceBlue();
         double falloff = vignette ? optics.vignetteStrength() : 0;
         boolean bracket = image.unity() < 65535;
@@ -170,7 +182,7 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
                     double scale = (.65 + .35 * (peak - .65) / (peak - .30)) / peak;
                     r *= scale; g *= scale; b *= scale;
                 }
-                out[i] = 0xff000000 | finish(display(r), display(g), display(b), x, y, w, dy, falloff, true);
+                out[i] = 0xff000000 | finish(display(r), display(g), display(b), x, y, w, dy, falloff, true, process);
             }
         }
     }
@@ -179,7 +191,7 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
         return 255 * (value <= .0031308 ? value * 12.92 : 1.055 * Math.pow(value, 1 / 2.4) - .055);
     }
 
-    private int finish(double r, double g, double b, int x, int y, int width, double dy, double falloff, boolean finishing) {
+    private int finish(double r, double g, double b, int x, int y, int width, double dy, double falloff, boolean finishing, FilmProcess process) {
         double luma = 0.213 * r + 0.715 * g + 0.072 * b;
         switch (lens) {
             case CLEAR -> { }
@@ -203,13 +215,18 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
             case PORTRAIT -> { r = r * 0.95 + 16; g = g * 0.93 + 12; b = b * 0.88 + 11; }
             case MONO -> r = g = b = (r * 0.28 + g * 0.62 + b * 0.10 - 112) * 1.15 + 112;
         }
+        if (process != FilmProcess.NORMAL) {
+            r = (r - 118) * process.contrast + 118;
+            g = (g - 118) * process.contrast + 118;
+            b = (b - 118) * process.contrast + 118;
+        }
         double dx = (x + 0.5) * 2 / width - 1;
         double radius = dx * dx + dy * dy;
         double light = 1 - falloff * radius * radius;
         // 同一位置的颗粒固定，不因 A/B 切换或重复冲洗而闪烁。
         int hash = (x * 0x1f123bb5 ^ y * 0x5f356495);
         hash = (hash ^ (hash >>> 16)) * 0x45d9f3b;
-        double noise = finishing ? (grain + optics.iso() * 0.38) * ((hash >>> 24) - 127.5) / 16 : 0;
+        double noise = finishing ? Math.max(0, grain + optics.iso() * 0.38 + process.grain) * ((hash >>> 24) - 127.5) / 16 : 0;
         return channel(r * light + noise) << 16
                 | channel(g * light + noise) << 8 | channel(b * light + noise);
     }
@@ -224,9 +241,13 @@ public record PhotoProfile(Lens lens, int ev, int warmth, int grain, boolean vig
 
     /** 客户端暗房与全尺寸导出传入同一原始世界帧的测光补偿。 */
     public void developCapture(BufferedImage image, double meteringCorrection) {
+        developCapture(image, meteringCorrection, FilmProcess.NORMAL);
+    }
+
+    public void developCapture(BufferedImage image, double meteringCorrection, FilmProcess process) {
         if (equals(CLEAR)) return;
         optics.applyLensEffects(image);
-        develop(image, meteringCorrection, true);
+        develop(image, meteringCorrection, true, process.forStock(stock));
     }
 
     private static int channel(double value) {
