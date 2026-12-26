@@ -19,7 +19,7 @@ jobs:
           distribution: temurin
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v6
-      - name: 准备 dev.56、dev.57 存档双向兼容测试
+      - name: 准备 dev.56 至 dev.58 存档双向兼容测试
         shell: bash
         run: |
           set -euo pipefail
@@ -34,6 +34,12 @@ jobs:
           git fetch --no-tags --depth=1 origin "$career"
           git show "$career:paper/src/main/$pkg/CameraStore.java" |
             sed 's/CameraStore/Dev57CameraStore/g' > "paper/src/test/$pkg/Dev57CameraStore.java"
+          stable=716572fced8efd6b3d80633fd46e290ee679caa3
+          git fetch --no-tags --depth=1 origin "$stable"
+          git show "$stable:paper/src/main/$pkg/CameraStore.java" |
+            sed -e 's/CameraStore/Dev58CameraStore/g' -e 's/PayoutLedger/Dev58PayoutLedger/g' > "paper/src/test/$pkg/Dev58CameraStore.java"
+          git show "$stable:paper/src/main/$pkg/PayoutLedger.java" |
+            sed -e 's/CameraStore/Dev58CameraStore/g' -e 's/PayoutLedger/Dev58PayoutLedger/g' > "paper/src/test/$pkg/Dev58PayoutLedger.java"
           cp "paper/src/compatTest/$pkg/UpgradeRollbackTest.java" "paper/src/test/$pkg/"
       - name: 测试并构建四个平台和资源包
         env:
@@ -106,9 +112,9 @@ jobs:
           done
           pack="build/release/minemories-resource-pack-${version}.zip"
           test -s "$pack" || { echo "::error::文件缺失或为空：$pack"; exit 1; }
-          for path in items/camera.json items/camera_broken.json models/item/mira_02.json models/item/mira_02_broken.json; do
+          for path in items/camera.json items/camera_broken.json models/item/mira_02.json models/item/mira_02_broken.json models/item/mira_c.json models/item/mira_c_broken.json textures/item/mira_c.png textures/item/mira_c_broken.png; do
             asset="assets/minemories/$path"
-            python3 -m json.tool "resource-pack/$asset" > /dev/null
+            if [[ "$asset" == *.json ]]; then python3 -m json.tool "resource-pack/$asset" > /dev/null; fi
             unzip -p "$pack" "$asset" | cmp - "resource-pack/$asset"
             unzip -p "$ce" "minemories/resourcepack/$asset" | cmp - "resource-pack/$asset"
             for platform in fabric forge neoforge; do
@@ -149,7 +155,7 @@ jobs:
                           inventory.append(f"{path.name}\t{entry}\t{digest}")
           (output / "assets.tsv").write_text("package\tentry\tsha256\n" + "\n".join(inventory) + "\n")
           results = []
-          required = {"PayoutLedgerTest", "ProjectionLoadTest", "CareerTest", "UpgradeRollbackTest", "ProjectionTest", "ClipWriterTest", "AccessTest"}
+          required = {"CameraPanTest", "CameraBodyTest", "CameraServiceTest", "PayoutLedgerTest", "ProjectionLoadTest", "CareerTest", "UpgradeRollbackTest", "ProjectionTest", "ClipWriterTest", "AccessTest"}
           for report in sorted(Path(".").glob("*/build/test-results/test/TEST-*.xml")):
               suite = ET.parse(report).getroot()
               name = suite.attrib["name"].split(".")[-1]

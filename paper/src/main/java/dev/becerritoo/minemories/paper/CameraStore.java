@@ -105,6 +105,8 @@ final class CameraStore implements AutoCloseable {
                     """);
             // 老机身直接获得满电和空卡，原修订号及胶卷关联不变。
             ensureColumn(connection, "cameras", "model", "TEXT NOT NULL DEFAULT 'MIRA_01'");
+            // 旧版只认识 01/02。电影机沿用 02 的电池和卡规格，型号标志单独保留。
+            ensureColumn(connection, "cameras", "cinema", "INTEGER NOT NULL DEFAULT 0");
             ensureColumn(connection, "cameras", "charge", "INTEGER NOT NULL DEFAULT " + CameraBody.STANDARD.charge());
             statement.execute("CREATE TABLE IF NOT EXISTS camera_card (camera_id TEXT NOT NULL, "
                     + "slot INTEGER NOT NULL, photo_id TEXT NOT NULL UNIQUE, stock TEXT NOT NULL, "
@@ -150,18 +152,29 @@ final class CameraStore implements AutoCloseable {
     }
 
     synchronized CameraRecord createCamera(int maxDamage) {
+        return createCamera(maxDamage, CameraBody.Model.MIRA_01);
+    }
+
+    private static String storageModel(CameraBody.Model model) {
+        return (model == CameraBody.Model.MIRA_C ? CameraBody.Model.MIRA_02 : model).name();
+    }
+
+    synchronized CameraRecord createCamera(int maxDamage, CameraBody.Model model) {
         UUID id = UUID.randomUUID();
         long now = System.currentTimeMillis();
         try (Connection connection = connect(); PreparedStatement statement = connection.prepareStatement(
-                "INSERT INTO cameras(id,revision,state,damage,shutter_count,max_damage,created_at,updated_at) "
-                        + "VALUES(?,1,?,0,0,?,?,?)")) {
+                "INSERT INTO cameras(id,revision,state,damage,shutter_count,max_damage,created_at,updated_at,model,charge,cinema) "
+                        + "VALUES(?,1,?,0,0,?,?,?,?,?,?)")) {
             statement.setString(1, id.toString());
             statement.setString(2, ACTIVE);
             statement.setInt(3, maxDamage);
             statement.setLong(4, now);
             statement.setLong(5, now);
+            statement.setString(6, storageModel(model));
+            statement.setInt(7, model.battery);
+            statement.setInt(8, model == CameraBody.Model.MIRA_C ? 1 : 0);
             statement.executeUpdate();
-            return new CameraRecord(id, 1L, ACTIVE, 0, 0, maxDamage);
+            return new CameraRecord(id, 1L, ACTIVE, 0, 0, maxDamage, new CameraBody(model, model.battery, 0));
         } catch (SQLException exception) {
             throw failure("No se pudo crear la cámara", exception);
         }
@@ -349,7 +362,7 @@ final class CameraStore implements AutoCloseable {
                 if (next.equals(current.body())) return rollback(db, Optional.empty());
                 try (var sql = db.prepareStatement("UPDATE cameras SET revision=revision+1,model=?,charge=?,updated_at=? "
                         + "WHERE id=? AND revision=?")) {
-                    sql.setString(1, next.model().name());
+                    sql.setString(1, storageModel(next.model()));
                     sql.setInt(2, next.charge());
                     sql.setLong(3, System.currentTimeMillis());
                     sql.setString(4, id.toString());
@@ -1264,7 +1277,8 @@ final class CameraStore implements AutoCloseable {
                 }
                 return new CameraRecord(id, result.getLong("revision"), result.getString("state"),
                         result.getInt("damage"), result.getInt("shutter_count"), result.getInt("max_damage"),
-                        new CameraBody(CameraBody.Model.valueOf(result.getString("model")),
+                        new CameraBody(result.getInt("cinema") == 1 ? CameraBody.Model.MIRA_C
+                                : CameraBody.Model.valueOf(result.getString("model")),
                                 result.getInt("charge"), result.getInt("used")));
             }
         }

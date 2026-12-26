@@ -7,6 +7,21 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class CameraServiceTest {
+    @Test void cinemaUsesOwnModelDuringWearRepairAndMigration() {
+        var model = CameraBody.Model.MIRA_C;
+        var body = new CameraBody(model, 75, 21);
+        var worn = new CameraStore.CameraRecord(java.util.UUID.randomUUID(), 10, CameraStore.WORN, 64, 93, 64, body);
+        assertEquals("§cMIRA C · 已损坏", CameraService.cameraName(worn));
+        assertEquals("§6MIRA C", CameraService.cameraName(worn.repaired(40)));
+        assertEquals(true, CameraService.defaultCameraName("§6MIRA C"));
+        assertEquals(false, CameraService.defaultCameraName("§6MIRA C · 个人"));
+        var values = List.of("mira_c", "custom");
+        assertEquals(values, CameraService.cameraModelStrings(model, List.of("mira_02", "custom")));
+        assertEquals(values, CameraService.cameraModelStrings(model, values));
+        assertEquals(List.of("mira_02", "custom"), CameraService.cameraModelStrings(CameraBody.Model.MIRA_02, values));
+        assertEquals(body, body.service(CameraBody.Service.UPGRADE));
+    }
+
     @Test void upgradedCameraKeepsCustomNameAndModelOnRepair() {
         var model = CameraBody.Model.MIRA_02;
         var body = new CameraBody(model, 4, 17);

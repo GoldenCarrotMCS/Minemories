@@ -184,7 +184,7 @@ sequenceDiagram
 |位置 / 表|内容与生命周期|
 |---|---|
 |`plugins/Minemories/config.yml`、`bans.yml`、`security.yml`|服务器设置、UUID 封禁、签名密钥；密钥和数据库要同批备份。|
-|`cameras.db` → `cameras`、`rolls`、`camera_card`|相机型号、电量、磨损、快门次数、胶卷和装载顺序。旧机增列时默认 MIRA 01 和 48 格电量。开启机身消耗时，`reserveShot` 在胶卷、修订号与磨损的同一事务内扣电并写入曝光索引。换卡只清该机身的索引。|
+|`cameras.db` → `cameras`、`rolls`、`camera_card`|相机型号、电量、磨损、快门次数、胶卷和装载顺序。旧机增列时默认 MIRA 01 和 48 格电量。MIRA C 使用 `model=MIRA_02`、`cinema=1` 储存，读取时还原为 MIRA_C。旧版维护机身后仍保留独立标志。开启机身消耗时，`reserveShot` 在胶卷、修订号与磨损的同一事务内扣电并写入曝光索引。换卡只清该机身的索引。|
 |`prints`|按 mapId 存 128×128 色板索引、photoId、网格与行列位置。启动时 `restorePrints` 查找地图并安装静态渲染器。地图名称由物品元数据承载。|
 |`pending_tiles`|壁画拼块的待交付 mapId、玩家与标题；背包确认后删除，重新登录时核对未确认的交付。|
 |`photo_renders`|按 photoId 与网格边长存 512、384、256 三档正方形。复制原片会创建新 mapId；放大将所选图切成 128×128 拼块。消耗最后一张登记原片时删除共享放大图。|

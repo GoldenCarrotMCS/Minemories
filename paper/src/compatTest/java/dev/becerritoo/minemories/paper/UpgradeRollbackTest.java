@@ -1,5 +1,6 @@
 package dev.becerritoo.minemories.paper;
 
+import dev.becerritoo.minemories.common.CameraBody;
 import dev.becerritoo.minemories.common.FilmStock;
 import dev.becerritoo.minemories.common.PhotoProfile;
 import dev.becerritoo.minemories.common.Video;
@@ -11,7 +12,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** CI 将 dev.56、dev.57 的原始存储类仅改类名后加入测试源集，读写同一份临时存档。 */
+/** CI 将 dev.56 至 dev.58 的原始存储类仅改类名后加入测试源集，读写同一份临时存档。 */
 class UpgradeRollbackTest {
     @TempDir Path folder;
 
@@ -95,6 +96,36 @@ class UpgradeRollbackTest {
             var replacement = new PayoutLedger.Ticket(UUID.randomUUID(), owner, key, 5);
             assertTrue(current.payouts.reserve(replacement, first.id()));
             assertTrue(current.payouts.resolve(replacement.id(), PayoutLedger.Outcome.PAID, "system"));
+        }
+    }
+
+    @Test void cinemaFallsBackTo02AndKeepsItsIdentityWhenUpgradedAgain() {
+        UUID camera;
+        try (var current = new CameraStore(folder.toFile())) {
+            var cinema = current.createCamera(40, CameraBody.Model.MIRA_C);
+            camera = cinema.id();
+            assertEquals(new CameraBody(CameraBody.Model.MIRA_C, 96, 0), cinema.body());
+            assertEquals(cinema, current.camera(camera).orElseThrow());
+            assertTrue(current.service(camera, cinema.revision(), CameraBody.Service.UPGRADE).isEmpty());
+            var roll = current.createRoll(6);
+            var loaded = current.attach(camera, cinema.revision(), roll.id(), roll.revision(), 1).camera();
+            assertTrue(current.reserveShot(camera, loaded.revision(), true).success());
+        }
+        try (var old = new Dev58CameraStore(folder.toFile())) {
+            var compatible = old.camera(camera).orElseThrow();
+            assertEquals(new CameraBody(CameraBody.Model.MIRA_02, 95, 1), compatible.body());
+            var charged = old.service(camera, compatible.revision(), CameraBody.Service.CHARGE).orElseThrow();
+            assertTrue(old.reserveShot(camera, charged.revision(), true).success());
+        }
+        try (var current = new CameraStore(folder.toFile())) {
+            var cinema = current.camera(camera).orElseThrow();
+            assertEquals(new CameraBody(CameraBody.Model.MIRA_C, 95, 2), cinema.body());
+            assertEquals(4, current.remainingExposures(camera));
+            var cleared = current.service(camera, cinema.revision(), CameraBody.Service.CARD).orElseThrow();
+            assertEquals(new CameraBody(CameraBody.Model.MIRA_C, 95, 0), cleared.body());
+        }
+        try (var old = new Dev58CameraStore(folder.toFile())) {
+            assertEquals(CameraBody.Model.MIRA_02, old.camera(camera).orElseThrow().body().model());
         }
     }
 

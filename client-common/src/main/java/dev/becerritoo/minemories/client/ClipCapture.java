@@ -36,7 +36,7 @@ final class ClipCapture {
         owner = screen;
         timeline = new ClipTimeline(limit, System.nanoTime());
         var folder = client.gameDirectory.toPath().resolve("screenshots/minemories/clips");
-        writer = new ClipWriter(folder, GpuViewfinder.orientation(), folder.toFile()::getUsableSpace);
+        writer = new ClipWriter(folder, GpuViewfinder.orientation(), folder.toFile()::getUsableSpace, screen.framing());
     }
 
     static void begin(Minecraft client, RearScreen screen, CameraPan pan) {

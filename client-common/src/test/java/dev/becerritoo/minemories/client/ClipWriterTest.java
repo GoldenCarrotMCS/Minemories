@@ -21,6 +21,24 @@ import static org.junit.jupiter.api.Assertions.*;
 class ClipWriterTest {
     @TempDir Path folder;
 
+    @Test void cinemaMatteMatchesPreviewAndDoesNotLeakIntoTheNextClip() {
+        var image = new BufferedImage(16, HEIGHT, BufferedImage.TYPE_3BYTE_BGR);
+        byte[] rgba = new byte[16 * HEIGHT * 4];
+        java.util.Arrays.fill(rgba, (byte) 255);
+        assertEquals(20, CinemaFrame.FLAT.inset(HEIGHT));
+        assertEquals(138, CinemaFrame.SCOPE.inset(HEIGHT));
+        assertEquals(CinemaFrame.WIDE, CinemaFrame.SCOPE.next());
+        for (var orientation : CaptureOrientation.values()) {
+            for (var matte : new CinemaFrame[]{CinemaFrame.SCOPE, CinemaFrame.FLAT, CinemaFrame.WIDE}) {
+                ClipWriter.convert(rgba, image, orientation, matte);
+                for (int row = 0; row < HEIGHT; row++) {
+                    int expected = matte.visible((row + .5) / HEIGHT) ? 0xffffff : 0;
+                    assertEquals(expected, image.getRGB(7, row) & 0xffffff);
+                }
+            }
+        }
+    }
+
     @Test void pausedLoopDisplaysClockFrameEvenWhenLaterFramesAreAlreadyDecoded() throws Exception {
         var buffer = new PlaybackBuffer(java.util.UUID.randomUUID(), Runnable::run);
         buffer.sync(new Video.Clock(60, 3, 34_000_000L, true, true), 0L);

@@ -1,4 +1,4 @@
-# Minemories · dev.58 发布复核
+# Minemories · dev.59 发布复核
 
 > NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
 
@@ -9,8 +9,12 @@
 1. 记录当前提交、插件及模组版本，保留同批旧包。先结束放映，等待上传与代拍结束，停服后做一致性备份。包括世界与玩家数据、地图和实体、整个 `plugins/Minemories/`、CraftEngine 内容包及资源包。插件目录含 `security.yml`、`cameras.db` 及存在的 WAL 等伴随文件、配置、封禁记录、`photos/` 和 `clips/`。把密钥、私有媒体和 webhook 配置放在受限位置。客户端另外备份相册、录像与配置。
 2. 在隔离副本核对下载包的 `SHA256SUMS`，替换同批 Paper、客户端与资源文件，避免并存两版。新配置对照合并，勿覆盖旧文件。检查 `camera.server-renderer.publish-to-discord`、`privacy.allow-coordinates` 和 `career`。首次启动在 SQLite 按需新增 `career_results`、`commission_payouts`，保留原委托状态和相机、底片、短片格式。禁止用重新生成的密钥替换旧物品签名密钥。
 3. 执行 `/minemories status`，核对机身数量、余片、旧地图、底片冲洗、领奖状态及视频播放。检查本期奖励、照片交付和网络出口是否符合服规。资料有误、旧机失效或启动报错时先停服保留现场，不继续写入。
-4. 回退目标是 dev.57 或 dev.56。检查 `/minemories payout list`，尽量先完成待核与补领。旧版保留已登记状态，但不显示待核和补领入口，重新升级后才能继续处理。仅程序回退时停服，保留升级后快照并换回原版本全套文件，核对自动发布及坐标开关。dev.56 不展示职业委托，但可保留新增表。若数据库或世界已损坏，按同一时间点恢复世界、玩家、插件数据和密钥，恢复备份将丢失之后的进度。不要单独恢复奖励表或只恢复背包。回退到更早版本须另行验证。
-5. 云端 `UpgradeRollbackTest` 从固定提交 `5b6092e` 提取旧版 CameraStore、VideoLibrary，另从 `20d521a` 提取 dev.57 的 CameraStore，仅修改类名，在临时目录往返读写。涵盖相机、胶卷、底片、委托领取和 60 FPS 副本，复用当前公共库。未启动旧服，也不模拟 Bukkit 物品序列化、物品与数据库同时崩溃恢复或世界回档。发奖首次登记与已领取状态一同提交。背包写入与 SQLite 不能原子提交，异常按[补领流程](GUIDE.md#委托异常补领)核实。
+4. 回退优先选 dev.58。MIRA C 使用新增的 `cameras.cinema` 标记，旧版按 MIRA 02 的容量读写，重新升级后恢复为 MIRA C。回退至 dev.57 或 dev.56 时还需处理发奖记录。检查 `/minemories payout list`，尽量先完成待核与补领。旧版保留已登记状态，但不显示待核和补领入口，重新升级后才能继续处理。仅程序回退时停服，保留升级后快照并换回原版本全套文件，核对自动发布及坐标开关。dev.56 不展示职业委托，但可保留新增表。若数据库或世界已损坏，按同一时间点恢复世界、玩家、插件数据和密钥，恢复备份将丢失之后的进度。不要单独恢复奖励表或只恢复背包。回退到更早版本须另行验证。
+5. 云端 `UpgradeRollbackTest` 从固定提交 `5b6092e` 提取旧版 CameraStore、VideoLibrary，另从 `20d521a` 提取 dev.57 的 CameraStore，以及从 `716572f` 提取 dev.58 的 CameraStore 和 PayoutLedger，仅修改类名，在临时目录往返读写。涵盖相机、胶卷、底片、委托领取和 60 FPS 副本，复用当前公共库。未启动旧服，也不模拟 Bukkit 物品序列化、物品与数据库同时崩溃恢复或世界回档。发奖首次登记与已领取状态一同提交。背包写入与 SQLite 不能原子提交，异常按[补领流程](GUIDE.md#委托异常补领)核实。
+
+## MIRA C 复核
+
+服务器和 Java 客户端使用同批构建，更新 CraftEngine 内容包和服务器资源包。协议 6 保留既有型号序号，新增的型号在旧客户端会被忽略。CI 核对三种模组及两个资源包的模型、正常与破损贴图。独立机身模型和色板随 dev.59 新增。仍需实机检查工作台、手持和背屏外观、按键、权限，以及横屏与窄屏的遮幅构图。录像依然限本地无声 1080p60、最长 30 秒，放映需单独选择副本上传。
 
 ## 放映模拟报告
 

@@ -27,6 +27,7 @@ final class ClipWriter {
     private final java.util.concurrent.ExecutorService codecs = Executors.newFixedThreadPool(
             Math.min(2, Runtime.getRuntime().availableProcessors()), Thread.ofPlatform().daemon().name("MIRA JPEG ", 0).factory());
     private final CaptureOrientation orientation;
+    private final CinemaFrame framing;
     private volatile boolean checkBlack = true;
     private final ArrayBlockingQueue<byte[]> free = new ArrayBlockingQueue<>(SLOTS);
     private final ArrayBlockingQueue<Frame> pending = new ArrayBlockingQueue<>(SLOTS + 1);
@@ -35,7 +36,12 @@ final class ClipWriter {
     private boolean stopped;
 
     ClipWriter(Path folder, CaptureOrientation orientation, LongSupplier available) {
+        this(folder, orientation, available, CinemaFrame.WIDE);
+    }
+
+    ClipWriter(Path folder, CaptureOrientation orientation, LongSupplier available, CinemaFrame framing) {
         this.orientation = orientation;
+        this.framing = framing;
         // 正常退出时让写入线程补完索引。它只接收有界队列，不调用游戏或 GPU 接口。
         Thread.ofPlatform().name("MIRA video").daemon(false).start(() -> {
             try { result.complete(write(folder, available)); }
@@ -68,7 +74,7 @@ final class ClipWriter {
     private Encoded encode(byte[] rgba) throws IOException {
         var image = IMAGES.get();
         boolean black = checkBlack && CapturePixels.allBlack(ByteBuffer.wrap(rgba));
-        convert(rgba, image, orientation);
+        convert(rgba, image, orientation, framing);
         var jpeg = ImageIO.getImageWritersByFormatName("jpeg").next();
         try {
             var options = jpeg.getDefaultWriteParam();
@@ -123,13 +129,22 @@ final class ClipWriter {
 
     /** GPU 读回为自下而上的 RGBA，将行序与相机方向一次合并成 JPEG 的 BGR。 */
     static void convert(byte[] rgba, BufferedImage image, CaptureOrientation orientation) {
+        convert(rgba, image, orientation, CinemaFrame.WIDE);
+    }
+
+    static void convert(byte[] rgba, BufferedImage image, CaptureOrientation orientation, CinemaFrame framing) {
         int width = image.getWidth(), height = image.getHeight();
         byte[] bgr = ((DataBufferByte) image.getRaster().getDataBuffer()).getData();
         boolean rotate = orientation == CaptureOrientation.ROTATE_180;
         boolean flip = !rotate && orientation != CaptureOrientation.FLIP_Y;
         int step = rotate ? -4 : 4;
-        int out = 0;
-        for (int y = 0; y < height; y++) {
+        int inset = framing.inset(height);
+        int out = inset * width * 3;
+        if (out > 0) {
+            java.util.Arrays.fill(bgr, 0, out, (byte) 0);
+            java.util.Arrays.fill(bgr, bgr.length - out, bgr.length, (byte) 0);
+        }
+        for (int y = inset; y < height - inset; y++) {
             int pos = ((flip ? height - 1 - y : y) * width + (rotate ? width - 1 : 0)) * 4;
             for (int x = 0; x < width; x++, pos += step) {
                 bgr[out++] = rgba[pos + 2];

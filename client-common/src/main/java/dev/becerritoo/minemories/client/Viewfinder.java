@@ -70,8 +70,10 @@ public final class Viewfinder {
         }
         mask(fw, fh, shot == null ? 0x39030810 : 0xcb030810);
         if (profile != null && GpuViewfinder.unavailable()) label("GPU 预览不可用", 6, h - 17, WARN);
-        if (display != 2) grid(x, y, fw, fh);
-        corners(x, y, fw, fh, Math.min(13, fh / 5), GOLD);
+        int bar = rear == null ? 0 : rear.framing().inset(fh);
+        if (bar > 0) mask(fw, fh - 2 * bar, 0xff000000);
+        if (display != 2) grid(x, y + bar, fw, fh - 2 * bar);
+        corners(x, y + bar, fw, fh - 2 * bar, Math.min(13, fh / 5), GOLD);
         var focus = CameraAimController.focusSnapshot();
         var settings = profile == null ? CaptureSettings.STANDARD : profile.settings();
         double near = (profile == null ? Optics.STANDARD : profile.optics()).minimumDistance();

@@ -1,5 +1,6 @@
 package dev.becerritoo.minemories.paper;
 
+import dev.becerritoo.minemories.common.CameraBody;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.OfflinePlayer;
@@ -136,7 +137,7 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
             return;
         }
         if (args.length < 3 || args.length > 4) {
-            sender.sendMessage("§e用法： /minemories give <玩家> <camera|roll> [数量]");
+            sender.sendMessage("§e用法： /minemories give <玩家> <camera|cinema|roll> [数量]");
             return;
         }
         var player = Bukkit.getPlayerExact(args[1]);
@@ -144,13 +145,15 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
             sender.sendMessage("§c该玩家当前不在线。");
             return;
         }
-        boolean camera;
+        CameraBody.Model model;
         if (args[2].equalsIgnoreCase("camera") || args[2].equalsIgnoreCase("camara")) {
-            camera = true;
+            model = CameraBody.Model.MIRA_01;
+        } else if (args[2].equalsIgnoreCase("cinema")) {
+            model = CameraBody.Model.MIRA_C;
         } else if (args[2].equalsIgnoreCase("roll") || args[2].equalsIgnoreCase("rollo")) {
-            camera = false;
+            model = null;
         } else {
-            sender.sendMessage("§c类型应为 camera 或 roll。");
+            sender.sendMessage("§c类型应为 camera、cinema 或 roll。");
             return;
         }
         int amount = 1;
@@ -163,8 +166,8 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
                 return;
             }
         }
-        plugin.cameras().give(player, camera, amount);
-        sender.sendMessage("§a已向 " + player.getName() + " 发放 " + amount + (camera ? " 台相机。" : " 卷即时相纸。"));
+        plugin.cameras().give(player, model, amount);
+        sender.sendMessage("§a已向 " + player.getName() + " 发放 " + amount + (model == null ? " 卷即时相纸。" : " 台 " + model.title + "。"));
     }
 
     private void changeBan(CommandSender sender, boolean ban, String[] args) {
@@ -242,7 +245,7 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
         }
         if (args.length == 3 && args[0].equalsIgnoreCase("give")) {
             String prefix = args[2].toLowerCase(Locale.ROOT);
-            return List.of("camera", "roll").stream().filter(value -> value.startsWith(prefix)).toList();
+            return List.of("camera", "cinema", "roll").stream().filter(value -> value.startsWith(prefix)).toList();
         }
         return List.of();
     }

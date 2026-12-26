@@ -19,7 +19,7 @@ public final class CameraAimController {
     private static int heldSlot = -1;
     private static final RearOpening opening = new RearOpening();
     private static ItemStack heldCamera;
-    private static Shot panelShot;
+    private static RearScreen.PanelState panelShot;
     private static int focalLength = 35;
 
     private static volatile Protocol.CameraStatus status;
@@ -228,7 +228,7 @@ public final class CameraAimController {
         }
     }
 
-    static void leavingForPanel(Shot shot) { panelShot = shot.locked(-1).exposure(null); }
+    static void leavingForPanel(RearScreen.PanelState state) { panelShot = state; }
 
     public static void receiveNotice(Protocol.RearNotice notice) {
         var client = Minecraft.getInstance();
@@ -264,7 +264,7 @@ public final class CameraAimController {
             screen.confirm(state);
             client.gui.setScreen(screen);
             if (panelShot != null) {
-                screen.configure(panelShot);
+                screen.restorePanel(panelShot);
                 panelShot = null;
             }
         }

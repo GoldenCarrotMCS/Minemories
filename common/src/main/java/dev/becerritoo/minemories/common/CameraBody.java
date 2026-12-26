@@ -3,7 +3,7 @@ package dev.becerritoo.minemories.common;
 /** 机身按一次实际曝光结算。电量以可拍张数计，存储卡记录本轮曝光索引。 */
 public record CameraBody(Model model, int charge, int used) {
     public enum Model {
-        MIRA_01("MIRA 01", 48, 24), MIRA_02("MIRA 02", 96, 64);
+        MIRA_01("MIRA 01", 48, 24), MIRA_02("MIRA 02", 96, 64), MIRA_C("MIRA C", 96, 64);
 
         public final String title;
         public final int battery, slots;
@@ -37,7 +37,7 @@ public record CameraBody(Model model, int charge, int used) {
         return switch (action) {
             case CHARGE -> new CameraBody(model, model.battery, used);
             case CARD -> new CameraBody(model, charge, 0);
-            case UPGRADE -> model == Model.MIRA_02 ? this : new CameraBody(Model.MIRA_02,
+            case UPGRADE -> model != Model.MIRA_01 ? this : new CameraBody(Model.MIRA_02,
                     charge + Model.MIRA_02.battery - model.battery, used);
         };
     }

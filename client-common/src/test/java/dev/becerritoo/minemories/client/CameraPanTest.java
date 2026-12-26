@@ -6,6 +6,38 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CameraPanTest {
+    @Test void cinemaPlaybackAndRecordingFollowTheSamePaceAcrossWrapAndZoom() {
+        var pan = new CameraPan();
+        pan.edit(true, new Angle(170, 0, 28));
+        pan.insert(new Angle(-170, 10, 40));
+        pan.edit(false, new Angle(-150, 20, 70));
+        assertEquals(CameraPan.Drive.SETTLE, CameraPan.Drive.FREE.step(-1));
+        assertEquals(CameraPan.Drive.FREE, CameraPan.Drive.SETTLE.step(1));
+        pan.cycle(-1);
+        assertEquals(3, pan.seconds());
+        pan.cycle(1);
+        assertEquals(5, pan.seconds());
+        long justBeforeMiddle = 2_400_000_000L;
+        for (var pace : CameraPan.Drive.values()) {
+            pan.begin(true, 0, pace);
+            var frame = pan.sample(justBeforeMiddle);
+            if (pace == CameraPan.Drive.SETTLE) {
+                assertEquals(new Angle(190, 10, 40), frame);
+                assertEquals(frame, pan.sample(2_600_000_000L));
+            } else assertTrue(frame.yaw() < 190);
+            if (pace == CameraPan.Drive.LINEAR) {
+                assertEquals(new Angle(175, 2.5, 31), pan.sample(812_500_000L));
+            }
+            pan.stop();
+            pan.begin(false, 0, pace);
+            assertNull(pan.sample(0));
+            pan.writerReady(777);
+            assertEquals(frame, pan.sample(justBeforeMiddle + 777));
+            assertEquals(new Angle(210, 20, 70), pan.sample(pan.duration() + 777));
+            pan.stop();
+        }
+    }
+
     private static CameraPan route() {
         var pan = new CameraPan();
         pan.edit(true, new Angle(179, -100));

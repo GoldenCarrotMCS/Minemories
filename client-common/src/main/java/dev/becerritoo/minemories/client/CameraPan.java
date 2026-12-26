@@ -6,6 +6,14 @@ import java.util.List;
 
 /** 只在当前背屏保存路径。预览和录制共用单调时钟与同一条曲线。 */
 final class CameraPan {
+    enum Drive {
+        FREE("手动"), SMOOTH("平滑"), LINEAR("匀速"), SETTLE("停靠");
+        final String title;
+        Drive(String title) { this.title = title; }
+        Drive step(int delta) { return values()[Math.floorMod(ordinal() + delta, values().length)]; }
+    }
+
+    private Drive drive = Drive.SMOOTH;
     private enum State { IDLE, PREVIEW, ARMING, RECORDING }
 
     // zoomMm 为零时只转向，保留玩家当前选择的定焦镜头。
@@ -106,19 +114,21 @@ final class CameraPan {
         middle.clear();
     }
 
-    void cycle() {
-        if (!active()) seconds = switch (seconds) {
-            case 3 -> 5;
-            case 5 -> 10;
-            case 10 -> 15;
-            case 15 -> 20;
-            case 20 -> 30;
-            default -> 3;
-        };
+    void cycle() { cycle(1); }
+
+    void cycle(int step) {
+        if (active()) return;
+        var choices = List.of(3, 5, 10, 15, 20, 30);
+        seconds = choices.get(Math.floorMod(choices.indexOf(seconds) + step, choices.size()));
     }
 
     void begin(boolean preview, long now) {
+        begin(preview, now, Drive.SMOOTH);
+    }
+
+    void begin(boolean preview, long now, Drive drive) {
         if (active() || problem() != null) throw new IllegalStateException("运镜未就绪");
+        this.drive = drive;
         // 逐段展开水平角，跨 ±180° 和连续绕行时都在同一条连续曲线上采样。
         path = new Angle[segments() + 1];
         path[0] = from;
@@ -180,7 +190,11 @@ final class CameraPan {
 
     private double curve(double prev, double a, double b, double next, double t) {
         if (a == b) return a;
-        if (path.length == 2) return a + (b - a) * t * t * t * (10 + t * (6 * t - 15));
+        if (drive == Drive.LINEAR) return a + (b - a) * t;
+        // 每段各留 10% 驻留时间，在中间点停车，再平滑起步。
+        if (drive == Drive.SETTLE) t = Math.clamp((t - .1) / .8, 0, 1);
+        if (path.length == 2 || drive == Drive.SETTLE)
+            return a + (b - a) * t * t * t * (10 + t * (6 * t - 15));
         // 等时分段的单调三次 Hermite 插值。同向经过标点时速度连续，反向先减速到零。
         double delta = b - a;
         double left = tangent(a - prev, delta), right = tangent(delta, next - b);

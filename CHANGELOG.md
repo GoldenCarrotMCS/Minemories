@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.2.0-review.1.dev.59]
+
+- Added a separately craftable MIRA C cinema camera with a dedicated model, video-first controls and a photo switch. MIRA 01 and 02 retain recording.
+- Added smooth, linear and stop-at-mark moves, plus optional 1.85:1 and 2.39:1 mattes in previews and saved clips. Existing recording permissions and limits apply.
+- Added dev.58 storage rollback and asset checks. No live playtest or public release.
+
 ## [2.2.0-review.1.dev.58]
 
 - Journal commission payouts. Operators can review interrupted deliveries and authorize the original recipient to recover a reward after midnight. Added `minemories.admin.payout` (OP by default).

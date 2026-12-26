@@ -89,7 +89,7 @@ final class CameraService implements Listener, AutoCloseable {
 
     private final CameraStore store;
     private final ItemSecurity security;
-    private final NamespacedKey cameraRecipe;
+    private final NamespacedKey cameraRecipe, cinemaRecipe;
     private final NamespacedKey rollRecipe;
     private final NamespacedKey kindKey;
     private final NamespacedKey idKey;
@@ -132,6 +132,7 @@ final class CameraService implements Listener, AutoCloseable {
         this.challenges = new WeeklyChallengeService(plugin, store);
         this.commissions = new PhotoCommissionService(plugin, store);
         this.cameraRecipe = key("camera_recipe");
+        this.cinemaRecipe = key("mira_c_recipe");
         this.rollRecipe = key("roll_recipe");
         this.kindKey = key("item_kind");
         this.idKey = key("item_id");
@@ -178,6 +179,7 @@ final class CameraService implements Listener, AutoCloseable {
 
     private void registerRecipes() {
         Bukkit.removeRecipe(cameraRecipe);
+        Bukkit.removeRecipe(cinemaRecipe);
         Bukkit.removeRecipe(rollRecipe);
         EMULSIONS.keySet().forEach(stock -> Bukkit.removeRecipe(key(stock.id)));
         STUDIO_RECIPES.forEach(name -> Bukkit.removeRecipe(key(name)));
@@ -186,7 +188,7 @@ final class CameraService implements Listener, AutoCloseable {
         TINTS.keySet().forEach(lens -> Bukkit.removeRecipe(lensKey(lens)));
         Bukkit.removeRecipe(key("instax_enlargement_recipe"));
 
-        ShapedRecipe camera = new ShapedRecipe(cameraRecipe, cameraTemplate());
+        ShapedRecipe camera = new ShapedRecipe(cameraRecipe, cameraTemplate(CameraBody.Model.MIRA_01));
         camera.shape("GTG", "CSC", "RDL");
         camera.setIngredient('G', Material.GOLD_INGOT);
         camera.setIngredient('T', Material.TINTED_GLASS);
@@ -198,6 +200,17 @@ final class CameraService implements Listener, AutoCloseable {
         camera.setGroup("minemories_camera");
         camera.setCategory(CraftingBookCategory.EQUIPMENT);
         Bukkit.addRecipe(camera);
+
+        var cinema = new ShapedRecipe(cinemaRecipe, cameraTemplate(CameraBody.Model.MIRA_C));
+        cinema.shape("IOI", "DSD", "CRC");
+        cinema.setIngredient('I', Material.IRON_INGOT);
+        cinema.setIngredient('O', Material.OBSERVER);
+        cinema.setIngredient('D', Material.DIAMOND);
+        cinema.setIngredient('S', Material.SPYGLASS);
+        cinema.setIngredient('C', Material.COPPER_INGOT);
+        cinema.setIngredient('R', Material.REDSTONE_BLOCK);
+        cinema.setCategory(CraftingBookCategory.EQUIPMENT);
+        Bukkit.addRecipe(cinema);
 
         ShapedRecipe roll = new ShapedRecipe(rollRecipe, rollTemplate());
         roll.shape("MPM", "IGI", "MRM");
@@ -284,19 +297,20 @@ final class CameraService implements Listener, AutoCloseable {
     }
 
     private void discoverRecipes(Player player) {
-        player.discoverRecipes(List.of(cameraRecipe, rollRecipe, key("tripod")));
+        player.discoverRecipes(List.of(cameraRecipe, cinemaRecipe, rollRecipe, key("tripod")));
         player.discoverRecipes(EMULSIONS.keySet().stream().map(stock -> key(stock.id)).toList());
         player.discoverRecipes(STUDIO_RECIPES.stream().map(this::key).toList());
         player.discoverRecipes(GLASS.keySet().stream().map(mm -> key("prime_" + mm)).toList());
         player.discoverRecipes(TINTS.keySet().stream().map(this::lensKey).toList());
     }
 
-    private ItemStack cameraTemplate() {
+    private ItemStack cameraTemplate(CameraBody.Model model) {
         ItemStack item = items.camera().clone();
         ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName("§6MIRA 01");
+        meta.setDisplayName("§6" + model.title);
+        applyModel(meta, model);
         meta.setLore(List.of(
-                "§7相机 · 合成预览",
+                model == CameraBody.Model.MIRA_C ? "§7电影机 · 录像需模组与授权" : "§7相机 · 合成预览",
                 "§8合成时自动登记",
                 "§8主手持相机，使用 /minemories camera 打开面板"
         ));
@@ -319,8 +333,8 @@ final class CameraService implements Listener, AutoCloseable {
         return item;
     }
 
-    ItemStack createCameraItem() {
-        return cameraItem(store.createCamera(plugin.settings().cameraDurability()), null);
+    private ItemStack createCameraItem(CameraBody.Model model) {
+        return cameraItem(store.createCamera(plugin.settings().cameraDurability(), model), null);
     }
 
     ItemStack createRollItem() {
@@ -338,12 +352,15 @@ final class CameraService implements Listener, AutoCloseable {
 
     static boolean defaultCameraName(String name) {
         return name == null || name.isEmpty() || legacyCameraName(name) || name.equals("§6MIRA 01") || name.equals("§6MIRA 02")
+                || name.equals("§6MIRA C") || name.equals("§cMIRA C · 已损坏")
                 || name.equals("§cMIRA 01 · 已损坏") || name.equals("§cMIRA 02 · 已损坏");
     }
 
     static List<String> cameraModelStrings(CameraBody.Model model, List<String> current) {
         var strings = new ArrayList<>(current);
-        while (!strings.isEmpty() && "mira_02".equals(strings.getFirst())) strings.removeFirst();
+        while (!strings.isEmpty() && ("mira_02".equals(strings.getFirst()) || "mira_c".equals(strings.getFirst())))
+            strings.removeFirst();
+        if (model == CameraBody.Model.MIRA_C) strings.addFirst("mira_c");
         if (model == CameraBody.Model.MIRA_02) strings.addFirst("mira_02");
         return strings;
     }
@@ -352,9 +369,13 @@ final class CameraService implements Listener, AutoCloseable {
         String name = cameraName(record);
         meta.setItemName(name);
         if (defaultCameraName(meta.getDisplayName())) meta.setDisplayName(name);
+        applyModel(meta, record.body().model());
+    }
+
+    private static void applyModel(ItemMeta meta, CameraBody.Model type) {
         // 保留 CE 物品标识和其他组件，只更新资源包读取的型号选择值。
         var model = meta.getCustomModelDataComponent();
-        var strings = cameraModelStrings(record.body().model(), model.getStrings());
+        var strings = cameraModelStrings(type, model.getStrings());
         if (!strings.equals(model.getStrings())) {
             model.setStrings(strings);
             meta.setCustomModelDataComponent(model);
@@ -386,7 +407,10 @@ final class CameraService implements Listener, AutoCloseable {
         lore.add("§7剩余曝光： §f" + exposures);
         lore.add("§7快门次数： §f" + record.shutterCount());
         lore.add("§b" + title + " · " + (plugin.settings().bodyResources() ? body.summary() : "机身消耗关闭"));
-        lore.add("§8器材面板 → 机身 · " + (plugin.settings().bodyResources() ? "充电 / 换卡 / 升级" : "信息与升级"));
+        if (body.model() == CameraBody.Model.MIRA_C) {
+            lore.add("§6电影机 · F 切换照片 · B 宽银幕");
+            lore.add("§7录像需 Java 模组与授权 · 1080p60");
+        } else lore.add("§8器材面板 → 机身 · " + (plugin.settings().bodyResources() ? "充电 / 换卡 / 升级" : "信息与升级"));
         if (CameraStore.WORN.equals(record.state())) {
             lore.add("§c相机已损坏，请在铁砧上使用金锭修复");
         } else {
@@ -452,7 +476,7 @@ final class CameraService implements Listener, AutoCloseable {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onAutomaticCraft(org.bukkit.event.block.CrafterCraftEvent event) {
         var id = event.getRecipe().getKey();
-        if (id.equals(cameraRecipe) || id.equals(rollRecipe)
+        if (id.equals(cameraRecipe) || id.equals(cinemaRecipe) || id.equals(rollRecipe)
                 || EMULSIONS.keySet().stream().anyMatch(stock -> id.equals(key(stock.id)))) event.setCancelled(true);
     }
 
@@ -461,7 +485,8 @@ final class CameraService implements Listener, AutoCloseable {
         if (!(event.getWhoClicked() instanceof Player player) || !(event.getRecipe() instanceof ShapedRecipe recipe)) {
             return;
         }
-        boolean camera = recipe.getKey().equals(cameraRecipe);
+        boolean cinema = recipe.getKey().equals(cinemaRecipe);
+        boolean camera = cinema || recipe.getKey().equals(cameraRecipe);
         boolean roll = recipe.getKey().equals(rollRecipe);
         FilmStock selected = EMULSIONS.keySet().stream().filter(stock -> recipe.getKey().equals(key(stock.id)))
                 .findFirst().orElse(null);
@@ -472,13 +497,24 @@ final class CameraService implements Listener, AutoCloseable {
             event.setCancelled(true);
             return;
         }
+        // 所有机身都以望远镜为载体，不允许配方书误拿已登记的相机作为材料。
+        if (camera) {
+            for (var ingredient : event.getInventory().getMatrix()) {
+                if (ingredient != null && ingredient.getType() == Material.SPYGLASS && !kind(ingredient).isEmpty()) {
+                    event.setCancelled(true);
+                    player.sendMessage("§e请使用普通望远镜，已登记的机身不能作为合成材料。");
+                    return;
+                }
+            }
+        }
         if (!(event.getClick() == org.bukkit.event.inventory.ClickType.LEFT
                 || event.getClick() == org.bukkit.event.inventory.ClickType.RIGHT) || !event.getCursor().getType().isAir()) {
             event.setCancelled(true);
             player.sendMessage("§e请逐件合成相机和胶卷，以完成物品登记。");
             return;
         }
-        event.setCurrentItem(camera ? createCameraItem() : roll ? createRollItem()
+        event.setCurrentItem(camera ? createCameraItem(cinema ? CameraBody.Model.MIRA_C : CameraBody.Model.MIRA_01)
+                : roll ? createRollItem()
                 : rollItem(store.createRoll(selected.frames, selected), null));
     }
 
@@ -2110,9 +2146,9 @@ final class CameraService implements Listener, AutoCloseable {
         return store.stats();
     }
 
-    void give(Player player, boolean camera, int amount) {
+    void give(Player player, CameraBody.Model model, int amount) {
         for (int index = 0; index < amount; index++) {
-            ItemStack item = camera ? createCameraItem() : createRollItem();
+            ItemStack item = model == null ? createRollItem() : createCameraItem(model);
             Map<Integer, ItemStack> remaining = player.getInventory().addItem(item);
             remaining.values().forEach(value -> player.getWorld().dropItemNaturally(player.getLocation(), value));
         }
@@ -2134,6 +2170,7 @@ final class CameraService implements Listener, AutoCloseable {
         wall.close();
         viewer.close();
         Bukkit.removeRecipe(cameraRecipe);
+        Bukkit.removeRecipe(cinemaRecipe);
         Bukkit.removeRecipe(rollRecipe);
         EMULSIONS.keySet().forEach(stock -> Bukkit.removeRecipe(key(stock.id)));
         STUDIO_RECIPES.forEach(name -> Bukkit.removeRecipe(key(name)));
