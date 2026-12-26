@@ -22,15 +22,15 @@ class ClipWriterTest {
 
     @Test
     void usesWallTimeAndLimitsDurationToThirtySeconds() {
-        assertEquals(0, ClipCapture.elapsedFrames(41_666_666L));
-        assertEquals(1, ClipCapture.elapsedFrames(41_666_667L));
-        assertEquals(1, ClipCapture.durationFrames(1));
-        assertEquals(1, ClipCapture.durationFrames(41_666_666L));
-        assertEquals(2, ClipCapture.durationFrames(41_666_667L));
-        assertEquals(24, ClipCapture.durationFrames(1_000_000_000L));
-        assertEquals(719, ClipCapture.elapsedFrames(29_999_999_999L));
-        assertEquals(720, ClipCapture.elapsedFrames(30_000_000_000L));
-        assertEquals(720, ClipCapture.durationFrames(Long.MAX_VALUE));
+        assertEquals(0, ClipTimeline.elapsedFrames(41_666_666L));
+        assertEquals(1, ClipTimeline.elapsedFrames(41_666_667L));
+        assertEquals(1, ClipTimeline.durationFrames(1));
+        assertEquals(1, ClipTimeline.durationFrames(41_666_666L));
+        assertEquals(2, ClipTimeline.durationFrames(41_666_667L));
+        assertEquals(24, ClipTimeline.durationFrames(1_000_000_000L));
+        assertEquals(719, ClipTimeline.elapsedFrames(29_999_999_999L));
+        assertEquals(720, ClipTimeline.elapsedFrames(30_000_000_000L));
+        assertEquals(720, ClipTimeline.durationFrames(Long.MAX_VALUE));
     }
 
     @Test
@@ -108,8 +108,10 @@ class ClipWriterTest {
         pan.begin(false, 0);
         var writer = new ClipWriter(folder, CaptureOrientation.NORMAL, () -> Long.MAX_VALUE);
         long start = 9_000_000_000L;
+        var timeline = new ClipTimeline(pan.seconds() * FPS, 0);
         try {
             writer.ready.get(10, TimeUnit.SECONDS);
+            assertTrue(timeline.start(start, writer.hasSpace()));
             pan.writerReady(start);
             var rgba = ByteBuffer.allocate(WIDTH * HEIGHT * 4);
             // 三个合成灰阶画面分别代表起点、中点和终点。
@@ -117,10 +119,16 @@ class ClipWriterTest {
                 var sample = pan.sample(start + elapsed);
                 assertEquals(elapsed == 0 ? 28 : elapsed == pan.duration() / 2 ? 70 : 40, sample.zoomMm());
                 java.util.Arrays.fill(rgba.array(), (byte) Math.round((sample.yaw() - 170) * 12));
-                assertTrue(writer.offer(ClipCapture.elapsedFrames(elapsed), rgba));
+                int slot = timeline.slot(start + elapsed);
+                if (slot == 117) {
+                    // 模拟按停止时最后一张已提交，下一帧才读回。
+                    timeline.stop(start + pan.duration(), slot);
+                    assertTrue(timeline.awaitTail(start + pan.duration() + 50_000_000L, 1));
+                }
+                assertTrue(writer.offer(slot, rgba));
             }
         } finally {
-            writer.stop(ClipCapture.durationFrames(pan.duration()));
+            writer.stop(timeline.frames());
         }
         var result = writer.result.get(10, TimeUnit.SECONDS);
         assertEquals(120, result.frames());

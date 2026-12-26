@@ -13,12 +13,12 @@ import static dev.becerritoo.minemories.client.MjpegAvi.*;
 
 /** 每次只有一个背屏拥有录制权。仅在游戏线程创建、读回和释放 GPU 资源。 */
 final class ClipCapture {
-    private static ClipCapture current;
+    private static ClipCapture current, finishing;
     private static CompletableFuture<?> saving = CompletableFuture.completedFuture(null);
     private final RearScreen owner;
     private final ClipWriter writer;
-    private final int limit;
-    private long start;
+    private final ClipTimeline timeline;
+    private boolean timedOut, missedTail;
     private final Readback[] buffers = new Readback[2];
     private TextureTarget target;
     private int first, pending, last = -1;
@@ -32,14 +32,13 @@ final class ClipCapture {
 
     private ClipCapture(Minecraft client, RearScreen screen, int limit) {
         owner = screen;
-        this.limit = limit;
+        timeline = new ClipTimeline(limit, System.nanoTime());
         var folder = client.gameDirectory.toPath().resolve("screenshots/minemories/clips");
         writer = new ClipWriter(folder, GpuViewfinder.orientation(), folder.toFile()::getUsableSpace);
-        start = System.nanoTime();
     }
 
     static void begin(Minecraft client, RearScreen screen, CameraPan pan) {
-        if (current != null || !saving.isDone()) { screen.warn("请等待上一段短片保存完成"); return; }
+        if (current != null || finishing != null || !saving.isDone()) { screen.warn("请等待上一段短片保存完成"); return; }
         if (GpuViewfinder.unavailable()) { screen.warn("GPU 取景不可用，无法录制"); return; }
         if (!CameraAimController.sameCamera(client) || CaptureManager.busy()) {
             screen.warn("相机暂不可用，请稍后重试");
@@ -51,40 +50,42 @@ final class ClipCapture {
         screen.clipStarted(pan != null);
         clip.writer.result.whenComplete((result, error) -> client.execute(() -> {
             if (current == clip) stop();
+            if (finishing == clip) finishTail(true);
             String message;
             if (error != null) {
                 System.getLogger("Minemories").log(System.Logger.Level.WARNING, "短片保存失败", error);
                 message = "短片保存失败，请检查磁盘空间和写入权限";
             } else if (result.path() == null) {
-                message = result.storageFull() ? "磁盘空间不足，无法保存短片" : "未采集到画面，未保存短片";
+                message = result.storageFull() ? "磁盘空间不足，无法保存短片"
+                        : clip.timedOut ? "录像准备超时，请检查磁盘"
+                        : clip.timeline.frames() == 0 ? "已取消录制" : "未采集到画面，未保存短片";
             } else {
                 message = (result.storageFull() ? "空间或文件大小受限，已保存部分短片" : "短片已保存")
                         + " · " + result.frames() + " 帧 · 补帧 " + result.repeated();
+                if (clip.missedTail) message += " · 尾帧未读完";
                 if (client.player != null) client.player.sendSystemMessage(Component.literal(
                         "MIRA · " + client.gameDirectory.toPath().relativize(result.path())));
             }
-            if (client.gui.screen() == screen && current == null) screen.warn(message);
+            if (client.gui.screen() == screen && current == null && saving == clip.writer.result) screen.savedClip(message);
             if (client.player != null) client.player.sendSystemMessage(Component.literal(message));
         }));
     }
 
-    static int elapsedFrames(long nanos) {
-        return (int) (Math.clamp(nanos, 0L, 30_000_000_000L) * FPS / 1_000_000_000L);
-    }
+    static boolean preparing() { return current != null && current.timeline.preparing(); }
 
-    static int durationFrames(long nanos) {
-        return (int) ((Math.clamp(nanos, 0L, 30_000_000_000L) * FPS + 999_999_999L) / 1_000_000_000L);
-    }
+    static boolean saving() { return current == null && (finishing != null || !saving.isDone()); }
 
-    static String label(long now) {
-        if (current.owner.armingPan()) return "运镜准备中 · C 取消";
-        int seconds = elapsedFrames(now - current.start) / FPS;
-        return "● REC  00:" + (seconds < 10 ? "0" : "") + seconds + " / " + current.limit / FPS + "  C 停止";
+    static String label(long now, String progress, int width, java.util.function.ToIntFunction<String> measure) {
+        return current.timeline.label(now, progress, width, measure);
     }
 
     static void check(Minecraft client) {
-        if (current != null && (client.gui.screen() != current.owner || !CameraAimController.sameCamera(client)
-                || elapsedFrames(System.nanoTime() - current.start) >= LIMIT)) stop();
+        if (current == null) return;
+        boolean expired = current.timeline.expired(System.nanoTime());
+        if (expired || client.gui.screen() != current.owner || !CameraAimController.sameCamera(client)) {
+            current.timedOut = expired && current.timeline.preparing();
+            stop();
+        }
     }
 
     static void render(Consumer<TextureTarget> draw) {
@@ -100,18 +101,19 @@ final class ClipCapture {
     }
 
     private void frame(Consumer<TextureTarget> draw) {
-        if (owner.armingPan()) {
-            // 先通过空间检查，再回到起点。当前世界帧仍是之前的朝向，不能写入。
-            if (writer.ready.isDone() && writer.hasSpace()) {
-                start = System.nanoTime();
-                owner.panReady(start);
+        long now = System.nanoTime();
+        if (timeline.preparing()) {
+            if (!timeline.start(now, writer.ready.isDone() && writer.hasSpace())) return;
+            if (owner.armingPan()) {
+                // 这一帧仍是回到起点之前的世界画面。
+                owner.panReady(now);
+                return;
             }
-            return;
         }
-        int slot = elapsedFrames(System.nanoTime() - start);
-        if (slot >= LIMIT) { stop(); return; }
+        if (timeline.expired(now)) { stop(); return; }
+        int slot = timeline.slot(now);
         drain();
-        if (slot >= limit || slot <= last || pending == buffers.length || !writer.hasSpace()) return;
+        if (slot <= last || pending == buffers.length || !writer.hasSpace()) return;
         if (target == null) target = new TextureTarget("MIRA 1080p", WIDTH, HEIGHT, GpuFormat.RGBA8_UNORM, null);
         int next = (first + pending) % buffers.length;
         if (buffers[next] == null) buffers[next] = new Readback();
@@ -125,9 +127,9 @@ final class ClipCapture {
     }
 
     private void drain() {
-        while (pending > 0 && buffers[first].ready) {
+        while (pending > 0 && buffers[first].ready && writer.hasSpace()) {
             var read = buffers[first];
-            if (writer.hasSpace()) try (var mapped = read.buffer.map(true, false)) {
+            try (var mapped = read.buffer.map(true, false)) {
                 writer.offer(read.slot, mapped.data());
             }
             first = (first + 1) % buffers.length;
@@ -139,19 +141,32 @@ final class ClipCapture {
         var clip = current;
         if (clip == null) return;
         current = null;
-        long elapsed = System.nanoTime() - clip.start;
+        clip.timeline.stop(System.nanoTime(), clip.last);
+        finishing = clip;
+        try {
+            clip.owner.clipStopped();
+        } finally {
+            finishTail(false);
+        }
+    }
+
+    // 在帧末轮询，不阻塞渲染线程。重载或关游戏时立即释放旧设备上的资源。
+    static void finishTail(boolean force) {
+        var clip = finishing;
+        if (clip == null) return;
         try {
             clip.drain();
+            if (!force && !clip.writer.result.isDone() && clip.timeline.awaitTail(System.nanoTime(), clip.pending)) return;
         } catch (RuntimeException error) {
             System.getLogger("Minemories").log(System.Logger.Level.WARNING, "尾帧读回失败", error);
+        }
+        finishing = null;
+        clip.missedTail = clip.pending > 0;
+        try {
+            clip.writer.stop(clip.timeline.frames());
         } finally {
-            clip.writer.stop(Math.min(clip.limit, durationFrames(elapsed)));
-            try {
-                for (var read : clip.buffers) if (read != null) read.buffer.close();
-                if (clip.target != null) clip.target.destroyBuffers();
-            } finally {
-                clip.owner.clipStopped();
-            }
+            for (var read : clip.buffers) if (read != null) read.buffer.close();
+            if (clip.target != null) clip.target.destroyBuffers();
         }
     }
 }

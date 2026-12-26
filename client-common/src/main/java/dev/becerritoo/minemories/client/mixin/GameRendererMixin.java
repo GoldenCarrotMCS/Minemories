@@ -96,6 +96,7 @@ abstract class GameRendererMixin {
     @Inject(method = "render", at = @At("RETURN"))
     private void minemories$captureCleanFrame(CallbackInfo callback) {
         if (minecraft.level == null) { GpuViewfinder.release(); PhotoTarget.release(); }
+        GpuViewfinder.finishFrame();
         CaptureManager.afterFrameRendered(minecraft);
     }
 }

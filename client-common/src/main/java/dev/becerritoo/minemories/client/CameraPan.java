@@ -159,6 +159,8 @@ final class CameraPan {
         return Math.clamp((now - start - HOLD) / (double) (duration() - 2 * HOLD), 0, 1) * segments();
     }
 
+    double progress(long now) { return !active() || arming() ? 0 : position(now) / segments(); }
+
     int segment(long now) { return Math.min(segments(), 1 + (int) position(now)); }
 
     Angle sample(long now) {

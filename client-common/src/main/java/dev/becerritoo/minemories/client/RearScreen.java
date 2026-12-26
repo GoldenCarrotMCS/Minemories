@@ -50,6 +50,7 @@ final class RearScreen extends Screen {
         noticeUntil = System.nanoTime() + 3_000_000_000L;
     }
     Shot shot() { return shot; }
+    boolean filming() { return beforeClip != null; }
 
     void configure(Shot value) {
         if (value != shot) notice = null;
@@ -267,7 +268,12 @@ final class RearScreen extends Screen {
         Shot original = beforeClip;
         beforeClip = null;
         configure(original.afterClip(shot));
-        warn(preview ? "预览结束 · P 重播 · N 录制" : "正在保存短片…");
+        if (preview) warn("预览结束 · P 重播 · N 录制");
+    }
+
+    void savedClip(String message) {
+        if (beforeClip == null && !request.busy() && (notice == null || System.nanoTime() >= noticeUntil))
+            warn(message);
     }
 
     @Override public void removed() {
@@ -708,22 +714,31 @@ final class RearScreen extends Screen {
         Viewfinder.rear(minecraft, g, live);
         long now = System.nanoTime();
         if (beforeClip != null) {
-            String rec = pan.preview() ? "预览  " + pan.elapsedSeconds(now) + " / " + pan.seconds() + " 秒 · P 停止"
-                    : ClipCapture.label(now);
-            if (pan.active() && !pan.arming()) {
-                String progress = pan.segment(now) + "/" + pan.segments() + " 段";
-                if (zoomMm > 0) progress += " · " + Math.round(zoomMm) + "mm";
-                String full = rec + " · " + progress;
-                rec = font.width(full) <= live.w() - 8 ? full
-                        : (pan.preview() ? "预览 " : "REC ") + progress + " · C 停止";
-            }
+            int room = layout.full() && !immersive ? width - 2 * (layout.side() + 12) : live.w() - 10;
+            String progress = pan.active() && !pan.arming() ? pan.segment(now) + "/" + pan.segments() + " 段" : "";
+            if (zoomMm > 0) progress += " · " + Math.round(zoomMm) + "mm";
+            String rec = pan.preview()
+                    ? ClipTimeline.fit("预览", pan.elapsedSeconds(now), pan.seconds(), progress, room, font::width)
+                    : ClipCapture.label(now, progress, room, font::width);
             int x = width / 2 - font.width(rec) / 2;
             int y = live.y() + (layout.full() ? 8 : 4);
-            g.fill(x - 4, y - 2, x + font.width(rec) + 4, y + 11, pan.preview() ? 0xe01c5957 : 0xe090221d);
+            g.fill(x - 4, y - 2, x + font.width(rec) + 4, y + 11, pan.preview() ? 0xe01c5957 : ClipCapture.preparing() ? PANEL : 0xe090221d);
             g.text(font, rec, x, y, WHITE, false);
+            if (pan.active() && !pan.arming()) {
+                int left = width / 2 - Math.min(room, 140) / 2;
+                int span = width - 2 * left;
+                int filled = (int) Math.round(span * pan.progress(now));
+                g.fill(left, y + 11, left + span, y + 13, PANEL);
+                if (filled > 0) g.fill(left, y + 11, left + filled, y + 13, pan.preview() ? MINT : GOLD);
+                for (int i = 1; i < pan.segments(); i++) {
+                    int mark = left + span * i / pan.segments();
+                    g.fill(mark, y + 11, mark + 1, y + 13, WHITE);
+                }
+            }
         }
         String feedback = notice != null && now < noticeUntil ? notice
-                : waitingSince != 0 && now - waitingSince > 200_000_000L ? "等待拨盘确认…" : null;
+                : waitingSince != 0 && now - waitingSince > 200_000_000L ? "等待拨盘确认…"
+                : beforeClip == null && ClipCapture.saving() ? "正在保存短片…" : null;
         if (request.busy()) feedback = request.shooting() ? "等待快门确认…" : "正在打开器材面板…";
         if (feedback != null) {
             int half = font.width(feedback) / 2 + 6, y = live.y() + (layout.full() ? 36 : beforeClip != null ? 26 : 15);
@@ -739,7 +754,7 @@ final class RearScreen extends Screen {
         }
         if (immersive) return;
         button(g, layout.viewSwitch(), layout.full() ? "返回机背" : "全屏 EVF", mx, my, PANEL);
-        String label = beforeClip != null ? "■  停止" : request.shooting() ? "等待确认…" : maintenance()
+        String label = ClipCapture.preparing() ? "取消录像" : beforeClip != null ? "■  停止" : request.shooting() ? "等待确认…" : maintenance()
                 ? bodyState.body().charge() == 0 ? "请充电" : "请换卡"
                 : state.camera().frames() == 0 ? "请装卷" : "●  快门";
         button(g, layout.shutter(), label, mx, my, 0xffab4333);
@@ -784,7 +799,7 @@ final class RearScreen extends Screen {
             dial(g, layout.dial(true, i), RearLayout.RIGHT[i], hover);
         }
         String steady = MinemoriesClient.config().rearStabilization ? "H 防抖开" : "H 防抖关";
-        String info = pan.active() ? "自动运镜 · C 停止" : beforeClip != null ? steady + " · C 停止"
+        String info = ClipCapture.preparing() ? "录像准备中 · C 取消" : pan.active() ? "自动运镜 · C 停止" : beforeClip != null ? steady + " · C 停止"
                 : hover != null ? hover.label + "  左＋ 右－ / 滚轮" : switch (layout.buttonAt(mx, my)) {
             case DRIVE -> shot.large() ? "多帧请先降低尺寸" : "拍摄模式  左＋ 右－ / 滚轮";
             case SIZE -> shot.drive() == Shot.Drive.SINGLE ? "尺寸  HD / UHD / 4320p" : "多帧尺寸  HD / UHD";
@@ -794,7 +809,7 @@ final class RearScreen extends Screen {
                     : "左拖 · 右选焦 · 空格半按 · I 沉浸 · C 录像 · " + steady + " · J/K 运镜";
         };
         if (font.width(info) > live.w()) {
-            if (beforeClip != null) info = "C 停止";
+            if (beforeClip != null) info = ClipCapture.preparing() ? "C 取消" : "C 停止";
             else if (pan.problem() == null) info = pan.segments() + "段 T " + pan.seconds() + "s · P 预览 · N 录制";
             else if (pan.marked()) info = "J 起点 · M 加点 · U 撤销 · K 终点";
             else info = "C 录像 · " + steady + " · J/K 运镜";

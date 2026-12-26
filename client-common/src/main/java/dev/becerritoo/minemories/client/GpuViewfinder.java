@@ -82,7 +82,8 @@ public final class GpuViewfinder {
         ClipCapture.check(client);
         var status = CameraAimController.status();
         if (status == null || !CameraAimController.visible(client)) {
-            if (output != null || uniforms != null || unavailable) release();
+            ClipCapture.stop();
+            if (output != null || uniforms != null || unavailable) releaseViewfinder();
             return;
         }
         var source = client.gameRenderer.mainRenderTarget();
@@ -209,8 +210,17 @@ public final class GpuViewfinder {
         data.putFloat(0.08f).putFloat(0.75f).putFloat(0.10f).putFloat(0.24f); // 峰值：屈光度、像素、对比度起止
     }
 
+    public static void finishFrame() {
+        ClipCapture.finishTail(false);
+    }
+
     public static void release() {
         ClipCapture.stop();
+        ClipCapture.finishTail(true);
+        releaseViewfinder();
+    }
+
+    private static void releaseViewfinder() {
         unavailable = false;
         freeBuffers();
         ViewfinderMeter.release();

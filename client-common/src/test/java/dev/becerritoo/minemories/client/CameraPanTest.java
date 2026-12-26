@@ -54,7 +54,7 @@ class CameraPanTest {
         for (int seconds : new int[]{5, 10, 15, 20, 30, 3, 5}) {
             assertEquals(seconds, pan.seconds());
             long duration = seconds * 1_000_000_000L;
-            assertEquals(seconds * MjpegAvi.FPS, ClipCapture.durationFrames(pan.duration()));
+            assertEquals(seconds * MjpegAvi.FPS, ClipTimeline.durationFrames(pan.duration()));
             pan.begin(true, 0);
             var preview = pan.sample(duration / 3);
             pan.stop();
@@ -62,6 +62,7 @@ class CameraPanTest {
             assertTrue(pan.arming());
             long start = 17_000_000_000L;
             assertNull(pan.sample(start));
+            assertEquals(0, pan.progress(start));
             assertFalse(pan.finished(start));
             pan.writerReady(start);
             pan.cycle();
@@ -96,6 +97,7 @@ class CameraPanTest {
         assertEquals(7, pan.segments());
         for (int i = 0; i <= 7; i++) {
             long time = 250_000_000L + Math.round(4_500_000_000.0 * i / 7);
+            assertEquals(i / 7.0, pan.progress(time), 1e-8);
             assertEquals(i * 10, pan.sample(time).yaw(), 1e-6);
             assertEquals(i < 6 ? i : 0, pan.sample(time).pitch(), 1e-6);
         }

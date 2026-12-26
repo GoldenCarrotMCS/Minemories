@@ -89,8 +89,8 @@ public final class Viewfinder {
         if (editing) dialPanel(profile, state);
         if (rear != null) {
             if (profile != null) rearGuide(shot, profile, sample, target, focus.measured(),
-                    display, rear.frameMm(profile.optics().mm()));
-            if (tooClose) label("过近 · 最近 " + distance(near), 4, h == g.guiHeight() ? 26 : 4, WARN);
+                    display, rear.frameMm(profile.optics().mm()), rear.filming());
+            if (tooClose) label("过近 · 最近 " + distance(near), 4, h == g.guiHeight() ? 26 : rear.filming() ? 19 : 4, WARN);
             if (display != 2 && sample != null && w >= 240 && h >= 145) histogram(sample);
             return;
         }
@@ -211,7 +211,7 @@ public final class Viewfinder {
     }
 
     private void rearGuide(Shot shot, PhotoProfile profile, ViewfinderMeter.Sample sample,
-                           double target, double measured, int display, double focalMm) {
+                           double target, double measured, int display, double focalMm, boolean filming) {
         boolean full = h == g.guiHeight();
         int bottom = h - (full ? 41 : 18);
         var lens = profile.optics();
@@ -240,7 +240,7 @@ public final class Viewfinder {
         String guide = "景深约 " + meters(range.near()) + "–" + meters(range.far()) + "m";
         if (manual && measured > 0) guide = (range.contains(measured) ? "范围内" :
                 measured < range.near() ? "调近" : "调远") + " · " + guide;
-        int top = full ? 26 : 4;
+        int top = full ? 26 : filming ? 19 : 4;
         rightLabel(guide, top, manual && measured > 0 && !range.contains(measured) ? GOLD : MINT, w - 10);
         if (h >= 135) rightLabel("超焦距 " + meters(range.hyperfocal()) + "m", top + 15, DIM, w - 10);
     }
