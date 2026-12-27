@@ -21,12 +21,15 @@ class AccessTest {
         var ordinary = user("minemories.use", "minemories.video.upload");
         assertFalse(Access.videoUpload(ordinary));
         assertFalse(ProjectionService.actions(ordinary).contains("play"));
+        assertTrue(ProjectionService.actions(ordinary).contains("library"));
+        assertFalse(ProjectionService.actions(ordinary).contains("gallery"));
         var recorder = user("minemories.use", "minemories.video.record", "minemories.video.upload");
         assertTrue(Access.videoUpload(recorder));
         assertFalse(Access.PLAY.allowed(recorder));
         var host = user("minemories.use", "minemories.video.play");
         assertFalse(Access.RECORD.allowed(host));
         assertTrue(ProjectionService.actions(host).contains("play"));
+        assertTrue(ProjectionService.actions(host).containsAll(Set.of("gallery", "queue", "clear", "add", "next")));
         assertFalse(Access.videoUpload(user("minemories.video.record", "minemories.video.upload")));
         var moderator = user("minemories.admin.video");
         assertTrue(ProjectionService.actions(moderator).contains("stop"));

@@ -17,13 +17,17 @@ public record Video(int kind, UUID id, int value, byte[] image) {
             PROBE = 39, SHARE = 40, OFFSET = 41, CANCEL = 42,
             CAPABLE = 43, WIDE_24 = 44, WIDE_60 = 45, WATCH = 46, WIDE_FRAME = 47, CACHED = 48, MISS = 49,
             HD_CAPABLE = 50, HD_WATCH = 51, HD_24 = 52, HD_60 = 53,
-            HD_FIRST = 54, HD_LAST = 55, HD_FRAME = 56;
+            HD_FIRST = 54, HD_LAST = 55, HD_FRAME = 56,
+            ADAPT = 57, COPY = 58, SHELF = 59, SELECT = 60;
     public static final int WIDTH = 320, HEIGHT = 180, FPS = 60, MAX = FPS * 30, BYTES = Protocol.CHUNK_BYTES;
     private static final int HEADER = 20;
     public static final UUID NONE = new UUID(0, 0);
 
     public Video {
         boolean valid = switch (kind) {
+            case ADAPT -> value == 180 || value == 360 || value == 720;
+            case COPY -> value < MAX && value > 0 && image != null && image.length == 2 && copies(image) < value;
+            case SHELF, SELECT -> value == 0 || value == 1;
             case SHARE -> value >= 64 && value <= 1024;
             case OFFSET -> value >= 0 && value < MAX;
             case HD_CAPABLE, HD_WATCH, CAPABLE, WATCH, MISS, PROBE, CANCEL, HELLO, SUBSCRIBE, READY, STOP, REPEAT_SUPPORTED -> value == 0;
@@ -37,12 +41,22 @@ public record Video(int kind, UUID id, int value, byte[] image) {
             default -> false;
         };
         if (!valid || id == null || image == null || image.length > BYTES
-                || (kind == HD_FIRST || kind == HD_LAST || kind == HD_FRAME || kind == UPLOAD || kind == FRAME || kind == WIDE_FRAME || kind == BUFFER || kind == CLOCK || kind == REPEAT) != (image.length > 0))
+                || (kind == COPY || kind == SHELF || kind == HD_FIRST || kind == HD_LAST || kind == HD_FRAME || kind == UPLOAD || kind == FRAME || kind == WIDE_FRAME || kind == BUFFER || kind == CLOCK || kind == REPEAT) != (image.length > 0))
             throw new IllegalArgumentException("短片消息越界");
     }
 
     private static int copies(byte[] data) {
         return Short.toUnsignedInt(ByteBuffer.wrap(data).getShort());
+    }
+
+    public static byte[] copy(UUID wall, int target, int source) {
+        if (source < 0 || source >= target) throw new IllegalArgumentException("无效来源帧");
+        return new Video(COPY, wall, target, ByteBuffer.allocate(2).putShort((short) source).array()).encode();
+    }
+
+    public int source() {
+        if (kind != COPY) throw new IllegalStateException("非引用帧");
+        return copies(image);
     }
 
     public int uploadCount() {

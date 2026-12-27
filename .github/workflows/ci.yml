@@ -163,7 +163,7 @@ jobs:
                           inventory.append(f"{path.name}\t{entry}\t{digest}")
           (output / "assets.tsv").write_text("package\tentry\tsha256\n" + "\n".join(inventory) + "\n")
           results = []
-          required = {"HdProjectionTest", "ProjectionQualityTest", "WideProjectionTest", "UploadPacerTest", "ProjectionCopyTest", "CameraPanTest", "CameraBodyTest", "CameraServiceTest", "PayoutLedgerTest", "ProjectionLoadTest", "CareerTest", "UpgradeRollbackTest", "ProjectionTest", "ClipWriterTest", "AccessTest"}
+          required = {"AdaptiveProjectionTest", "AdaptivePlaybackTest", "GalleryTest", "HdProjectionTest", "ProjectionQualityTest", "WideProjectionTest", "UploadPacerTest", "ProjectionCopyTest", "CameraPanTest", "CameraBodyTest", "CameraServiceTest", "PayoutLedgerTest", "ProjectionLoadTest", "CareerTest", "UpgradeRollbackTest", "ProjectionTest", "ClipWriterTest", "AccessTest"}
           for report in sorted(Path(".").glob("*/build/test-results/test/TEST-*.xml")):
               suite = ET.parse(report).getroot()
               name = suite.attrib["name"].split(".")[-1]
@@ -196,6 +196,9 @@ jobs:
           test -s paper/build/verification/wide.tsv
           cp paper/build/verification/wide.tsv build/review/
           echo "::notice title=360p 局部更新和循环模拟::$(tr '\n' ' ' < build/review/wide.tsv)"
+          test -s paper/build/verification/adaptive.tsv
+          cp paper/build/verification/adaptive.tsv build/review/
+          echo "::notice title=首次放映复用对照::$(tr '\n' ';' < build/review/adaptive.tsv)"
           test -s common/build/verification/quality.tsv
           cp common/build/verification/quality.tsv build/review/
           echo "::notice title=放映画质对照::$(tr '\n' ';' < build/review/quality.tsv)"

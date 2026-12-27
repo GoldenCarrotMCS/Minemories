@@ -13,6 +13,7 @@ final class PlaybackBuffer {
     final UUID wall;
     private final LinkedHashMap<Integer, CompletableFuture<int[]>> images = new LinkedHashMap<>();
     private record Cached(byte[] jpeg, WideFrame format) {}
+    private DecodeBudget budget = new DecodeBudget();
     private Video prefix;
     private final Cached[] cache = new Cached[Video.MAX];
     private Video.Clock clock;
@@ -47,9 +48,13 @@ final class PlaybackBuffer {
 
     void offer(int index, byte[] jpeg) { offer(index, jpeg, false); }
 
-    boolean replay(int index) {
-        if (index < 0 || index >= cache.length || cache[index] == null) return false;
-        decode(index, cache[index]);
+    int ceiling() { return budget.ceiling(); }
+
+    boolean replay(int index) { return reuse(index, index); }
+
+    boolean reuse(int index, int source) {
+        if (clock == null || index >= clock.count() || source < 0 || source > index || cache[source] == null) return false;
+        install(index, cache[source], images.get(source));
         return true;
     }
 
@@ -70,16 +75,16 @@ final class PlaybackBuffer {
 
     private void offer(int index, byte[] jpeg, WideFrame format) {
         if (clock == null || index < 0 || index >= clock.count()) return;
-        if (cache[index] != null && cache[index].format != format) {
-            var old = images.remove(index);
-            if (old != null) old.cancel(false);
-            if (displayed == index) displayed = -1;
-        }
-        cache[index] = new Cached(jpeg, format);
-        decode(index, cache[index]);
+        install(index, new Cached(jpeg, format), null);
     }
 
-    private void decode(int index, Cached frame) {
+    private void install(int index, Cached frame, CompletableFuture<int[]> decoded) {
+        if (cache[index] != null && cache[index] != frame) {
+            var old = images.remove(index);
+            if (old != null && !images.containsValue(old)) old.cancel(false);
+            if (displayed == index) displayed = -1;
+        }
+        cache[index] = frame;
         if (images.containsKey(index)) return;
         // 高清预取最多 12 帧，另留 4 帧给显示时钟，避免持有 40 张高清位图。
         int capacity = frame.format == WideFrame.HD ? 16 : CAPACITY;
@@ -88,11 +93,24 @@ final class PlaybackBuffer {
             if (!oldest.getValue().isDone()) return;
             images.pollFirstEntry();
         }
+        if (decoded != null && !decoded.isCompletedExceptionally()) {
+            // 同一组像素只读。切档淘汰某个编号时不能取消仍被其他帧引用的任务。
+            images.put(index, decoded);
+            return;
+        }
+        var measurements = budget;
+        int rate = clock.fps();
         images.put(index, CompletableFuture.supplyAsync(() -> {
+            long start = System.nanoTime();
             try {
-                if (frame.format != null) return frame.format.pixels(frame.jpeg);
-                var image = Video.read(frame.jpeg);
-                return image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth());
+                int[] pixels;
+                if (frame.format != null) pixels = frame.format.pixels(frame.jpeg);
+                else {
+                    var image = Video.read(frame.jpeg);
+                    pixels = image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth());
+                }
+                measurements.sample(frame.format != null ? frame.format.height : Video.HEIGHT, rate, System.nanoTime() - start);
+                return pixels;
             } catch (IOException | RuntimeException invalid) { return null; }
         }, executor));
     }
@@ -124,6 +142,7 @@ final class PlaybackBuffer {
         images.clear();
         java.util.Arrays.fill(cache, null);
         prefix = null;
+        budget = new DecodeBudget();
         clock = null;
         displayed = -1;
     }

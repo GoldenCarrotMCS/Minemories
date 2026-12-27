@@ -1550,7 +1550,7 @@ final class CameraService implements Listener, AutoCloseable {
         String biome = origin.getBlock().getBiome().getKey().getKey();
         long captured = System.currentTimeMillis();
         var grade = commissions.sample(player, origin, profile, captured, server);
-        return new CameraStore.ShotInfo(player.getName(), captured, biome + " · " + sky, profile, grade);
+        return new CameraStore.ShotInfo(player.getName(), captured, biome + " · " + sky, profile, grade, player.getUniqueId());
     }
 
     boolean deliverPrint(Player player, org.bukkit.Location origin, UUID photoId, byte[] pixels,

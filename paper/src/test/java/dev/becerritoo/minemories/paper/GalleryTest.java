@@ -1,0 +1,89 @@
+package dev.becerritoo.minemories.paper;
+
+import dev.becerritoo.minemories.common.*;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.file.*;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.*;
+
+class GalleryTest {
+    @Test void stillDurationAspectAndQueueSnapshot() throws Exception {
+        var image = new BufferedImage(180, 360, BufferedImage.TYPE_INT_RGB);
+        var g = image.createGraphics();
+        g.setColor(java.awt.Color.WHITE);
+        g.fillRect(0, 0, 180, 360);
+        g.dispose();
+        var copies = Gallery.slide(image, true);
+        assertEquals(6 * copies.standard().fps(), copies.standard().frames().length);
+        assertSame(copies.hd()[0], copies.hd()[47]);
+        var output = WideFrame.HD.read(copies.hd()[0]);
+        assertTrue((output.getRGB(450, 360) & 255) < 20);
+        assertTrue((output.getRGB(470, 360) & 255) > 235);
+        assertNull(Gallery.slide(image, false).hd());
+        var queue = new Gallery();
+        var photo = Gallery.Work.slide(new CameraStore.Exhibit(UUID.randomUUID(), 7, true));
+        assertTrue(queue.add(photo));
+        assertFalse(queue.add(photo));
+        for (int i = 1; i < 8; i++) assertTrue(queue.add(Gallery.Work.movie(UUID.randomUUID())));
+        assertFalse(queue.add(Gallery.Work.movie(UUID.randomUUID())));
+        var order = queue.program();
+        queue.remove(photo.id());
+        assertEquals(8, order.size());
+        assertEquals(photo, order.getFirst());
+        assertEquals(7, queue.program().size());
+        assertEquals(1, Gallery.next(0, 8, true));
+        assertEquals(-1, Gallery.next(7, 8, false));
+        assertEquals(0, Gallery.next(7, 8, true));
+    }
+
+    @Test void ownershipSurvivesRenameButLegacyRequiresOriginalAndCrop(@TempDir Path dir) throws Exception {
+        UUID owner = UUID.randomUUID(), photo = UUID.randomUUID();
+        try (var store = new CameraStore(dir.toFile())) {
+            var pixels = new byte[128 * 128];
+            var info = new CameraStore.ShotInfo("A", 1, "test", PhotoProfile.CLEAR, null, owner);
+            store.savePrint(photo, 7, pixels, 1, 0, 0, info);
+            assertEquals(owner, store.archive(photo).orElseThrow().info().authorId());
+            assertTrue(store.exhibit(7, owner, "B").orElseThrow().full());
+            assertTrue(store.exhibit(7, UUID.randomUUID(), "A").isEmpty());
+            store.savePrint(photo, 8, pixels, 2, 0, 0);
+            assertTrue(store.exhibit(8, owner, "A").isEmpty());
+            UUID old = UUID.randomUUID();
+            store.savePrint(old, 9, pixels, 1, 0, 0, new CameraStore.ShotInfo("A", 1, "test", PhotoProfile.CLEAR));
+            store.savePrint(old, 10, pixels);
+            assertFalse(store.exhibit(9, owner, "A").orElseThrow().full());
+            assertTrue(store.exhibit(9, owner, "B").isEmpty());
+            assertTrue(store.exhibit(10, owner, "A").isEmpty());
+        }
+    }
+
+    @Test void boundedShelfCountsAllCopiesAndDeduplicatesLoadedFrames(@TempDir Path dir) throws Exception {
+        var library = new VideoLibrary(dir);
+        var clip = new VideoLibrary.Clip(UUID.randomUUID(), UUID.randomUUID());
+        var upload = new VideoLibrary.Upload(clip.id(), 60, 60, WideFrame.HD);
+        byte[] jpeg = WideFrame.HD.jpeg(new BufferedImage(1280, 720, BufferedImage.TYPE_INT_RGB));
+        assertTrue(upload.add(new Video(Video.HD_FRAME, clip.id(), 0, jpeg)));
+        assertTrue(upload.add(new Video(Video.REPEAT, clip.id(), 1, new byte[]{0,59})));
+        library.save(clip, upload);
+        var copies = library.copies(clip, true);
+        assertSame(copies.hd()[0], copies.hd()[59]);
+        assertSame(copies.wide()[0], copies.wide()[59]);
+        var preview = library.preview(clip);
+        assertEquals(60, preview.count());
+        assertEquals(60, preview.fps());
+        assertEquals(Files.size(dir.resolve(clip.name())) + Files.size(dir.resolve(clip.name() + ".360"))
+                + Files.size(dir.resolve(clip.name() + ".720")), preview.bytes());
+        var bytes = new VideoShelf(Collections.nCopies(5, preview)).packet(true);
+        assertTrue(bytes.length <= Protocol.MAX_PACKET_BYTES);
+        var packet = Video.decode(bytes);
+        assertEquals(1, packet.value());
+        var shelf = VideoShelf.read(packet);
+        assertEquals(5, shelf.entries().size());
+        assertEquals(160, shelf.entries().getFirst().thumbnail().getWidth());
+        assertThrows(IllegalArgumentException.class, () -> new VideoShelf(Collections.nCopies(6, preview)));
+        assertThrows(IOException.class, () -> VideoShelf.read(Video.decode(Arrays.copyOf(bytes, bytes.length - 1))));
+        assertThrows(IOException.class, () -> VideoShelf.read(new Video(Video.SHELF, Video.NONE, 0, new byte[]{6})));
+    }
+}

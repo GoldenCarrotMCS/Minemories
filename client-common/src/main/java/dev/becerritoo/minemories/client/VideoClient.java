@@ -25,7 +25,8 @@ public final class VideoClient {
     private final String server;
     private static UUID showing;
     private static PlaybackBuffer playback;
-    private static long hello, nextMiss;
+    private static long hello, nextMiss, retry;
+    private static int reported;
     private static VideoClient sending;
     private static ClipTransfer.Interrupted interrupted;
     private UUID transfer;
@@ -103,6 +104,11 @@ public final class VideoClient {
 
     public static void tick(UploadPacer pacer) {
         if (sending != null) sending.advance(pacer);
+        int ceiling = playback == null ? 720 : playback.ceiling();
+        if (reported != ceiling && Minecraft.getInstance().level != null && System.nanoTime() >= retry) {
+            retry = System.nanoTime() + 500_000_000L;
+            if (NetworkBridge.cameraControl(Video.signal(Video.ADAPT, Video.NONE, ceiling))) reported = ceiling;
+        }
     }
 
     private void advance(UploadPacer pacer) {
@@ -174,6 +180,7 @@ public final class VideoClient {
                 if (Minecraft.getInstance().gui.screen() instanceof RearScreen rear)
                     rear.videoCapability(packet.id(), packet.kind() == Video.HD_CAPABLE);
             }
+            case Video.SHELF -> VideoShelfScreen.open(packet);
             case Video.ACCESS -> {
                 if (Minecraft.getInstance().gui.screen() instanceof RearScreen rear)
                     rear.videoAccess(packet.id(), packet.value() == 1);
@@ -224,8 +231,9 @@ public final class VideoClient {
                 if (playback != null && playback.wall.equals(packet.id()))
                     playback.offer(packet.value(), packet.image(), packet.kind() == Video.WIDE_FRAME);
             }
-            case Video.CACHED -> {
-                if (playback != null && playback.wall.equals(packet.id()) && !playback.replay(packet.value())
+            case Video.CACHED, Video.COPY -> {
+                int source = packet.kind() == Video.COPY ? packet.source() : packet.value();
+                if (playback != null && playback.wall.equals(packet.id()) && !playback.reuse(packet.value(), source)
                         && System.nanoTime() >= nextMiss) {
                     nextMiss = System.nanoTime() + 500_000_000L;
                     NetworkBridge.cameraControl(Video.signal(Video.MISS, packet.id(), 0));
@@ -235,6 +243,8 @@ public final class VideoClient {
     }
 
     public static void disconnect() {
+        reported = 0;
+        retry = Long.MIN_VALUE;
         if (sending != null) {
             sending.cancelled = true;
             if (sending.adaptive && sending.copy.join().remaining(sending.index) > 0)
@@ -283,6 +293,7 @@ public final class VideoClient {
     static Identifier visible(UUID wall, long now) {
         if (now >= hello) {
             hello = now + 3000;
+            NetworkBridge.cameraControl(Video.signal(Video.ADAPT, Video.NONE, playback == null ? 720 : playback.ceiling()));
             NetworkBridge.cameraControl(Video.signal(Video.WATCH, Video.NONE, 0));
             NetworkBridge.cameraControl(Video.signal(Video.HD_WATCH, Video.NONE, 0));
             NetworkBridge.cameraControl(Video.signal(Video.SUBSCRIBE, Video.NONE, 0));

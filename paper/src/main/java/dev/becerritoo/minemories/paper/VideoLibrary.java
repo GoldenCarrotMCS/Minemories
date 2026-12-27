@@ -1,6 +1,7 @@
 package dev.becerritoo.minemories.paper;
 
 import dev.becerritoo.minemories.common.Video;
+import dev.becerritoo.minemories.common.VideoShelf;
 import dev.becerritoo.minemories.common.WideFrame;
 import dev.becerritoo.minemories.common.PhotoResize;
 import java.io.*;
@@ -9,7 +10,7 @@ import java.util.*;
 
 /** 文件名中的作者和编号均由服务器产生。仅在后台线程读取或写入。 */
 final class VideoLibrary {
-    static final int PERSONAL = 5, TOTAL = 100;
+    static final int PERSONAL = VideoShelf.LIMIT, TOTAL = 100;
     private static final int LEGACY = 0x4d4d5601, MAGIC = 0x4d4d5602;
     private final Path folder;
     VideoLibrary(Path folder) { this.folder = folder; }
@@ -201,20 +202,47 @@ final class VideoLibrary {
 
     Video.Movie load(Clip clip) throws IOException { return read(folder.resolve(clip.name()), Video.BYTES); }
 
+    private record Header(int fps, int count) {}
+
+    private Header readHeader(DataInputStream in) throws IOException {
+        int magic = in.readInt();
+        if (magic != MAGIC && magic != LEGACY) throw new IOException("未知短片格式");
+        int fps = magic == LEGACY ? 8 : in.readInt();
+        int count = in.readInt();
+        if (!Video.validCount(count, fps)) throw new IOException("无效时长");
+        return new Header(fps, count);
+    }
+
+    VideoShelf.Entry preview(Clip clip) throws IOException {
+        Path path = folder.resolve(clip.name());
+        try (var in = new DataInputStream(Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS))) {
+            var header = readHeader(in);
+            int length = in.readInt();
+            if (length < 1 || length > Video.BYTES) throw new IOException("无效首帧");
+            var frame = new byte[length];
+            in.readFully(frame);
+            long size = Files.size(path);
+            for (var extra : List.of(sidecar(clip), hdPath(clip)))
+                if (Files.isRegularFile(extra, LinkOption.NOFOLLOW_LINKS)) size += Files.size(extra);
+            return VideoShelf.Entry.make(clip.id(), header.count, header.fps, size, frame);
+        }
+    }
+
     private Video.Movie read(Path path, int limit) throws IOException {
         try (var in = new DataInputStream(new BufferedInputStream(
                 Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)))) {
-            int magic = in.readInt();
-            if (magic != MAGIC && magic != LEGACY) throw new IOException("未知短片格式");
-            int fps = magic == LEGACY ? 8 : in.readInt();
-            int count = in.readInt();
-            if (!Video.validCount(count, fps)) throw new IOException("无效时长");
+            var header = readHeader(in);
+            int fps = header.fps, count = header.count;
             var frames = new byte[count][];
+            // 只在后台按字节精确合并。放映线程不比较 JPEG，也不跨档复用。
+            var unique = new HashMap<java.nio.ByteBuffer, byte[]>();
             for (int i = 0; i < count; i++) {
                 int size = in.readInt();
                 if (size < 1 || size > limit) throw new IOException("无效帧长度");
                 frames[i] = new byte[size];
                 in.readFully(frames[i]);
+                var previous = unique.putIfAbsent(java.nio.ByteBuffer.wrap(frames[i]), frames[i]);
+                if (previous != null) frames[i] = previous;
             }
             if (in.read() != -1) throw new IOException("短片尾部异常");
             return new Video.Movie(fps, frames);

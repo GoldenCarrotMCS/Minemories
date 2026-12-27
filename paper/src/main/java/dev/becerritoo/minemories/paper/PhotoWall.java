@@ -228,6 +228,22 @@ final class PhotoWall implements Listener {
         return size;
     }
 
+    int heldMap(Player host) {
+        var item = host.getInventory().getItemInMainHand();
+        if (item.getType() == org.bukkit.Material.FILLED_MAP && item.getItemMeta() instanceof org.bukkit.inventory.meta.MapMeta meta
+                && meta.getMapView() != null) return meta.getMapView().getId();
+        return -1;
+    }
+
+    CameraStore.Exhibit exhibit(int map, UUID who, String name) throws java.sql.SQLException {
+        return store.exhibit(map, who, name).orElse(null);
+    }
+
+    VideoLibrary.Copies slide(CameraStore.Exhibit photo, UUID who, String name, boolean hd) throws Exception {
+        if (!photo.equals(exhibit(photo.map(), who, name))) return null;
+        return Gallery.slide(assets.exhibit(photo), hd);
+    }
+
     UUID target(Player host) {
         var hit = host.rayTraceBlocks(6);
         if (hit == null || hit.getHitBlock() == null || hit.getHitBlockFace() == null) return null;

@@ -155,6 +155,14 @@ final class PhotoAssetStore implements AutoCloseable {
         return new Original(bytes, size, revision == 0 ? 1 : revision);
     }
 
+    BufferedImage exhibit(CameraStore.Exhibit photo) throws IOException {
+        var source = original(photo.id());
+        if (source == null) throw new IOException("缺少展览原片");
+        var crop = photo.full() ? new Rectangle(source.manifest.width(), source.manifest.height())
+                : source.center(MapPaletteCodec.PHOTO_WIDTH, MapPaletteCodec.PHOTO_HEIGHT);
+        return source.read(crop);
+    }
+
     private synchronized WallImage cached(ImageKey key) {
         return images.get(key);
     }

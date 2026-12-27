@@ -12,6 +12,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -114,6 +115,7 @@ final class CameraStore implements AutoCloseable {
             ensureColumn(connection, "rolls", "stock", "TEXT NOT NULL DEFAULT 'INSTANT'");
             statement.execute("CREATE TABLE IF NOT EXISTS shot_info (id TEXT PRIMARY KEY, author TEXT NOT NULL, "
                     + "captured INTEGER NOT NULL, environment TEXT NOT NULL, profile TEXT NOT NULL, original_map INTEGER)");
+            ensureColumn(connection, "shot_info", "author_uuid", "TEXT");
             statement.execute("CREATE TABLE IF NOT EXISTS weekly_challenge_photos ("
                     + "player_uuid TEXT NOT NULL, week_key TEXT NOT NULL, challenge_id TEXT NOT NULL, "
                     + "photo_id TEXT NOT NULL, submitted_at INTEGER NOT NULL, "
@@ -508,24 +510,44 @@ final class CameraStore implements AutoCloseable {
         }
     }
 
-    record ShotInfo(String author, long captured, String environment, PhotoProfile profile, Career.Grade grade) {
+    record ShotInfo(String author, long captured, String environment, PhotoProfile profile, Career.Grade grade, UUID authorId) {
         ShotInfo(String author, long captured, String environment, PhotoProfile profile) {
-            this(author, captured, environment, profile, null);
+            this(author, captured, environment, profile, null, null);
         }
     }
     record Archive(ShotInfo info, int originalMap) { }
 
     private static void archive(Connection db, UUID id, ShotInfo info, Integer original) throws SQLException {
         if (info == null) return;
-        try (var sql = db.prepareStatement("INSERT INTO shot_info(id,author,captured,environment,profile,original_map) "
-                + "VALUES(?,?,?,?,?,?)")) {
+        try (var sql = db.prepareStatement("INSERT INTO shot_info(id,author,captured,environment,profile,original_map,author_uuid) "
+                + "VALUES(?,?,?,?,?,?,?)")) {
             sql.setString(1, id.toString());
             sql.setString(2, info.author());
             sql.setLong(3, info.captured());
             sql.setString(4, info.environment());
             sql.setString(5, info.profile().captureToken("archive"));
             sql.setObject(6, original);
+            sql.setString(7, info.authorId() == null ? null : info.authorId().toString());
             requireOne(sql.executeUpdate());
+        }
+    }
+
+    // 新相纸按作者 UUID 授权，旧档只承认原件和原作者名，且只能展示相纸裁切范围。
+    record Exhibit(UUID id, int map, boolean full) {}
+
+    Optional<Exhibit> exhibit(int map, UUID viewer, String name) throws SQLException {
+        try (var db = connect(); var sql = db.prepareStatement("""
+                SELECT s.id,s.author,s.author_uuid,s.original_map FROM prints p
+                JOIN shot_info s ON p.photo_id=s.id WHERE p.map_id=? AND p.grid_size=1
+                """)) {
+            sql.setInt(1, map);
+            try (var row = sql.executeQuery()) {
+                if (!row.next()) return Optional.empty();
+                String owner = row.getString("author_uuid");
+                if (owner == null ? !name.equals(row.getString("author")) || !Objects.equals(row.getObject("original_map"), map)
+                        : !viewer.toString().equals(owner)) return Optional.empty();
+                return Optional.of(new Exhibit(UUID.fromString(row.getString("id")), map, owner != null));
+            }
         }
     }
 
@@ -534,8 +556,9 @@ final class CameraStore implements AutoCloseable {
             sql.setString(1, id.toString());
             try (var row = sql.executeQuery()) {
                 if (!row.next()) return Optional.empty();
+                String authorId = row.getString("author_uuid");
                 var info = new ShotInfo(row.getString("author"), row.getLong("captured"), row.getString("environment"),
-                        PhotoProfile.fromToken(row.getString("profile")));
+                        PhotoProfile.fromToken(row.getString("profile")), null, authorId == null ? null : UUID.fromString(authorId));
                 return Optional.of(new Archive(info, row.getInt("original_map")));
             }
         } catch (SQLException ex) {

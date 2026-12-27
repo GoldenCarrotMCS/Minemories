@@ -1,0 +1,110 @@
+package dev.becerritoo.minemories.client;
+
+import dev.becerritoo.minemories.client.net.NetworkBridge;
+import dev.becerritoo.minemories.common.Video;
+import dev.becerritoo.minemories.common.VideoShelf;
+import java.io.IOException;
+import java.util.Locale;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+
+final class VideoShelfScreen extends Screen {
+    private static final Identifier IMAGE = Identifier.fromNamespaceAndPath("minemories", "clip_cover");
+    private final VideoShelf shelf;
+    private final boolean canPlay;
+    private int index, top;
+    private Button previous, next;
+    private boolean registered;
+
+    static void open(Video packet) {
+        var client = Minecraft.getInstance();
+        if (client.player == null) return;
+        if (client.gui.screen() != null) {
+            client.player.sendSystemMessage(Component.literal("请关闭当前界面，再输入 /minemories video library"));
+            return;
+        }
+        try {
+            var shelf = VideoShelf.read(packet);
+            if (!shelf.entries().isEmpty()) client.gui.setScreen(new VideoShelfScreen(shelf, packet.value() == 1));
+        } catch (IOException invalid) {
+            client.player.sendSystemMessage(Component.literal("录像目录无效，可用 /minemories video list"));
+        }
+    }
+
+    private VideoShelfScreen(VideoShelf shelf, boolean canPlay) {
+        super(Component.literal("我的录像"));
+        this.shelf = shelf;
+        this.canPlay = canPlay;
+    }
+
+    @Override protected void init() {
+        top = (height - 208) / 2;
+        int x = width / 2;
+        previous = button("上一部", x - 136, 60, 50, () -> move(-1));
+        next = button("下一部", x + 86, 60, 50, () -> move(1));
+        button("公开播放", x - 128, 178, 82, () -> select(0)).active = canPlay;
+        button("加入展厅", x - 41, 178, 82, () -> select(1)).active = canPlay;
+        button("关闭", x + 46, 178, 82, this::onClose);
+        move(0);
+    }
+
+    private Button button(String text, int x, int y, int w, Runnable task) {
+        return addRenderableWidget(Button.builder(Component.literal(text), b -> task.run())
+                .bounds(x, top + y, w, 20).build());
+    }
+
+    private void select(int action) {
+        if (!canPlay || minecraft.player == null) return;
+        if (NetworkBridge.cameraControl(Video.signal(Video.SELECT, shelf.entries().get(index).id(), action))) onClose();
+        else minecraft.player.sendSystemMessage(Component.literal("录像操作未发送，请重新连接服务器"));
+    }
+
+    private void move(int by) {
+        index = Math.clamp(index + by, 0, shelf.entries().size() - 1);
+        previous.active = index > 0;
+        next.active = index + 1 < shelf.entries().size();
+        release();
+        try {
+            var picture = shelf.entries().get(index).thumbnail();
+            var texture = new DynamicTexture("Minemories clip", 160, 90, false);
+            var pixels = texture.getPixels();
+            for (int y = 0; y < 90; y++) for (int x = 0; x < 160; x++)
+                pixels.setPixel(x, y, picture.getRGB(x, y));
+            minecraft.getTextureManager().register(IMAGE, texture);
+            registered = true;
+            texture.upload();
+        } catch (IOException | RuntimeException invalid) { release(); }
+    }
+
+    @Override public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float delta) {
+        int x = width / 2;
+        var entry = shelf.entries().get(index);
+        g.fill(x - 144, top, x + 144, top + 208, 0xf010151b);
+        line(g, "我的录像   " + (index + 1) + " / " + shelf.entries().size(), 9, 0xffffff);
+        if (registered) g.blit(RenderPipelines.GUI_TEXTURED, IMAGE, x - 80, top + 25, 0, 0, 160, 90, 160, 90, 160, 90);
+        else line(g, "无封面", 65, 0xaaaaaa);
+        line(g, String.format(Locale.ROOT, "%.2f 秒   ·   %d FPS   ·   %.2f MiB",
+                (double) entry.count() / entry.fps(), entry.fps(), entry.bytes() / 1048576.0), 123, 0xffffff);
+        line(g, "编号 " + entry.id().toString().substring(0, 8) + "   ·   服务器副本合计", 139, 0x9bb4c4);
+        line(g, canPlay ? "请先瞄准自己的墙贴，附近玩家可观看" : "需要放映权限才能播放或加入展厅", 157, 0xffda91);
+        super.extractRenderState(g, mx, my, delta);
+    }
+
+    private void line(GuiGraphicsExtractor g, String text, int y, int color) {
+        g.centeredText(font, Component.literal(text), width / 2, top + y, color);
+    }
+
+    @Override public boolean isPauseScreen() { return false; }
+    @Override public void removed() { release(); }
+
+    private void release() {
+        if (registered) minecraft.getTextureManager().release(IMAGE);
+        registered = false;
+    }
+}
