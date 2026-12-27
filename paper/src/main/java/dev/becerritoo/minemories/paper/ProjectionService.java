@@ -602,7 +602,11 @@ final class ProjectionService {
             }
             var packets = allowHd ? new HashMap<Integer, byte[][]>() : null;
             byte[] legacy = null;
-            for (int round = 0; round < 6; round++) {
+            // 12 TPS 时每刻已消耗 5 帧。常规轮次之后仅给浅缓冲的现代端补余量，
+            // 避免中途加入者每刻只能多攒 1 帧。总字节上限、已有观众的优先级保持不变。
+            boolean catchUp = advanced >= 5 && clock.fps() == 60 && !economy && !clock.paused();
+            int reserve = catchUp ? 13 : 12;
+            for (int round = 0; round < (catchUp ? 8 : 6); round++) {
                 int before = sent;
                 for (int i = 0; i < count; i++) {
                     int index = (cursor + i) % count;
@@ -615,7 +619,8 @@ final class ProjectionService {
                         if (stream.next >= end) continue;
                         int frame = stream.next % frames.length;
                         boolean preferHd = allowHd && stream.hd;
-                        if (preferHd && stream.next >= slot + 12) continue;
+                        if (round >= 6 && (!stream.modern || stream.next >= slot + reserve)) continue;
+                        if (preferHd && stream.next >= slot + reserve) continue;
                         boolean preferWide = stream.modern && stream.ceiling >= 360 && !economy && large != null;
                         height = preferHd ? 720 : preferWide ? 360 : 180;
                         int source = stream.reference(preferHd ? hd : preferWide ? wide : frames, frame, height);

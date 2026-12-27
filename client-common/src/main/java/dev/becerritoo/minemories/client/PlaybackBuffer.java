@@ -155,7 +155,7 @@ final class PlaybackBuffer {
         }
         cache[index] = frame;
         if (images.containsKey(index)) return;
-        // 高清预取最多 12 帧，另留 4 帧给显示时钟，避免持有 40 张高清位图。
+        // 高清预取最多 13 帧，另留 3 帧给显示时钟，避免持有 40 张高清位图。
         int capacity = frame.format == WideFrame.HD ? 16 : CAPACITY;
         while (images.size() >= capacity) {
             var iterator = images.values().iterator();

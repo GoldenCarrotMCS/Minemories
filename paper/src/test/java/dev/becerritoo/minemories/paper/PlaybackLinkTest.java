@@ -113,8 +113,8 @@ class PlaybackLinkTest {
                 assertTrue(viewer.queue.isEmpty());
                 assertEquals(start + 2, viewer.first);
                 assertEquals(COUNT - 1, viewer.last);
-                assertTrue(skipped >= 0 && skipped <= (tps == 20 ? 0 : 9), "跳帧 " + skipped);
-                assertTrue(viewer.longestHold <= (tps == 20 ? 0 : 9), "停顿 " + viewer.longestHold);
+                assertEquals(0, skipped, "跳帧 " + tps + " TPS " + viewer.height + "p");
+                assertEquals(0, viewer.longestHold, "停顿 " + tps + " TPS " + viewer.height + "p");
                 report.append("%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d%n".formatted(tps, viewer.height, viewer.join,
                         viewer.bytes, viewer.frames, skipped, time(viewer.first - start) / 1_000_000,
                         time(viewer.longestHold) / 1_000_000));
