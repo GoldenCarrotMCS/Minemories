@@ -143,7 +143,7 @@ final class MinecraftUploadService implements AutoCloseable {
                 begin.includeCoordinates() && settings.allowCoordinates(), begin.totalBytes(), begin.chunkCount(),
                 instaxPixels, muralBytes);
         incoming.put(player.getUniqueId(), upload);
-        long timeoutTicks = Math.max(100L, settings.ticketLifetimeSeconds() * 20L);
+        long timeoutTicks = Math.max(400L, settings.ticketLifetimeSeconds() * 20L);
         Bukkit.getScheduler().runTaskLater(plugin, () -> timeout(player.getUniqueId(), upload), timeoutTicks);
     }
 

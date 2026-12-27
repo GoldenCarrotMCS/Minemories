@@ -212,6 +212,10 @@ public final class NetworkBridge {
     }
 
     public static void endClientTick() {
+        if (outgoingTransfer != null || !PENDING.isEmpty() || VideoClient.uploading()) {
+            var probe = pacer.probe(System.nanoTime());
+            if (probe != null) cameraControl(Video.signal(Video.PROBE, probe, 0));
+        }
         // 相纸接收期限较短，先发照片。录像和定时回调只能消费剩余额度。
         sendChunks();
         VideoClient.tick(pacer);
@@ -234,7 +238,12 @@ public final class NetworkBridge {
         } catch (Protocol.ProtocolException ignored) {
             return;
         }
-        if (opcode >= Video.HELLO && opcode <= Video.REPEAT_SUPPORTED) {
+        if (opcode == Video.SHARE) {
+            try {
+                var reply = Video.decode(data);
+                pacer.sample(reply.id(), reply.value(), System.nanoTime());
+            } catch (IllegalArgumentException ignored) { }
+        } else if (opcode >= Video.HELLO && opcode <= Video.OFFSET) {
             VideoClient.receive(data);
         } else if (opcode == Protocol.TICKET_RESPONSE) {
             handleTicketResponse(data);
@@ -451,6 +460,13 @@ public final class NetworkBridge {
             }
             try {
                 MinemoriesClient.platform().sendToServer(packet);
+                int sent = transfer.nextChunk;
+                if (sent > 0) {
+                    int remaining = Math.max(0, transfer.bytes.length - sent * Protocol.CHUNK_BYTES);
+                    transfer.upload.callback.progress(remaining == 0 ? "照片已发送 · 等待服务器处理"
+                            : "照片 " + sent * 100 / transfer.chunkCount + "% · 约 "
+                            + Math.ceilDiv(remaining, pacer.rate() * 1024) + " 秒");
+                }
             } catch (RuntimeException exception) {
                 LOGGER.log(System.Logger.Level.WARNING,
                         "照片分片传输中断。", exception);

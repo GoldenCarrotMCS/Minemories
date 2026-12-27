@@ -46,6 +46,20 @@ class ProjectionCopyTest {
         assertThrows(IOException.class, () -> ProjectionCopy.convert(source));
     }
 
+    @Test void resumeRequiresSameFrameBoundariesRateAndUnexpiredContent() {
+        var movie = new Video.Movie(60, new byte[][]{{1, 2}, {3}});
+        var first = new ClipTransfer(movie, null, 0);
+        var interrupted = new ClipTransfer.Interrupted(first.id, first.digest, 100);
+        var next = new ClipTransfer(movie, interrupted, 99);
+        assertEquals(first.id, next.id);
+        assertEquals(21, next.remaining(1));
+        assertEquals(0, next.remaining(2));
+        assertNotEquals(first.id, new ClipTransfer(movie, interrupted, 100).id);
+        assertNotEquals(first.id, new ClipTransfer(new Video.Movie(24, movie.frames()), interrupted, 1).id);
+        var other = new Video.Movie(60, new byte[][]{{1}, {2, 3}});
+        assertNotEquals(first.id, new ClipTransfer(other, interrupted, 1).id);
+    }
+
     private static byte[] frame(Color color) throws Exception {
         var source = new BufferedImage(MjpegAvi.WIDTH, MjpegAvi.HEIGHT, BufferedImage.TYPE_INT_RGB);
         var g = source.createGraphics();

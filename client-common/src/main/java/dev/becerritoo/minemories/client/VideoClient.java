@@ -23,8 +23,13 @@ public final class VideoClient {
     private static PlaybackBuffer playback;
     private static long hello;
     private static VideoClient sending;
-    private final UUID transfer = UUID.randomUUID();
-    private final CompletableFuture<Video.Movie> copy;
+    private static ClipTransfer.Interrupted interrupted;
+    private UUID transfer;
+    private final CompletableFuture<ClipTransfer> copy;
+    private volatile boolean cancelled;
+    private boolean adaptive, paused;
+    private int speed = 640;
+    private long pauseUntil;
     private final RearScreen owner;
     private int index;
     private boolean requested, ready, repeatSupported;
@@ -34,8 +39,9 @@ public final class VideoClient {
 
     private VideoClient(RearScreen owner, Path path) {
         this.owner = owner;
+        var resume = interrupted;
         copy = CompletableFuture.supplyAsync(() -> {
-            try { return ProjectionCopy.convert(path); }
+            try { return new ClipTransfer(ProjectionCopy.convert(path, () -> cancelled), resume, System.nanoTime()); }
             catch (IOException e) { throw new java.util.concurrent.CompletionException(e); }
         });
     }
@@ -45,6 +51,45 @@ public final class VideoClient {
         if (!NetworkBridge.serverAvailable()) { screen.warn("当前服务器不支持放映"); return; }
         sending = new VideoClient(screen, file);
         screen.warn("正在生成放映副本 · 原片保留在本机");
+    }
+
+    public static boolean uploading() { return sending != null; }
+
+    static String progress() {
+        if (sending == null) return null;
+        if (!sending.requested) return "正在生成放映副本 · Ctrl+Shift+Y 取消";
+        if (!sending.ready) return "正在申请上传…";
+        var data = sending.copy.join();
+        int count = data.movie.frames().length;
+        int remaining = data.remaining(sending.index);
+        if (remaining == 0) return "短片已发送 · 等待服务器保存";
+        if (sending.paused) return "暂停中 · Ctrl+Y 继续 · Ctrl+Shift+Y 取消";
+        int seconds = Math.max(Math.ceilDiv(remaining, sending.speed * 1024), Math.ceilDiv(count - sending.index, 60));
+        return "上传 " + sending.index * 100 / count + "% · 约 " + seconds + " 秒 · Ctrl+Y 暂停";
+    }
+
+    static double fraction() {
+        return sending != null && sending.ready ? (double) sending.index / sending.copy.join().movie.frames().length : 0;
+    }
+
+    static void control(RearScreen screen, boolean cancel) {
+        if (sending == null) { screen.warn("没有短片正在上传"); return; }
+        if (sending.ready && sending.copy.join().remaining(sending.index) == 0) {
+            screen.warn("已交给服务器保存，无法撤回"); return;
+        }
+        if (cancel) {
+            sending.cancelled = true;
+            if (sending.requested) NetworkBridge.cameraControl(Video.signal(Video.CANCEL, sending.transfer, 0));
+            sending = null;
+            interrupted = null;
+            screen.warn("已停止上传 · 本地原片保留");
+        } else if (!sending.ready || !sending.adaptive) {
+            screen.warn("暂停需要新版插件并等待上传就绪");
+        } else {
+            sending.paused = !sending.paused;
+            sending.pauseUntil = System.nanoTime() + 60_000_000_000L;
+            screen.warn(sending.paused ? "暂停 60 秒后自动继续 · Ctrl+Shift+Y 取消" : "已继续上传");
+        }
     }
 
     public static void tick(UploadPacer pacer) {
@@ -57,9 +102,13 @@ public final class VideoClient {
             return;
         }
         if (!copy.isDone()) return;
-        var movie = copy.join();
+        if (paused && System.nanoTime() < pauseUntil) return;
+        paused = false;
+        speed = pacer.rate();
+        var movie = copy.join().movie;
         byte[][] images = movie.frames();
         if (!requested) {
+            transfer = copy.join().id;
             requested = true;
             deadline = System.nanoTime() + 10_000_000_000L;
             if (!NetworkBridge.cameraControl(Video.signal(movie.fps() == 60 ? Video.BEGIN_60 : Video.BEGIN_24, transfer, images.length))) fail("上传请求发送失败");
@@ -77,14 +126,14 @@ public final class VideoClient {
                 return;
             }
             pending = null;
-            int previous = index;
             index += pendingCount;
-            if (Minecraft.getInstance().gui.screen() == owner && (previous / 60 != index / 60 || index == images.length))
-                owner.warn("上传放映副本 " + index + " / " + images.length);
+            if (adaptive) deadline = System.nanoTime() + 110_000_000_000L;
         }
     }
 
     private void fail(String message) {
+        cancelled = true;
+        if (adaptive) NetworkBridge.cameraControl(Video.signal(Video.CANCEL, transfer, 0));
         sending = null;
         var client = Minecraft.getInstance();
         if (client.gui.screen() == owner) owner.warn(message);
@@ -100,13 +149,22 @@ public final class VideoClient {
                 if (Minecraft.getInstance().gui.screen() instanceof RearScreen rear)
                     rear.videoAccess(packet.id(), packet.value() == 1);
             }
+            case Video.OFFSET -> {
+                if (sending != null && sending.requested && !sending.ready && packet.id().equals(sending.transfer)
+                        && packet.value() < sending.copy.join().movie.frames().length) {
+                    sending.adaptive = true;
+                    sending.index = packet.value();
+                    if (sending.index > 0) sending.owner.warn("从第 " + (sending.index + 1) + " 帧续传");
+                }
+            }
             case Video.REPEAT_SUPPORTED -> {
                 if (sending != null && sending.requested && !sending.ready && sending.transfer.equals(packet.id()))
                     sending.repeatSupported = true;
             }
             case Video.READY, Video.RESULT -> {
-                if (sending == null || !sending.transfer.equals(packet.id())) return;
+                if (sending == null || !sending.requested || !sending.transfer.equals(packet.id())) return;
                 if (packet.kind() == Video.RESULT) {
+                    if (packet.value() == 1) interrupted = null;
                     if (Minecraft.getInstance().gui.screen() == sending.owner)
                         sending.owner.warn(packet.value() == 1 ? "短片已保存 · /minemories video list" : "上传失败 · 请查看聊天提示");
                     sending = null;
@@ -137,6 +195,12 @@ public final class VideoClient {
     }
 
     public static void disconnect() {
+        if (sending != null) {
+            sending.cancelled = true;
+            if (sending.adaptive && sending.copy.join().remaining(sending.index) > 0)
+                interrupted = new ClipTransfer.Interrupted(sending.transfer, sending.copy.join().digest,
+                        System.nanoTime() + 90_000_000_000L);
+        }
         sending = null;
     }
 

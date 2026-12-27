@@ -13,6 +13,20 @@ import static org.junit.jupiter.api.Assertions.*;
 class ProjectionTest {
     private final UUID id = UUID.randomUUID();
 
+    @Test void resumeOffsetAndRateAreBounded() {
+        assertEquals(1024, ProjectionService.share(0, 1));
+        assertEquals(512, ProjectionService.share(2, 2));
+        var upload = new VideoLibrary.Upload(id, 3, 60);
+        assertTrue(upload.add(new Video(Video.UPLOAD, id, 0, new byte[]{1})));
+        assertTrue(upload.matches(Video.decode(Video.signal(Video.BEGIN_60, id, 3))));
+        assertFalse(upload.matches(Video.decode(Video.signal(Video.BEGIN_24, id, 3))));
+        assertFalse(upload.matches(Video.decode(Video.signal(Video.BEGIN_60, id, 2))));
+        assertFalse(upload.matches(Video.decode(Video.signal(Video.BEGIN_60, UUID.randomUUID(), 3))));
+        assertEquals(1, Video.decode(Video.signal(Video.OFFSET, id, upload.position())).value());
+        assertThrows(IllegalArgumentException.class, () -> Video.signal(Video.OFFSET, id, 1800));
+        assertThrows(IllegalArgumentException.class, () -> Video.signal(Video.SHARE, id, 1025));
+    }
+
     @Test void payloadsAreBoundedAndOnlyAcceptExpectedFields() throws Exception {
         var packet = new Video(Video.FRAME, id, 239, new byte[Video.BYTES]).encode();
         assertTrue(packet.length <= Protocol.MAX_PACKET_BYTES);

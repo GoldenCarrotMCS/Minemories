@@ -683,7 +683,10 @@ final class RearScreen extends Screen {
                 return true;
             }
             case InputConstants.KEY_Y -> {
-                if (motionKeys.add(event.key()) && !event.hasControlDownWithQuirk()) chooseClip(event.hasShiftDown());
+                if (motionKeys.add(event.key())) {
+                    if (event.hasControlDownWithQuirk()) VideoClient.control(this, event.hasShiftDown());
+                    else chooseClip(event.hasShiftDown());
+                }
                 return true;
             }
             case InputConstants.KEY_H, InputConstants.KEY_J, InputConstants.KEY_K, InputConstants.KEY_T,
@@ -907,11 +910,17 @@ final class RearScreen extends Screen {
         String feedback = notice != null && now < noticeUntil ? notice
                 : waitingSince != 0 && now - waitingSince > 200_000_000L ? "等待拨盘确认…"
                 : beforeClip == null && ClipCapture.saving() ? "正在保存短片…" : null;
+        boolean uploadBar = feedback == null && beforeClip == null && !request.busy() && VideoClient.uploading();
+        if (uploadBar) feedback = VideoClient.progress();
         if (request.busy()) feedback = request.shooting() ? "等待快门确认…" : "正在打开器材面板…";
         if (feedback != null) {
             int half = font.width(feedback) / 2 + 6, y = live.y() + (layout.full() ? 36 : beforeClip != null ? 26 : 15);
             g.fill(width / 2 - half, y - 8, width / 2 + half, y + 8, 0xe0101418);
             g.centeredText(font, feedback, width / 2, y - 4, GOLD);
+            if (uploadBar) {
+                int x = width / 2 - half;
+                g.fill(x, y + 7, x + (int) (2 * half * VideoClient.fraction()), y + 9, MINT);
+            }
         }
         if (half != null) {
             String label = halfLabel();

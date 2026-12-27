@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.61]
+
+- Adapted upload pacing to round-trip delay and server load. Added progress, pause, cancellation and opt-in clip resume.
+
 ## [2.2.0-review.1.dev.60]
 
 - Shared one byte budget across photo and clip uploads, including photo retries from the fallback timer. Optimized JPEG Huffman tables at the existing quality settings.

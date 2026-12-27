@@ -42,6 +42,12 @@ final class VideoLibrary {
             return true;
         }
 
+        int position() { return position; }
+
+        boolean matches(Video begin) {
+            return transfer.equals(begin.id()) && fps == Video.rate(begin.kind()) && frames.length == begin.value();
+        }
+
         boolean complete() { return position == frames.length; }
     }
 

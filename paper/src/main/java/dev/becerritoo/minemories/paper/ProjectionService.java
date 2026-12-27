@@ -23,6 +23,8 @@ final class ProjectionService {
     private final Map<UUID, Long> deadlines = new HashMap<>(), viewers = new LinkedHashMap<>(),
             cooldown = new HashMap<>(), checks = new HashMap<>();
     private final Set<UUID> deleting = new HashSet<>(), saving = new HashSet<>();
+    private final Map<UUID, Long> probes = new HashMap<>();
+    private final Set<UUID> interrupted = new HashSet<>();
     private final Set<UUID> buffered = new HashSet<>();
     private boolean ready, closed;
     private Show show;
@@ -69,6 +71,15 @@ final class ProjectionService {
         catch (IllegalArgumentException bad) { return; }
         long now = System.nanoTime();
         switch (part.kind()) {
+            case Video.PROBE -> {
+                if (now < probes.getOrDefault(who, Long.MIN_VALUE)) return;
+                probes.put(who, now + 200_000_000L);
+                send(player, Video.signal(Video.SHARE, part.id(), share(plugin.activeTransfers(), uploads.size())));
+            }
+            case Video.CANCEL -> {
+                var upload = uploads.get(who);
+                if (upload != null && upload.transfer.equals(part.id())) forget(who);
+            }
             case Video.SUBSCRIBE -> {
                 buffered.add(who);
                 viewers.put(who, now + 8_000_000_000L);
@@ -85,8 +96,18 @@ final class ProjectionService {
             case Video.BEGIN, Video.BEGIN_24, Video.BEGIN_60 -> {
                 if (cooldown.getOrDefault(who, Long.MIN_VALUE) > now) return;
                 cooldown.put(who, now + 3_000_000_000L);
+                var existing = uploads.get(who);
+                if (existing != null && interrupted.contains(who) && !existing.matches(part)) {
+                    forget(who);
+                    existing = null;
+                }
+                boolean resume = existing != null && interrupted.contains(who) && existing.matches(part)
+                        && now < deadlines.get(who);
                 if (!active(player) || !Access.videoUpload(player)) {
                     result(player, part.id(), false, "需要录像和上传权限");
+                } else if (resume) {
+                    interrupted.remove(who);
+                    accept(player, existing, now);
                 } else if (!ready || uploads.size() + saving.size() >= 2 || saving.contains(who) || uploads.containsKey(who)) {
                     result(player, part.id(), false, "短片库忙，请稍后重试");
                 } else if (clips.size() + uploads.size() + saving.size() >= VideoLibrary.TOTAL
@@ -94,18 +115,18 @@ final class ProjectionService {
                     result(player, part.id(), false, "短片库已满，请先删除旧片");
                 } else {
                     uploads.put(who, new Upload(part.id(), part.value(), Video.rate(part.kind())));
-                    deadlines.put(who, now + 90_000_000_000L);
-                    // 旧客户端忽略能力通知，继续接收原有 READY。
-                    send(player, Video.signal(Video.REPEAT_SUPPORTED, part.id(), 0));
-                    send(player, Video.signal(Video.READY, part.id(), 0));
+                    accept(player, uploads.get(who), now);
                 }
             }
             case Video.UPLOAD, Video.REPEAT -> {
                 var upload = uploads.get(who);
+                if (interrupted.contains(who)) return;
                 boolean valid = upload.add(part);
-                if (valid && !upload.complete()) return;
-                uploads.remove(who);
-                deadlines.remove(who);
+                if (valid && !upload.complete()) {
+                    deadlines.put(who, now + 90_000_000_000L);
+                    return;
+                }
+                forget(who);
                 if (!valid || !active(player) || !Access.videoUpload(player)) {
                     result(player, upload.transfer, false, "上传中止，请检查帧顺序和权限");
                     return;
@@ -120,6 +141,24 @@ final class ProjectionService {
                 });
             }
         }
+    }
+
+    // 给配套客户端分配持续速率，避免在游戏主线程排队或丢弃已预扣相纸的分片。
+    static int share(int photos, int clips) {
+        return Math.clamp(2048 / Math.max(1, photos + clips), 64, 1024);
+    }
+
+    private void accept(Player player, Upload upload, long now) {
+        deadlines.put(player.getUniqueId(), now + 90_000_000_000L);
+        send(player, Video.signal(Video.OFFSET, upload.transfer, upload.position()));
+        send(player, Video.signal(Video.REPEAT_SUPPORTED, upload.transfer, 0));
+        send(player, Video.signal(Video.READY, upload.transfer, 0));
+    }
+
+    private void forget(UUID who) {
+        uploads.remove(who);
+        deadlines.remove(who);
+        interrupted.remove(who);
     }
 
     private void result(Player player, UUID transfer, boolean success, String message) {
@@ -234,6 +273,7 @@ final class ProjectionService {
         viewers.values().removeIf(until -> until <= now);
         deadlines.entrySet().removeIf(entry -> {
             if (entry.getValue() > now) return false;
+            interrupted.remove(entry.getKey());
             var upload = uploads.remove(entry.getKey());
             var player = Bukkit.getPlayer(entry.getKey());
             if (player != null && upload != null) result(player, upload.transfer, false, "上传超时");
@@ -396,8 +436,10 @@ final class ProjectionService {
         UUID id = player.getUniqueId();
         viewers.remove(id);
         buffered.remove(id);
-        deadlines.remove(id);
-        uploads.remove(id);
+        probes.remove(id);
+        if (uploads.containsKey(id) && interrupted.add(id)) {
+            deadlines.put(id, System.nanoTime() + 90_000_000_000L);
+        }
         cooldown.remove(id);
         checks.remove(id);
         if (show != null && show.host == player) stop();

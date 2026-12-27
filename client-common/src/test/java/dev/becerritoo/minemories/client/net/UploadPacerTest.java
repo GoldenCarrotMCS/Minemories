@@ -22,6 +22,35 @@ import static org.junit.jupiter.api.Assertions.*;
 class UploadPacerTest {
     private static final UUID ID = new UUID(1, 2);
 
+    @Test void pressureSlowsImmediatelyRecoveryRequiresThreeGoodSamples() {
+        var pacer = new UploadPacer(0);
+        long second = 1_000_000_000L;
+        for (int n = 0; n < 3; n++) {
+            var request = pacer.probe(n * second);
+            pacer.sample(ID, 64, n * second);
+            assertEquals(640, pacer.rate());
+            pacer.sample(request, 1024, n * second + 50_000_000L);
+        }
+        assertEquals(1024, pacer.rate());
+        pacer.sample(pacer.probe(3 * second), 1024, 3 * second + 200_000_000L);
+        assertEquals(256, pacer.rate());
+        pacer.sample(pacer.probe(4 * second), 1024, 4 * second + 400_000_000L);
+        assertEquals(64, pacer.rate());
+        for (int n = 5; n < 8; n++)
+            pacer.sample(pacer.probe(n * second), 1024, n * second + 50_000_000L);
+        assertEquals(256, pacer.rate());
+        pacer.sample(pacer.probe(8 * second), 128, 8 * second + 50_000_000L);
+        assertEquals(128, pacer.rate());
+        pacer.probe(9 * second);
+        assertNull(pacer.probe(10 * second));
+        pacer.probe(11 * second);
+        assertEquals(64, pacer.rate());
+        var legacy = new UploadPacer(0);
+        legacy.probe(0);
+        legacy.probe(3 * second);
+        assertEquals(640, legacy.rate());
+    }
+
     @Test void callbacksCannotDoubleSpendOrCatchUpAfterAStall() {
         var budget = new UploadPacer(0);
         for (long now : new long[]{0, 10_000_000_000L}) {

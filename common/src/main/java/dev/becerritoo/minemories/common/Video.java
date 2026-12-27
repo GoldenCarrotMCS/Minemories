@@ -13,14 +13,17 @@ public record Video(int kind, UUID id, int value, byte[] image) {
     public static final int HELLO = 24, ACCESS = 25, BEGIN = 26, READY = 27, UPLOAD = 28,
             FRAME = 29, STOP = 30, RESULT = 31,
             SUBSCRIBE = 32, BEGIN_24 = 33, BEGIN_60 = 34, CLOCK = 35, BUFFER = 36,
-            REPEAT_SUPPORTED = 37, REPEAT = 38;
+            REPEAT_SUPPORTED = 37, REPEAT = 38,
+            PROBE = 39, SHARE = 40, OFFSET = 41, CANCEL = 42;
     public static final int WIDTH = 320, HEIGHT = 180, FPS = 60, MAX = FPS * 30, BYTES = Protocol.CHUNK_BYTES;
     private static final int HEADER = 20;
     public static final UUID NONE = new UUID(0, 0);
 
     public Video {
         boolean valid = switch (kind) {
-            case HELLO, SUBSCRIBE, READY, STOP, REPEAT_SUPPORTED -> value == 0;
+            case SHARE -> value >= 64 && value <= 1024;
+            case OFFSET -> value >= 0 && value < MAX;
+            case PROBE, CANCEL, HELLO, SUBSCRIBE, READY, STOP, REPEAT_SUPPORTED -> value == 0;
             case ACCESS, RESULT -> value == 0 || value == 1;
             case BEGIN, BEGIN_24, BEGIN_60 -> validCount(value, rate(kind));
             case CLOCK -> value >= 1 && value <= MAX && image != null && image.length == 10;

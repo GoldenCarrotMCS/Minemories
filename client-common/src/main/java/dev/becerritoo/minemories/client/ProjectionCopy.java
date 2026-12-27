@@ -27,6 +27,10 @@ final class ProjectionCopy {
 
     // 只接受本项目写出的单流 MJPEG，按 idx1 逐帧缩小，保留旧原片的帧率。
     static Video.Movie convert(Path file) throws IOException {
+        return convert(file, () -> false);
+    }
+
+    static Video.Movie convert(Path file, java.util.function.BooleanSupplier cancelled) throws IOException {
         try (var channel = FileChannel.open(file, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
             var h = read(channel, 0, 224);
             int count = h.getInt(48), fps = h.getInt(132);
@@ -40,7 +44,7 @@ final class ProjectionCopy {
             var result = new byte[count][];
             byte[] previous = null;
             for (int i = 0; i < result.length; i++) {
-                if (Thread.currentThread().isInterrupted()) throw new IOException("已取消");
+                if (cancelled.getAsBoolean() || Thread.currentThread().isInterrupted()) throw new IOException("已取消");
                 int entry = 8 + i * 16;
                 long pos = 220L + index.getInt(entry + 8);
                 int size = index.getInt(entry + 12);
