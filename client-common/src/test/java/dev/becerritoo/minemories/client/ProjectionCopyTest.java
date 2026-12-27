@@ -38,7 +38,7 @@ class ProjectionCopyTest {
         var wide = ProjectionCopy.convert(source, () -> false, true);
         assertEquals(60, wide.fps());
         assertEquals(60, wide.frames().length);
-        var first = dev.becerritoo.minemories.common.WideFrame.read(wide.frames()[0]);
+        var first = dev.becerritoo.minemories.common.WideFrame.WIDE.read(wide.frames()[0]);
         assertEquals(640, first.getWidth());
         assertEquals(360, first.getHeight());
         assertTrue(new Color(first.getRGB(100, 100)).getRed() > 240);
@@ -58,7 +58,7 @@ class ProjectionCopyTest {
     @Test void replayReusesJpegAfterDecodedFrameEvictionAndClearsWhenLeaving() throws Exception {
         var buffer = new PlaybackBuffer(java.util.UUID.randomUUID(), Runnable::run);
         buffer.sync(new Video.Clock(60, 45, 0, true, false), 0);
-        var large = dev.becerritoo.minemories.common.WideFrame.jpeg(new BufferedImage(640, 360, BufferedImage.TYPE_INT_RGB));
+        var large = dev.becerritoo.minemories.common.WideFrame.WIDE.jpeg(new BufferedImage(640, 360, BufferedImage.TYPE_INT_RGB));
         var small = Video.jpeg(new BufferedImage(320, 180, BufferedImage.TYPE_INT_RGB));
         buffer.offer(0, large, true);
         for (int i = 1; i < 45; i++) buffer.offer(i, small);

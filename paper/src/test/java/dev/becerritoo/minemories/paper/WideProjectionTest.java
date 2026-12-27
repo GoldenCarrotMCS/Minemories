@@ -26,9 +26,9 @@ class WideProjectionTest {
     @Test void boundedChangesReconstructBothTiersAndLoopWithReferences(@TempDir Path dir) throws Exception {
         var before = scene();
         var after = scene();
-        assertNull(WideFrame.encode(before, after));
+        assertNull(WideFrame.WIDE.encode(before, after));
         for (int y = 340; y < 360; y++) for (int x = 620; x < 640; x++) after.setRGB(x, y, 0xffffff);
-        byte[] key = WideFrame.encode(null, before), patch = WideFrame.encode(before, after);
+        byte[] key = WideFrame.WIDE.encode(null, before), patch = WideFrame.WIDE.encode(before, after);
         assertEquals(0, patch[0]);
         assertTrue(patch.length < key.length);
         var clip = new VideoLibrary.Clip(UUID.randomUUID(), id);
@@ -42,9 +42,9 @@ class WideProjectionTest {
         var loaded = library.copies(clip);
         byte[][] low = loaded.standard().frames(), high = loaded.wide();
         assertEquals(320, Video.read(low[1]).getWidth());
-        assertEquals(640, WideFrame.read(high[1]).getWidth());
-        assertTrue((WideFrame.read(high[1]).getRGB(635, 355) & 255) > 230);
-        assertTrue((WideFrame.read(high[0]).getRGB(635, 355) & 255) < 120);
+        assertEquals(640, WideFrame.WIDE.read(high[1]).getWidth());
+        assertTrue((WideFrame.WIDE.read(high[1]).getRGB(635, 355) & 255) > 230);
+        assertTrue((WideFrame.WIDE.read(high[0]).getRGB(635, 355) & 255) < 120);
         assertArrayEquals(high[1], high[2]);
         var stream = new Stream();
         stream.modern = true;
@@ -78,18 +78,18 @@ class WideProjectionTest {
         var image = scene();
         var changed = scene();
         changed.setRGB(0, 0, 0xffffff);
-        var patch = WideFrame.encode(image, changed);
+        var patch = WideFrame.WIDE.encode(image, changed);
         var upload = new VideoLibrary.Upload(id, 1, 24, true);
         assertTrue(upload.add(new Video(Video.UPLOAD, id, 0, patch)));
         var library = new VideoLibrary(dir);
         assertThrows(IOException.class, () -> library.save(new VideoLibrary.Clip(id, id), upload));
         try (var files = Files.list(dir)) { assertEquals(0, files.count()); }
         patch[1] = 127;
-        assertThrows(IOException.class, () -> WideFrame.apply(image, patch));
+        assertThrows(IOException.class, () -> WideFrame.WIDE.apply(image, patch));
         patch[1] = 0;
         patch[6] = 17;
-        assertThrows(IOException.class, () -> WideFrame.apply(image, patch));
-        assertThrows(IOException.class, () -> WideFrame.apply(image, new byte[]{0}));
+        assertThrows(IOException.class, () -> WideFrame.WIDE.apply(image, patch));
+        assertThrows(IOException.class, () -> WideFrame.WIDE.apply(image, new byte[]{0}));
     }
 
     @Test void crowdedShowKeepsClockAndFallsBackToHalfRate() {

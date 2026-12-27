@@ -245,7 +245,7 @@ public final class VideoClient {
         var image = playback.poll(nanos);
         if (image == null) return;
         try {
-            int width = image.length == WideFrame.WIDTH * WideFrame.HEIGHT ? WideFrame.WIDTH : Video.WIDTH;
+            int width = image.length == WideFrame.WIDE.width * WideFrame.WIDE.height ? WideFrame.WIDE.width : Video.WIDTH;
             int height = image.length / width;
             if (texture == null || textureWidth != width) {
                 if (texture != null) client.getTextureManager().release(NAME);

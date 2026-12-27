@@ -95,8 +95,8 @@ final class VideoLibrary {
                 for (byte[] frame : upload.frames) {
                     if (frame != previous) {
                         if (wide != null) {
-                            base = WideFrame.apply(base, frame);
-                            large = WideFrame.jpeg(base);
+                            base = WideFrame.WIDE.apply(base, frame);
+                            large = WideFrame.WIDE.jpeg(base);
                             clean = Video.jpeg(PhotoResize.rgb(base, Video.WIDTH, Video.HEIGHT));
                         } else clean = Video.jpeg(Video.read(frame));
                         previous = frame;

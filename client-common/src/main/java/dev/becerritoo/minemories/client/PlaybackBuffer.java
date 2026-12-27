@@ -72,7 +72,7 @@ final class PlaybackBuffer {
         }
         images.put(index, CompletableFuture.supplyAsync(() -> {
             try {
-                var image = frame.wide ? WideFrame.read(frame.jpeg) : Video.read(frame.jpeg);
+                var image = frame.wide ? WideFrame.WIDE.read(frame.jpeg) : Video.read(frame.jpeg);
                 return image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth());
             } catch (IOException | RuntimeException invalid) { return null; }
         }, executor));

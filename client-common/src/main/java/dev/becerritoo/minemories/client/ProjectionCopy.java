@@ -63,15 +63,15 @@ final class ProjectionCopy {
                 var source = thumbnail(bytes);
                 if (source.getWidth() != MjpegAvi.WIDTH / 3 || source.getHeight() != MjpegAvi.HEIGHT / 3)
                     throw new IOException("无效原片尺寸");
-                var small = new BufferedImage(wide ? WideFrame.WIDTH : Video.WIDTH,
-                        wide ? WideFrame.HEIGHT : Video.HEIGHT, BufferedImage.TYPE_INT_RGB);
+                var small = new BufferedImage(wide ? WideFrame.WIDE.width : Video.WIDTH,
+                        wide ? WideFrame.WIDE.height : Video.HEIGHT, BufferedImage.TYPE_INT_RGB);
                 var g = small.createGraphics();
                 try {
                     g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
                     g.drawImage(source, 0, 0, small.getWidth(), small.getHeight(), null);
                 } finally { g.dispose(); }
                 if (wide) {
-                    byte[] delta = WideFrame.encode(i % fps == 0 ? null : reference, small);
+                    byte[] delta = WideFrame.WIDE.encode(i % fps == 0 ? null : reference, small);
                     result[i] = delta == null ? result[i - 1] : delta;
                     reference = small;
                 } else result[i] = Video.jpeg(small);
