@@ -1,5 +1,10 @@
 # Changelog
 
+## [2.2.0-review.1.dev.63]
+
+- Added experimental 720p projection behind `camera.projection-720p` (off by default). Ctrl+Y selects quality on supported servers. The default remains 360p.
+- Added bounded two-packet frames, whole-frame resume, budget-aware tier selection and faster pixel conversion. Kept 360p and 180p copies for older viewers.
+
 ## [2.2.0-review.1.dev.62]
 
 - Added 360p projection with 180p fallback, region updates, in-memory loop caching and load-sensitive delivery. 720p remains unavailable.

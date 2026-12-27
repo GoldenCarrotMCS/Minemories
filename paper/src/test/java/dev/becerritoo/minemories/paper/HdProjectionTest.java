@@ -128,15 +128,18 @@ class HdProjectionTest {
         var wideViewer = viewer(true, false, old);
         var legacyViewer = viewer(false, false, legacy);
         var low = frames(1, 1000);
-        var hd = frames(1, WideFrame.HD.limit);
-        var small = frames(1, 3000);
+        var hd = frames(1, 30 * 1024);
         for (int i = 0; i < 5; i++) {
             long nanos = i * 16_666_667L;
             var clock = new Video.Clock(60, 1, nanos, false, true);
             var targets = i == 0 ? List.of(hdViewer, wideViewer, legacyViewer)
-                    : i == 2 ? List.of(hdViewer, viewer(true, true, new ArrayList<>())) : List.of(hdViewer);
-            broadcast.tick(id, low, low, i == 0 ? small : hd, clock, nanos, targets);
-            assertEquals(new int[]{Video.HD_FRAME, Video.CACHED, Video.WIDE_FRAME, Video.HD_LAST, Video.CACHED}[i],
+                    : i == 2 ? List.of(hdViewer, viewer(true, true, new ArrayList<>()), viewer(true, true, new ArrayList<>()))
+                    : List.of(hdViewer);
+            broadcast.tick(id, low, low, hd, clock, nanos, targets);
+            assertEquals(i == 2 ? 360 : 720, hdViewer.stream().height);
+            assertEquals(360, wideViewer.stream().height);
+            assertEquals(180, legacyViewer.stream().height);
+            assertEquals(new int[]{Video.HD_LAST, Video.CACHED, Video.WIDE_FRAME, Video.HD_LAST, Video.CACHED}[i],
                     received.getLast().kind());
             received.clear();
         }

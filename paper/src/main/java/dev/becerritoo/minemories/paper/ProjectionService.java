@@ -357,7 +357,11 @@ final class ProjectionService {
         var s = show;
         if (s == null) return "无放映";
         if (s.frames == null) return "短片加载中";
-        return s.fps + " FPS · 观众 " + s.audience.size() + " · 上刻发送 " + s.broadcast.sent
+        long hd = s.streams.values().stream().filter(stream -> stream.height == 720).count();
+        long wide = s.streams.values().stream().filter(stream -> stream.height == 360).count();
+        long low = s.streams.values().stream().filter(stream -> stream.height == 180).count();
+        return s.fps + " FPS · 观众 " + s.audience.size() + " · 最近下发 720p " + hd + " / 360p " + wide
+                + " / 180p " + low + " · 上刻发送 " + s.broadcast.sent
                 + " 帧 / " + s.broadcast.bytes + " B · 本场预算受限 " + s.broadcast.limited + " 刻";
     }
 
@@ -424,7 +428,7 @@ final class ProjectionService {
                     peak += viewer.buffered && viewer.stream.hd ? hdPeak : Video.BYTES + 20;
                 allowHd = peak * cadence + count * 30 <= BUDGET;
             }
-            var packets = new HashMap<Integer, byte[][]>();
+            var packets = allowHd ? new HashMap<Integer, byte[][]>() : null;
             byte[] legacy = null;
             for (int round = 0; round < 6; round++) {
                 int before = sent;
@@ -434,12 +438,14 @@ final class ProjectionService {
                     Stream stream = target.stream;
                     byte[] data;
                     byte[] prefix = null;
+                    int height = 180;
                     if (target.buffered) {
                         if (stream.next >= end) continue;
                         int frame = stream.next % frames.length;
                         boolean preferHd = allowHd && stream.hd;
                         if (preferHd && (stream.next >= slot + 12 || round >= cadence + 1)) continue;
                         boolean preferWide = stream.modern && !economy && large != null;
+                        height = preferHd ? 720 : preferWide ? 360 : 180;
                         boolean hit = preferHd ? stream.full.get(frame) : preferWide ? stream.high.get(frame)
                                 : stream.cached.get(frame) && !stream.high.get(frame) && !stream.full.get(frame);
                         if (stream.modern && hit) {
@@ -470,14 +476,13 @@ final class ProjectionService {
                     target.send.accept(data);
                     bytes += size;
                     sent++;
+                    stream.height = height;
                     if (target.buffered) {
                         if (stream.modern) {
-                            int frame = stream.next % frames.length;
-                            stream.cached.set(frame);
-                            if (data[1] != Video.CACHED) {
-                                stream.high.set(frame, data[1] == Video.WIDE_FRAME);
-                                stream.full.set(frame, data[1] == Video.HD_FRAME || data[1] == Video.HD_LAST);
-                            }
+                            int delivered = stream.next % frames.length;
+                            stream.cached.set(delivered);
+                            stream.high.set(delivered, stream.height == 360);
+                            stream.full.set(delivered, stream.height == 720);
                         }
                         stream.next += stream.modern && economy && clock.fps() == 60 && !clock.paused() ? 2 : 1;
                     }
@@ -518,7 +523,7 @@ final class ProjectionService {
         boolean modern, hd;
         final BitSet cached = new BitSet(), high = new BitSet(), full = new BitSet();
         long sync = Long.MIN_VALUE, verify = Long.MIN_VALUE;
-        int next;
+        int next, height;
     }
 
     private void stop() {
