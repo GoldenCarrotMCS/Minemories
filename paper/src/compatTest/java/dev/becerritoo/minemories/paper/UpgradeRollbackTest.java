@@ -16,6 +16,26 @@ import static org.junit.jupiter.api.Assertions.*;
 class UpgradeRollbackTest {
     @TempDir Path folder;
 
+    @Test void exhibitionOwnershipSurvivesRollbackAndOldWritesStayCropped() throws Exception {
+        UUID owner = UUID.randomUUID(), photo = UUID.randomUUID(), oldPhoto = UUID.randomUUID();
+        var pixels = new byte[16384];
+        try (var current = new CameraStore(folder.toFile())) {
+            current.savePrint(photo, 1, pixels, 1, 0, 0,
+                    new CameraStore.ShotInfo("Tester", 1, "forest", PhotoProfile.CLEAR, null, owner));
+        }
+        try (var old = new Dev56CameraStore(folder.toFile())) {
+            assertEquals("Tester", old.archive(photo).orElseThrow().info().author());
+            old.saveNegative(new Dev56CameraStore.Negative(oldPhoto, pixels, "Tester", "A", FilmStock.MONO),
+                    new Dev56CameraStore.ShotInfo("Tester", 2, "forest", PhotoProfile.CLEAR));
+        }
+        try (var current = new CameraStore(folder.toFile())) {
+            assertTrue(current.develop(oldPhoto, 2));
+            assertTrue(current.exhibit(1, owner, "Renamed").orElseThrow().full());
+            assertFalse(current.exhibit(2, owner, "Tester").orElseThrow().full());
+            assertTrue(current.exhibit(1, UUID.randomUUID(), "Tester").isEmpty());
+        }
+    }
+
     @Test void oldAndNewStoresCanTakeTurnsWithoutRestoringSpentRewards() {
         UUID owner = UUID.randomUUID(), camera, photo;
         String key = "2026-12-31-career";

@@ -12,7 +12,6 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -544,8 +543,10 @@ final class CameraStore implements AutoCloseable {
             try (var row = sql.executeQuery()) {
                 if (!row.next()) return Optional.empty();
                 String owner = row.getString("author_uuid");
-                if (owner == null ? !name.equals(row.getString("author")) || !Objects.equals(row.getObject("original_map"), map)
-                        : !viewer.toString().equals(owner)) return Optional.empty();
+                if (owner == null) {
+                    if (!name.equals(row.getString("author")) || row.getInt("original_map") != map || row.wasNull())
+                        return Optional.empty();
+                } else if (!viewer.toString().equals(owner)) return Optional.empty();
                 return Optional.of(new Exhibit(UUID.fromString(row.getString("id")), map, owner != null));
             }
         }

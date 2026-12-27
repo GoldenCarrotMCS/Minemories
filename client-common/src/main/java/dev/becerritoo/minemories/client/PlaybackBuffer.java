@@ -19,6 +19,7 @@ final class PlaybackBuffer {
     private Video.Clock clock;
     private long received;
     private int displayed = -1;
+    private Cached rendered;
 
     private final java.util.concurrent.Executor executor;
 
@@ -132,6 +133,9 @@ final class PlaybackBuffer {
             var pixels = job.getNow(null);
             if (pixels == null) continue;
             displayed = index;
+            // 仍推进时钟，但不把同一静帧重复复制到原生内存和 GPU。
+            if (rendered == cache[index]) return null;
+            rendered = cache[index];
             return pixels;
         }
         return null;
@@ -144,6 +148,7 @@ final class PlaybackBuffer {
         prefix = null;
         budget = new DecodeBudget();
         clock = null;
+        rendered = null;
         displayed = -1;
     }
 }

@@ -31,6 +31,23 @@ class AdaptiveProjectionTest {
         assertEquals(-1, stream.reference(track, 1, 360));
     }
 
+    @Test void twoPartReferenceRequiresAnAlreadyDeliveredSourceAfterLateJoin() {
+        var stream = new Stream();
+        stream.modern = true;
+        stream.adapt(720, true);
+        var track = new byte[60][];
+        Arrays.fill(track, new byte[2 * Video.BYTES]);
+        var packets = new ArrayList<Video>();
+        var viewer = new Target(stream, true, data -> packets.add(Video.decode(data)));
+        new Broadcast().tick(Video.NONE, track, track, track,
+                new Video.Clock(60, 60, 500_000_000L, false, false), 0, List.of(viewer));
+        assertEquals(Video.CLOCK, packets.getFirst().kind());
+        assertEquals(30, packets.get(1).value());
+        assertArrayEquals(track[30], packets.get(2).finishHd(packets.get(1)));
+        assertEquals(30, packets.get(3).source());
+        assertEquals(31, packets.get(3).value());
+    }
+
     @Test void mixedDevicesRespectIndependentLimits() {
         var targets = new ArrayList<Target>();
         for (int limit : new int[]{720, 360, 180}) {

@@ -43,6 +43,8 @@ class AdaptivePlaybackTest {
         assertEquals(2, jobs.size());
         jobs.getFirst().run();
         assertEquals(320 * 180, buffer.poll(0).length);
+        buffer.sync(new Video.Clock(60, 3, 34_000_000L, true, false), 0);
+        assertNull(buffer.poll(0), "同一静帧只上传一次纹理");
         buffer.clear();
         assertFalse(buffer.reuse(1, 0));
     }

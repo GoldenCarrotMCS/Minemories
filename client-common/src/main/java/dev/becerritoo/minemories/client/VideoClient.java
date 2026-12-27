@@ -25,7 +25,7 @@ public final class VideoClient {
     private final String server;
     private static UUID showing;
     private static PlaybackBuffer playback;
-    private static long hello, nextMiss, retry;
+    private static long hello, nextMiss, retry = Long.MIN_VALUE, refresh = Long.MIN_VALUE;
     private static int reported;
     private static VideoClient sending;
     private static ClipTransfer.Interrupted interrupted;
@@ -105,9 +105,14 @@ public final class VideoClient {
     public static void tick(UploadPacer pacer) {
         if (sending != null) sending.advance(pacer);
         int ceiling = playback == null ? 720 : playback.ceiling();
-        if (reported != ceiling && Minecraft.getInstance().level != null && System.nanoTime() >= retry) {
-            retry = System.nanoTime() + 500_000_000L;
-            if (NetworkBridge.cameraControl(Video.signal(Video.ADAPT, Video.NONE, ceiling))) reported = ceiling;
+        long now = System.nanoTime();
+        if ((reported != ceiling || now >= refresh) && Minecraft.getInstance().level != null && now >= retry) {
+            retry = now + 500_000_000L;
+            if (NetworkBridge.cameraControl(Video.signal(Video.ADAPT, Video.NONE, ceiling))) {
+                reported = ceiling;
+                // 插件热重载后，玩家未看向墙贴时也能重新识别录像目录能力。
+                refresh = now + 15_000_000_000L;
+            }
         }
     }
 
@@ -244,7 +249,7 @@ public final class VideoClient {
 
     public static void disconnect() {
         reported = 0;
-        retry = Long.MIN_VALUE;
+        retry = refresh = Long.MIN_VALUE;
         if (sending != null) {
             sending.cancelled = true;
             if (sending.adaptive && sending.copy.join().remaining(sending.index) > 0)

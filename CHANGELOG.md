@@ -1,5 +1,10 @@
 # Changelog
 
+## [2.2.0-review.1.dev.64]
+
+- Added a personal video library with thumbnails, duration, storage usage and public playback. Gallery hosts can queue up to eight photos and clips on a wall.
+- Added exact frame reuse during first playback and per-viewer decode budgets. Older clients keep their existing delivery formats. New shots store the photographer UUID for exhibition checks.
+
 ## [2.2.0-review.1.dev.63]
 
 - Added experimental 720p projection behind `camera.projection-720p` (off by default). Ctrl+Y selects quality on supported servers. The default remains 360p.

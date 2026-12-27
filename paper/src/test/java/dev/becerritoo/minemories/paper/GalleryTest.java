@@ -59,6 +59,26 @@ class GalleryTest {
         }
     }
 
+    @Test void legacyExhibitCannotRevealOutsidePrintCrop(@TempDir Path dir) throws Exception {
+        var frame = new BufferedImage(960, 360, BufferedImage.TYPE_INT_RGB);
+        var g = frame.createGraphics();
+        g.setColor(java.awt.Color.RED);
+        g.fillRect(0, 0, 180, 360);
+        g.dispose();
+        var id = UUID.randomUUID();
+        try (var assets = new PhotoAssetStore(dir)) {
+            assertTrue(assets.tryPersistRender(id, frame, java.util.logging.Logger.getAnonymousLogger()));
+            var legacy = assets.exhibit(new CameraStore.Exhibit(id, 7, false));
+            var full = assets.exhibit(new CameraStore.Exhibit(id, 7, true));
+            assertEquals(PhotoResize.centerCrop(960, 360, MapPaletteCodec.PHOTO_WIDTH,
+                    MapPaletteCodec.PHOTO_HEIGHT).width, legacy.getWidth());
+            assertEquals(960, full.getWidth());
+            assertTrue((legacy.getRGB(20, 20) >> 16 & 255) < 20);
+            assertTrue((full.getRGB(20, 20) >> 16 & 255) > 235);
+            assertThrows(IOException.class, () -> assets.exhibit(new CameraStore.Exhibit(UUID.randomUUID(), 7, true)));
+        }
+    }
+
     @Test void boundedShelfCountsAllCopiesAndDeduplicatesLoadedFrames(@TempDir Path dir) throws Exception {
         var library = new VideoLibrary(dir);
         var clip = new VideoLibrary.Clip(UUID.randomUUID(), UUID.randomUUID());

@@ -179,7 +179,8 @@ final class ProjectionService {
                     saving.remove(who);
                     if (stored != null) clips.put(stored.id(), stored);
                     if (player.isOnline()) result(player, upload.transfer, stored != null,
-                            stored == null ? "无效画面或短片保存失败" : "短片已保存 · " + stored.id());
+                            stored == null ? "无效画面或短片保存失败" : "短片已保存 · " + stored.id()
+                                    + " · /minemories video library");
                 });
             }
         }
@@ -381,7 +382,9 @@ final class ProjectionService {
     private void enqueue(Player player, Gallery.Work work) {
         var gallery = galleries.computeIfAbsent(player.getUniqueId(), ignored -> new Gallery());
         if (gallery.add(work)) player.sendMessage("§a已加入 " + work.label() + " · " + gallery.program().size()
-                + "/8 · 照片按原画幅公开，旧相纸按裁切展示。瞄准墙贴执行 /minemories video gallery 开展。");
+                + "/" + Gallery.LIMIT + (work.photo() == null ? "" : work.photo().full()
+                ? " · 展览将公开完整原画幅，包括相纸裁切外的区域" : " · 旧相纸仅展示裁切范围")
+                + "。瞄准墙贴执行 /minemories video gallery 公开展览。");
         else player.sendMessage("§e作品已在队列或已满 8 件。");
     }
 
@@ -503,11 +506,12 @@ final class ProjectionService {
     String status() {
         var s = show;
         if (s == null) return "无放映";
-        if (s.frames == null) return "短片加载中";
+        String activity = s.gallery ? "展厅 " + (s.index + 1) + "/" + s.program.size() + " · " : "";
+        if (s.frames == null) return activity + "作品加载中";
         long hd = s.streams.values().stream().filter(stream -> stream.height == 720).count();
         long wide = s.streams.values().stream().filter(stream -> stream.height == 360).count();
         long low = s.streams.values().stream().filter(stream -> stream.height == 180).count();
-        return s.fps + " FPS · 观众 " + s.audience.size() + " · 最近下发 720p " + hd + " / 360p " + wide
+        return activity + (s.program.get(s.index).photo() == null ? s.fps + " FPS" : "照片") + " · 观众 " + s.audience.size() + " · 最近下发 720p " + hd + " / 360p " + wide
                 + " / 180p " + low + " · 上刻发送 " + s.broadcast.sent
                 + " 帧 / " + s.broadcast.bytes + " B · 本场预算受限 " + s.broadcast.limited + " 刻";
     }
@@ -726,7 +730,7 @@ final class ProjectionService {
         if (show != null) { show.audience.remove(id); show.streams.remove(id); }
     }
 
-    boolean busy() { return !saving.isEmpty() || !deleting.isEmpty() || !uploads.isEmpty(); }
+    boolean busy() { return loading || !pending.isEmpty() || !saving.isEmpty() || !deleting.isEmpty() || !uploads.isEmpty(); }
 
     void close() {
         closed = true;

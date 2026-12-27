@@ -99,7 +99,7 @@ permissions:
     description: 上传放映副本（另需录像权限）
     default: true
   minemories.video.play:
-    description: 控制放映
+    description: 控制放映和公开展览（展出照片另需查看权限）
     default: op
   minemories.admin.status:
     description: 查询状态
