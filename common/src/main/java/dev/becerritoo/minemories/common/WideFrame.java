@@ -30,6 +30,26 @@ public final class WideFrame {
         return image;
     }
 
+    /** ImageIO 通常返回连续 BGR。直接转换为纹理需要的 ARGB，避开逐像素颜色模型转换。 */
+    public int[] pixels(byte[] data) throws IOException {
+        var image = read(data);
+        var raster = image.getRaster();
+        if (image.getType() == BufferedImage.TYPE_3BYTE_BGR
+                && raster.getDataBuffer() instanceof java.awt.image.DataBufferByte buffer
+                && buffer.getNumBanks() == 1 && buffer.getOffset() == 0
+                && buffer.getSize() == 3 * width * height
+                && raster.getSampleModel() instanceof java.awt.image.PixelInterleavedSampleModel layout
+                && layout.getPixelStride() == 3 && layout.getScanlineStride() == 3 * width
+                && Arrays.equals(layout.getBandOffsets(), new int[]{2, 1, 0})) {
+            byte[] bytes = buffer.getData();
+            int[] pixels = new int[width * height];
+            for (int i = 0, at = 0; i < pixels.length; i++, at += 3)
+                pixels[i] = 0xff000000 | (bytes[at + 2] & 255) << 16 | (bytes[at + 1] & 255) << 8 | bytes[at] & 255;
+            return pixels;
+        }
+        return image.getRGB(0, 0, width, height, null, 0, width);
+    }
+
     private static void check(BufferedImage image, int w, int h) throws IOException {
         if (image.getWidth() != w || image.getHeight() != h) throw new IOException("无效画面尺寸");
     }

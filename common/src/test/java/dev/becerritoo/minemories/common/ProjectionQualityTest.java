@@ -57,12 +57,17 @@ class ProjectionQualityTest {
             assertTrue(clean.length <= format.limit);
             disk += clean.length + 4;
             playback += wire(clean);
-            if (i == 0) format.read(clean);
+            if (i == 0) {
+                var reference = format.read(clean);
+                assertArrayEquals(reference.getRGB(0, 0, format.width, format.height, null, 0, format.width),
+                        format.pixels(clean));
+            }
             long start = System.nanoTime();
-            var view = format.read(clean);
-            int[] pixels = view.getRGB(0, 0, format.width, format.height, null, 0, format.width);
+            int[] pixels = format.pixels(clean);
             nanos += System.nanoTime() - start;
             assertEquals(format.width * format.height, pixels.length);
+            var view = new BufferedImage(format.width, format.height, BufferedImage.TYPE_INT_RGB);
+            view.setRGB(0, 0, format.width, format.height, pixels, 0, format.width);
             squared += error(source, format.height == 720 ? view : PhotoResize.rgb(view, 1280, 720));
         }
         double psnr = 10 * Math.log10(255.0 * 255 * N * 1280 * 720 * 3 / squared);
@@ -80,7 +85,7 @@ class ProjectionQualityTest {
                         .append(format.height).append('\t').append(format.limit / 1024).append('\t');
                 try { report.append(measure(format, motion)); }
                 catch (IOException failure) {
-                    if (format == WideFrame.WIDE) throw failure;
+                    if (format == WideFrame.WIDE || format == WideFrame.HD) throw failure;
                     report.append("unavailable");
                 }
                 report.append('\n');
