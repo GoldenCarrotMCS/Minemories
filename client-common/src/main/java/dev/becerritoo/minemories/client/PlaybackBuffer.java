@@ -18,8 +18,10 @@ final class PlaybackBuffer {
     private final Cached[] cache = new Cached[Video.MAX];
     private final java.util.BitSet deferred = new java.util.BitSet();
     private Video.Clock clock;
-    private long received;
+    private long received, serverPosition;
+    private boolean lateClock;
     private int displayed = -1;
+    private int presentedSlot = -1;
     private Cached rendered;
 
     private final java.util.concurrent.Executor executor;
@@ -31,23 +33,55 @@ final class PlaybackBuffer {
         this.executor = executor;
     }
 
+    /** 返回 true 时请求服务器补帧。先按墙贴过滤，再处理分片和同帧引用。 */
+    boolean receive(Video packet, long now) {
+        if (!wall.equals(packet.id())) return false;
+        switch (packet.kind()) {
+            case Video.CLOCK -> {
+                Video.Clock update;
+                try { update = Video.Clock.decode(packet); }
+                catch (IllegalArgumentException invalid) { return false; }
+                boolean missing = missingPausedFrame(update);
+                sync(update, now);
+                return missing;
+            }
+            case Video.HD_FIRST, Video.HD_LAST, Video.HD_FRAME -> hd(packet);
+            case Video.WIDE_FRAME, Video.BUFFER -> offer(packet.value(), packet.image(), packet.kind() == Video.WIDE_FRAME);
+            case Video.CACHED, Video.COPY -> {
+                return !reuse(packet.value(), packet.kind() == Video.COPY ? packet.source() : packet.value());
+            }
+        }
+        return false;
+    }
+
     void sync(Video.Clock update, long now) {
         if (clock != null && (clock.fps() != update.fps() || clock.count() != update.count())) clear();
+        // 旧插件在循环中重复执行 resume 时也会把绝对进度折回片内时间。
+        boolean reset = clock != null && update.loop() && update.position() < serverPosition;
+        serverPosition = update.position();
+        if (clock != null && (reset || clock.paused() != update.paused() || clock.loop() != update.loop()
+                || update.paused() && clock.position() != update.position())) presentedSlot = -1;
         if (clock != null && clock.paused() && update.paused()) {
             int target = update.frame(0);
             // 预取可能挤出已完成的暂停帧。保留 JPEG 时只需本地重解，不重复请求网络数据。
             if (target >= 0 && target == clock.frame(0) && target != displayed
                     && cache[target] != null && !images.containsKey(target)) deferred.set(target);
         }
-        if (clock != null && !clock.paused() && !update.paused() && clock.loop() == update.loop()) {
+        if (!reset && clock != null && !clock.paused() && !update.paused() && clock.loop() == update.loop()) {
             // 小幅网络抖动不应让画面跳回上一帧。大幅偏差、中途加入和控制操作直接校时。
             long predicted = clock.position() + now - received;
             long error = update.position() - predicted;
             if (Math.abs(error) < 100_000_000L) {
                 update = new Video.Clock(update.fps(), update.count(),
-                        Math.max(-1_000_000_000L, predicted + error / 8), false, update.loop());
-            }
-        }
+                        Math.clamp(predicted + error / 8, -1_000_000_000L, 601_000_000_000L), false, update.loop());
+                lateClock = false;
+            } else if (!lateClock && error <= -100_000_000L && error >= -250_000_000L
+                    && predicted >= 0 && predicted < 600_000_000_000L && !expired(now)) {
+                // 仅一次校时包排队时沿用本地进度，避免停住后又跳帧。连续迟到则重新锚定。
+                update = new Video.Clock(update.fps(), update.count(), predicted, false, update.loop());
+                lateClock = true;
+            } else lateClock = false;
+        } else lateClock = false;
         clock = update;
         received = now;
     }
@@ -153,22 +187,28 @@ final class PlaybackBuffer {
 
     int[] poll(long now) {
         if (expired(now)) return null;
-        int target = clock.frame(now - received);
-        if (target < 0) return null;
+        long position = clock.position() + (clock.paused() ? 0 : now - received);
+        if (position < 0) return null;
+        int slot = Video.slot(position, clock.fps());
+        if (!clock.loop() && slot >= clock.count() || slot < presentedSlot) return null;
+        int target = slot % clock.count();
         if (deferred.get(target)) replay(target);
         // 低帧率显示器可以直接跳过已过期的帧，但绝不提前显示下一帧。
-        for (int lag = 0; lag < Math.min(clock.count(), 8); lag++) {
-            int index = target - lag;
-            if (index < 0) {
-                if (!clock.loop()) break;
-                index += clock.count();
+        int window = clock.paused() ? 1 : Math.min(clock.count(), 8);
+        for (int lag = 0; lag < window; lag++) {
+            // 只回看已经到过的时间槽。首次循环不能取片尾，迟到的校时也不能倒播。
+            if (slot - lag < 0 || slot - lag < presentedSlot) break;
+            int index = (slot - lag) % clock.count();
+            if (index == displayed) {
+                presentedSlot = slot - lag;
+                break;
             }
-            if (index == displayed) break;
             var job = images.get(index);
             if (job == null || !job.isDone() || job.isCompletedExceptionally()) continue;
             var pixels = job.getNow(null);
             if (pixels == null) continue;
             displayed = index;
+            presentedSlot = slot - lag;
             // 仍推进时钟，但不把同一静帧重复复制到原生内存和 GPU。
             if (rendered == cache[index]) return null;
             rendered = cache[index];
@@ -186,6 +226,6 @@ final class PlaybackBuffer {
         budget = new DecodeBudget();
         clock = null;
         rendered = null;
-        displayed = -1;
+        presentedSlot = displayed = -1;
     }
 }

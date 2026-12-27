@@ -108,9 +108,13 @@ public final class WallPhotos {
     public static void invalidate() { invalidated = true; }
 
     public static void clear(Minecraft client) {
+        VideoClient.clear(client);
+        clearPhotos(client);
+    }
+
+    private static void clearPhotos(Minecraft client) {
         pending = null;
         PANELS.clear();
-        VideoClient.clear(client);
         for (Texture texture : CACHE.values()) client.getTextureManager().release(texture.name);
         CACHE.clear();
         slots.clear();
@@ -121,8 +125,10 @@ public final class WallPhotos {
 
     public static void frame(Minecraft client) {
         if (invalidated || client.level != world) {
+            if (invalidated && world != null && client.level == world) VideoClient.reload(client);
+            else VideoClient.clear(client);
             invalidated = false;
-            clear(client);
+            clearPhotos(client);
             world = client.level;
         }
         now = System.nanoTime() / 1_000_000;

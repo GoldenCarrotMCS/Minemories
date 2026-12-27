@@ -20,6 +20,14 @@ dependencies {
     testRuntimeOnly "org.xerial:sqlite-jdbc:3.49.1.0"
 }
 
+// 联动模拟直接编译模组的纯 Java 播放缓冲，仅用于测试，不打进插件。
+tasks.named("compileTestJava", JavaCompile) {
+    source(rootProject.fileTree("client-common/src/main/java") {
+        include("dev/becerritoo/minemories/client/PlaybackBuffer.java",
+                "dev/becerritoo/minemories/client/DecodeBudget.java")
+    })
+}
+
 // 云端让 Paper 接收客户端生成的同一张合成图，不增加运行时依赖。
 if (providers.gradleProperty("verifyPhotoTransfer").isPresent()) {
     tasks.named("test") {
@@ -29,6 +37,7 @@ if (providers.gradleProperty("verifyPhotoTransfer").isPresent()) {
         systemProperty("minemories.verifyPhotoTransfer", "true")
         outputs.dir(layout.buildDirectory.dir("verification/photos"))
         outputs.file(layout.buildDirectory.file("verification/projection.tsv"))
+        outputs.file(layout.buildDirectory.file("verification/playback.tsv"))
     }
 }
 

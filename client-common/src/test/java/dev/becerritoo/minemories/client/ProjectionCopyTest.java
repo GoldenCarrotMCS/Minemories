@@ -120,12 +120,58 @@ class ProjectionCopyTest {
         assertFalse(interrupted.sameServer(null));
         var next = new ClipTransfer(movie, interrupted, 99);
         assertEquals(first.id, next.id);
-        assertEquals(21, next.remaining(1));
-        assertEquals(0, next.remaining(2));
+        assertEquals(21, next.remaining(1, false).bytes());
+        assertEquals(0, next.remaining(2, false).bytes());
         assertNotEquals(first.id, new ClipTransfer(movie, interrupted, 100).id);
         assertNotEquals(first.id, new ClipTransfer(new Video.Movie(24, movie.frames()), interrupted, 1).id);
         var other = new Video.Movie(60, new byte[][]{{1}, {2, 3}});
         assertNotEquals(first.id, new ClipTransfer(other, interrupted, 1).id);
+    }
+
+    @Test void estimatesMatchEncodedPacketsAtEveryResumeOffsetAndAfterEachHdPrefix() {
+        byte[] hd = new byte[Video.BYTES + 5], exact = new byte[Video.BYTES], tiny = {1};
+        var movie = new Video.Movie(60, new byte[][]{hd, hd.clone(), hd, exact, tiny, tiny, hd, hd});
+        var data = new ClipTransfer(movie, null, 0);
+        for (boolean repeat : new boolean[]{false, true}) {
+            for (int start = 0; start < movie.frames().length; start++) {
+                var left = data.remaining(start, repeat);
+                for (int i = start; i < movie.frames().length;) {
+                    Video run = movie.repeat(data.id, i, repeat);
+                    if (run != null) {
+                        left = left.sent(run.encode().length);
+                        i += run.uploadCount();
+                    } else {
+                        var parts = Video.hdPackets(data.id, i, movie.frames()[i]);
+                        left = left.sent(parts[0].length);
+                        if (parts.length == 2) {
+                            var next = data.remaining(i + 1, repeat);
+                            assertEquals(next.bytes() + parts[1].length, left.bytes());
+                            assertEquals(next.packets() + 1, left.packets());
+                            left = left.sent(parts[1].length);
+                        }
+                        i++;
+                    }
+                    assertEquals(data.remaining(i, repeat), left);
+                }
+                assertEquals(new ClipTransfer.Payload(0, 0), left);
+            }
+        }
+    }
+
+    @Test void etaUsesNegotiatedCompressionAndPacketBudgetAtCurrentRate() {
+        byte[][] frames = new byte[Video.MAX][];
+        java.util.Arrays.fill(frames, new byte[1024]);
+        var transfer = new ClipTransfer(new Video.Movie(60, frames), null, 0);
+        var legacy = transfer.remaining(0, false);
+        assertEquals(30, legacy.seconds(1024));
+        assertEquals(1, transfer.remaining(0, true).seconds(64));
+        assertEquals(new ClipTransfer.Payload(22, 1), transfer.remaining(1200, true));
+        assertEquals(0, transfer.remaining(Video.MAX, true).seconds(64));
+        java.util.Arrays.fill(frames, new byte[2 * Video.BYTES]);
+        transfer = new ClipTransfer(new Video.Movie(60, frames), null, 0);
+        assertEquals(3, transfer.remaining(0, true).packets());
+        assertEquals(3600, transfer.remaining(0, false).packets());
+        assertEquals(2, transfer.remaining(Video.MAX - 2, false).seconds(64));
     }
 
     private static byte[] frame(Color color) throws Exception {

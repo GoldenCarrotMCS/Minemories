@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.2.0-review.1.dev.66]
+
+- Estimated remaining upload time from negotiated repeat packets, HD fragments and resume offsets. Added a photo queue indicator.
+- Prevented backwards playback during clock corrections, premature loop wraparound and alternating cached resolutions. Requested fresh frames after resource reload.
+- Added a server-to-client playback simulation for mixed quality, late joins, jitter and pause recovery.
+
 ## [2.2.0-review.1.dev.65]
 
 - Improved scheduling for multiple viewers, recovered missing paused frames, reused static frames and backed off after unsuccessful quality upgrades.

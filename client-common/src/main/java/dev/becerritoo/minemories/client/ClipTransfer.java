@@ -11,7 +11,18 @@ final class ClipTransfer {
     final Video.Movie movie;
     final UUID id;
     final byte[] digest;
-    private final int[] suffix;
+    static final int PACKETS_PER_TICK = 3;
+    private static final int HEADER = Video.signal(Video.READY, Video.NONE, 0).length;
+    private final Payload[] plain, compact;
+
+    record Payload(int bytes, int packets) {
+        Payload sent(int length) { return new Payload(bytes - length, packets - 1); }
+
+        int seconds(int kibPerSecond) {
+            return Math.max(Math.ceilDiv(bytes, kibPerSecond * 1024),
+                    Math.ceilDiv(packets, PACKETS_PER_TICK * 20));
+        }
+    }
 
     record Interrupted(UUID id, byte[] digest, long expires, String server) {
         boolean sameServer(String address) {
@@ -26,11 +37,23 @@ final class ClipTransfer {
         catch (java.security.NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
         hash.update((byte) movie.fps());
         byte[][] frames = movie.frames();
-        suffix = new int[frames.length + 1];
+        plain = new Payload[frames.length + 1];
+        compact = new Payload[frames.length + 1];
+        plain[frames.length] = compact[frames.length] = new Payload(0, 0);
+        // 与指纹一起在后台计算。重复段内任一续传位置都只需发一次 REPEAT。
+        boolean nextRepeats = false;
         for (int i = frames.length - 1; i >= 0; i--) {
             hash.update(ByteBuffer.allocate(4).putInt(frames[i].length).array());
             hash.update(frames[i]);
-            suffix[i] = suffix[i + 1] + frames[i].length + (frames[i].length > Video.BYTES ? 40 : 20);
+            int parts = frames[i].length > Video.BYTES ? 2 : 1;
+            int bytes = frames[i].length + HEADER * parts;
+            plain[i] = new Payload(plain[i + 1].bytes + bytes, plain[i + 1].packets + parts);
+            boolean repeat = i > 0 && Arrays.equals(frames[i - 1], frames[i]);
+            Payload next = compact[i + 1];
+            if (!repeat) compact[i] = new Payload(next.bytes + bytes, next.packets + parts);
+            else if (nextRepeats) compact[i] = next;
+            else compact[i] = new Payload(next.bytes + HEADER + Short.BYTES, next.packets + 1);
+            nextRepeats = repeat;
         }
         digest = hash.digest();
         id = resume != null && now < resume.expires && Arrays.equals(digest, resume.digest)
@@ -42,5 +65,5 @@ final class ClipTransfer {
         return (int) Math.ceilDiv(Math.clamp(60_000_000_000L - (now - lastProgress), 0L, 60_000_000_000L), 1_000_000_000L);
     }
 
-    int remaining(int index) { return suffix[index]; }
+    Payload remaining(int index, boolean repeatSupported) { return (repeatSupported ? compact : plain)[index]; }
 }

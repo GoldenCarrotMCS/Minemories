@@ -302,8 +302,11 @@ final class ProjectionService {
             }
             case "pause", "resume" -> {
                 if (show.frames == null) { player.sendMessage("§e请等待短片加载。"); return; }
-                show.seek(now);
-                show.paused = action.equals("pause");
+                boolean pause = action.equals("pause");
+                if (show.paused != pause) {
+                    show.seek(now);
+                    show.paused = pause;
+                }
                 player.sendMessage(show.paused ? "§a已暂停。" : "§a已继续。");
             }
         }
@@ -655,7 +658,10 @@ final class ProjectionService {
                             stream.high.set(delivered, stream.height == 360);
                             stream.full.set(delivered, stream.height == 720);
                         }
-                        stream.next += stream.modern && economy && clock.fps() == 60 && !clock.paused() ? 2 : 1;
+                        boolean skip = stream.modern && economy && clock.fps() == 60 && !clock.paused();
+                        // 循环降档后若跳过仍有高清缓存的帧，旧画面会和 180p 交替显示。
+                        int adjacent = (stream.next + 1) % frames.length;
+                        stream.next += skip && !stream.high.get(adjacent) && !stream.full.get(adjacent) ? 2 : 1;
                     }
                     else stream.sync = now + (clock.paused() ? 1_000_000_000L : 125_000_000L);
                 }

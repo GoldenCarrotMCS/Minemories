@@ -163,7 +163,7 @@ jobs:
                           inventory.append(f"{path.name}\t{entry}\t{digest}")
           (output / "assets.tsv").write_text("package\tentry\tsha256\n" + "\n".join(inventory) + "\n")
           results = []
-          required = {"AdaptiveProjectionTest", "AdaptivePlaybackTest", "GalleryTest", "HdProjectionTest", "ProjectionQualityTest", "WideProjectionTest", "UploadPacerTest", "ProjectionCopyTest", "CameraPanTest", "CameraBodyTest", "CameraServiceTest", "PayoutLedgerTest", "ProjectionLoadTest", "CareerTest", "UpgradeRollbackTest", "ProjectionTest", "ClipWriterTest", "AccessTest"}
+          required = {"PlaybackLinkTest", "AdaptiveProjectionTest", "AdaptivePlaybackTest", "GalleryTest", "HdProjectionTest", "ProjectionQualityTest", "WideProjectionTest", "UploadPacerTest", "ProjectionCopyTest", "CameraPanTest", "CameraBodyTest", "CameraServiceTest", "PayoutLedgerTest", "ProjectionLoadTest", "CareerTest", "UpgradeRollbackTest", "ProjectionTest", "ClipWriterTest", "AccessTest"}
           for report in sorted(Path(".").glob("*/build/test-results/test/TEST-*.xml")):
               suite = ET.parse(report).getroot()
               name = suite.attrib["name"].split(".")[-1]
@@ -182,6 +182,15 @@ jobs:
             echo '### 放映模拟（服务端发送，非游戏实测）'
             echo '```text'
             cat build/review/projection.tsv
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          test -s paper/build/verification/playback.tsv
+          cp paper/build/verification/playback.tsv build/review/
+          echo "::notice title=放映联动模拟::$(tr '\n' ';' < build/review/playback.tsv)"
+          {
+            echo '### 服务端到客户端取帧模拟（固定链路时序，非实机）'
+            echo '```text'
+            cat build/review/playback.tsv
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           test -s fabric/build/verification/upload.tsv

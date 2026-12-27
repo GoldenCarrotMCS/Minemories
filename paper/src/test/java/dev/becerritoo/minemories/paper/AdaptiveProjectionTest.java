@@ -114,6 +114,45 @@ class AdaptiveProjectionTest {
         }
     }
 
+    @Test void shortLoopReplacesEveryCachedTierBeforeSkippingAlternateFrames() {
+        for (int initial : new int[]{360, 720}) {
+            var broadcast = new Broadcast();
+            var stream = new Stream();
+            stream.modern = true;
+            stream.adapt(initial, true);
+            var packets = new ArrayList<Video>();
+            var targets = new ArrayList<Target>();
+            targets.add(new Target(stream, true, bytes -> packets.add(Video.decode(bytes))));
+            byte[][] low = new byte[6][256], wide = new byte[6][512], hd = new byte[6][1024];
+            broadcast.tick(Video.NONE, low, wide, hd, new Video.Clock(60, 6, 0, false, true), 0, targets);
+            assertEquals(6, packets.stream().filter(packet ->
+                    packet.kind() == (initial == 720 ? Video.HD_FRAME : Video.WIDE_FRAME)).count());
+
+            for (int i = 1; i < 9; i++) {
+                var viewer = new Stream();
+                viewer.modern = true;
+                targets.add(new Target(viewer, true, ignored -> {}));
+            }
+            // 第九位观众入场。给原观众一轮时间替换所有旧档位，再核对下一轮节流。
+            for (int tick = 1; tick <= 4; tick++) {
+                if (tick % 2 == 1) packets.clear();
+                long now = tick * 50_000_000L;
+                broadcast.tick(Video.NONE, low, wide, hd, new Video.Clock(60, 6, now, false, true), now, targets);
+                assertTrue(broadcast.bytes <= Broadcast.BUDGET);
+                if (tick == 2) {
+                    assertEquals(List.of(0, 1, 2, 3, 4, 5), packets.stream()
+                            .filter(packet -> packet.kind() == Video.BUFFER).map(Video::value).toList());
+                    assertTrue(stream.high.isEmpty() && stream.full.isEmpty());
+                }
+            }
+            assertEquals(3, packets.size());
+            for (int i = 0; i < packets.size(); i++) {
+                assertEquals(Video.CACHED, packets.get(i).kind());
+                assertEquals((packets.getFirst().value() + i * 2) % 6, packets.get(i).value());
+            }
+        }
+    }
+
     @Test void hdCanCatchUpAtTwelveTicksPerSecondWithinBudget() {
         var stream = new Stream();
         stream.modern = true;
