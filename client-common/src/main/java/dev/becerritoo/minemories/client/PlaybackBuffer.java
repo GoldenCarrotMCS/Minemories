@@ -33,6 +33,12 @@ final class PlaybackBuffer {
 
     void sync(Video.Clock update, long now) {
         if (clock != null && (clock.fps() != update.fps() || clock.count() != update.count())) clear();
+        if (clock != null && clock.paused() && update.paused()) {
+            int target = update.frame(0);
+            // 预取可能挤出已完成的暂停帧。保留 JPEG 时只需本地重解，不重复请求网络数据。
+            if (target >= 0 && target == clock.frame(0) && target != displayed
+                    && cache[target] != null && !images.containsKey(target)) deferred.set(target);
+        }
         if (clock != null && !clock.paused() && !update.paused() && clock.loop() == update.loop()) {
             // 小幅网络抖动不应让画面跳回上一帧。大幅偏差、中途加入和控制操作直接校时。
             long predicted = clock.position() + now - received;

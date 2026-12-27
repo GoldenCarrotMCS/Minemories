@@ -63,6 +63,25 @@ class AdaptivePlaybackTest {
         assertFalse(buffer.missingPausedFrame(paused));
     }
 
+    @Test void pausedFrameEvictedByPrefetchRecoversLocallyOnNextClock() throws Exception {
+        var jobs = new ArrayList<Runnable>();
+        var buffer = new PlaybackBuffer(Video.NONE, jobs::add);
+        var paused = new Video.Clock(60, 60, 650_000_000L, true, false);
+        buffer.sync(paused, 0);
+        var jpeg = Video.jpeg(new BufferedImage(320, 180, BufferedImage.TYPE_INT_RGB));
+        for (int i = 0; i < 40; i++) buffer.offer(i, jpeg);
+        jobs.get(39).run();
+        buffer.offer(40, jpeg);
+        assertNull(buffer.poll(1));
+        assertFalse(buffer.missingPausedFrame(paused));
+        buffer.sync(paused, 500_000_000L);
+        jobs.getFirst().run();
+        assertNull(buffer.poll(500_000_001L));
+        assertEquals(42, jobs.size());
+        jobs.getLast().run();
+        assertEquals(320 * 180, buffer.poll(500_000_002L).length);
+    }
+
     @Test void staticLoopReusesDecodedAliasesAfterOriginalWasEvicted() throws Exception {
         var jobs = new ArrayList<Runnable>();
         var buffer = new PlaybackBuffer(Video.NONE, jobs::add);
