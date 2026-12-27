@@ -13,7 +13,11 @@ final class ClipTransfer {
     final byte[] digest;
     private final int[] suffix;
 
-    record Interrupted(UUID id, byte[] digest, long expires) {}
+    record Interrupted(UUID id, byte[] digest, long expires, String server) {
+        boolean sameServer(String address) {
+            return server != null && !server.isBlank() && server.equals(address);
+        }
+    }
 
     ClipTransfer(Video.Movie movie, Interrupted resume, long now) {
         this.movie = movie;

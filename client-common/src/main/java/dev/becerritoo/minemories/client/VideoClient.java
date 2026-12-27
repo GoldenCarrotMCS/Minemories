@@ -22,6 +22,7 @@ public final class VideoClient {
     private static DynamicTexture texture;
     private static int textureWidth;
     private final boolean wide;
+    private final String server;
     private static UUID showing;
     private static PlaybackBuffer playback;
     private static long hello, nextMiss;
@@ -43,7 +44,9 @@ public final class VideoClient {
     private VideoClient(RearScreen owner, Path path, boolean wide) {
         this.wide = wide;
         this.owner = owner;
-        var resume = interrupted;
+        var current = Minecraft.getInstance().getCurrentServer();
+        this.server = current == null ? null : current.ip;
+        var resume = interrupted != null && interrupted.sameServer(server) ? interrupted : null;
         copy = CompletableFuture.supplyAsync(() -> {
             try { return new ClipTransfer(ProjectionCopy.convert(path, () -> cancelled, wide), resume, System.nanoTime()); }
             catch (IOException e) { throw new java.util.concurrent.CompletionException(e); }
@@ -103,7 +106,9 @@ public final class VideoClient {
 
     private void advance(UploadPacer pacer) {
         if (System.nanoTime() > deadline || copy.isCompletedExceptionally()) {
-            fail(copy.isCompletedExceptionally() ? "短片转换失败，请选择完整的 MIRA 原片" : "上传超时或服务器未支持放映");
+            fail(copy.isCompletedExceptionally()
+                    ? (wide ? "360p 转换失败 · Ctrl+Y 选择 180p 重试" : "短片转换失败，请选择完整的 MIRA 原片")
+                    : "上传超时或服务器未支持放映");
             return;
         }
         if (!copy.isDone()) return;
@@ -177,7 +182,7 @@ public final class VideoClient {
                 if (packet.kind() == Video.RESULT) {
                     if (packet.value() == 1) interrupted = null;
                     if (Minecraft.getInstance().gui.screen() == sending.owner)
-                        sending.owner.warn(packet.value() == 1 ? "短片已保存 · /minemories video list" : "上传失败 · 请查看聊天提示");
+                        sending.owner.warn(packet.value() == 1 ? "短片已保存 · /minemories video list" : "上传失败 · 请查看提示或稍后重试");
                     sending = null;
                 } else if (sending.requested && !sending.ready) {
                     sending.ready = true;
@@ -218,7 +223,7 @@ public final class VideoClient {
             sending.cancelled = true;
             if (sending.adaptive && sending.copy.join().remaining(sending.index) > 0)
                 interrupted = new ClipTransfer.Interrupted(sending.transfer, sending.copy.join().digest,
-                        System.nanoTime() + 90_000_000_000L);
+                        System.nanoTime() + 90_000_000_000L, sending.server);
         }
         sending = null;
     }

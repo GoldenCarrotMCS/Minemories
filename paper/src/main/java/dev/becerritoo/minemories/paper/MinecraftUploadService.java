@@ -163,6 +163,8 @@ final class MinecraftUploadService implements AutoCloseable {
             abort(player, upload, "照片传输顺序异常，请重试。");
             return;
         }
+        String progress = upload.progress(System.nanoTime());
+        if (progress != null) player.sendActionBar(net.kyori.adventure.text.Component.text(progress));
         if (upload.complete()) {
             incoming.remove(player.getUniqueId(), upload);
             if (!Access.photoUpload(player, upload.ticket.capture() != null, upload.ticket.publishToDiscord())
@@ -312,6 +314,17 @@ final class MinecraftUploadService implements AutoCloseable {
         private final int muralBytes;
         private int nextChunk;
         private int receivedBytes;
+        private final long started = System.nanoTime();
+        private long lastUpdate = started;
+
+        private String progress(long now) {
+            if (complete()) return lastUpdate == started ? null : "照片已收到 · 正在处理";
+            if (now - lastUpdate < 500_000_000L) return null;
+            lastUpdate = now;
+            long seconds = Math.ceilDiv((now - started) * (bytes.length - receivedBytes),
+                    receivedBytes * 1_000_000_000L);
+            return "上传照片 " + (receivedBytes * 100 / bytes.length) + "% · 约 " + seconds + " 秒";
+        }
 
         private IncomingUpload(long requestId, TicketService.PhotoTicket ticket, UUID photoId, FilmStock stock, String caption,
                                boolean includeCoordinates, int imageBytes, int chunkCount, byte[] instaxPixels,

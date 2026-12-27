@@ -74,7 +74,10 @@ class ProjectionCopyTest {
     @Test void resumeRequiresSameFrameBoundariesRateAndUnexpiredContent() {
         var movie = new Video.Movie(60, new byte[][]{{1, 2}, {3}});
         var first = new ClipTransfer(movie, null, 0);
-        var interrupted = new ClipTransfer.Interrupted(first.id, first.digest, 100);
+        var interrupted = new ClipTransfer.Interrupted(first.id, first.digest, 100, "server-a");
+        assertTrue(interrupted.sameServer("server-a"));
+        assertFalse(interrupted.sameServer("server-b"));
+        assertFalse(interrupted.sameServer(null));
         var next = new ClipTransfer(movie, interrupted, 99);
         assertEquals(first.id, next.id);
         assertEquals(21, next.remaining(1));

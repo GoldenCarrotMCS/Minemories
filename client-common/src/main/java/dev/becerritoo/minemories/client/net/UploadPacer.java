@@ -18,6 +18,12 @@ public final class UploadPacer {
     // 仅在传输或准备传输期间检测，旧插件不响应时保留原速率。
     java.util.UUID probe(long now) {
         if (now < nextProbe) return null;
+        if (now - started > 30 * SECOND) {
+            best = Long.MAX_VALUE;
+            stable = 0;
+            speed = 640;
+            share = 1024;
+        }
         if (probe != null && now - started < 2 * SECOND) return null;
         if (probe != null && best != Long.MAX_VALUE) {
             speed = 64;

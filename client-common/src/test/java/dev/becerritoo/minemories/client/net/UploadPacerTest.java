@@ -45,6 +45,8 @@ class UploadPacerTest {
         assertNull(pacer.probe(10 * second));
         pacer.probe(11 * second);
         assertEquals(64, pacer.rate());
+        pacer.probe(42 * second);
+        assertEquals(640, pacer.rate());
         var legacy = new UploadPacer(0);
         legacy.probe(0);
         legacy.probe(3 * second);

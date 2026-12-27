@@ -106,7 +106,10 @@ final class ProjectionService {
                 }
             }
             case Video.WIDE_24, Video.WIDE_60, Video.BEGIN, Video.BEGIN_24, Video.BEGIN_60 -> {
-                if (cooldown.getOrDefault(who, Long.MIN_VALUE) > now) return;
+                if (cooldown.getOrDefault(who, Long.MIN_VALUE) > now) {
+                    send(player, Video.signal(Video.RESULT, part.id(), 0));
+                    return;
+                }
                 cooldown.put(who, now + 3_000_000_000L);
                 var existing = uploads.get(who);
                 if (existing != null && interrupted.contains(who) && !existing.matches(part)) {
@@ -133,6 +136,7 @@ final class ProjectionService {
             case Video.UPLOAD, Video.REPEAT -> {
                 var upload = uploads.get(who);
                 if (interrupted.contains(who)) return;
+                if (!upload.transfer.equals(part.id())) return;
                 boolean valid = upload.add(part);
                 if (valid && !upload.complete()) {
                     deadlines.put(who, now + 90_000_000_000L);
