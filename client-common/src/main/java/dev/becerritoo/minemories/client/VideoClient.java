@@ -25,7 +25,7 @@ public final class VideoClient {
     private final String server;
     private static UUID showing;
     private static PlaybackBuffer playback;
-    private static long hello, nextMiss, retry = Long.MIN_VALUE, refresh = Long.MIN_VALUE;
+    private static long hello, retry = Long.MIN_VALUE, refresh = Long.MIN_VALUE;
     private static int reported;
     private static VideoClient sending;
     private static ClipTransfer.Interrupted interrupted;
@@ -240,16 +240,10 @@ public final class VideoClient {
                     showing = null;
                     playback = new PlaybackBuffer(packet.id());
                 }
-                if (playback != null && playback.receive(packet, System.nanoTime())) requestFrames(packet.id());
+                if (playback != null && playback.receive(packet, System.nanoTime()))
+                    NetworkBridge.cameraControl(Video.signal(Video.MISS, packet.id(), 0));
             }
         }
-    }
-
-    private static void requestFrames(UUID wall) {
-        long now = System.nanoTime();
-        if (now < nextMiss) return;
-        nextMiss = now + 500_000_000L;
-        NetworkBridge.cameraControl(Video.signal(Video.MISS, wall, 0));
     }
 
     public static void disconnect() {
@@ -265,9 +259,11 @@ public final class VideoClient {
     }
 
     static void reload(Minecraft client) {
-        UUID wall = playback == null ? null : playback.wall;
+        var current = playback;
         clear(client);
-        if (wall != null) requestFrames(wall);
+        playback = current;
+        if (current != null && current.requestFrames(System.nanoTime()))
+            NetworkBridge.cameraControl(Video.signal(Video.MISS, current.wall, 0));
     }
 
     static void clear(Minecraft client) {
@@ -275,7 +271,6 @@ public final class VideoClient {
         playback = null;
         showing = null;
         hello = 0;
-        nextMiss = Long.MIN_VALUE;
         if (texture != null) client.getTextureManager().release(NAME);
         texture = null;
     }

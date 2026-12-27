@@ -36,6 +36,20 @@ class AdaptivePlaybackTest {
         }
     }
 
+    @Test void missingReferencesAndClockResponsesShareRetryLimit() {
+        var buffer = new PlaybackBuffer(Video.NONE, Runnable::run);
+        var clock = Video.decode(new Video.Clock(60, 3, 0, true, false).encode(Video.NONE));
+        var cached = Video.decode(Video.signal(Video.CACHED, Video.NONE, 0));
+        assertFalse(buffer.receive(clock, 0));
+        assertTrue(buffer.receive(cached, 0));
+        assertFalse(buffer.receive(clock, 50_000_000L));
+        assertFalse(buffer.receive(cached, 499_999_999L));
+        assertTrue(buffer.receive(clock, 500_000_000L));
+        buffer.clear();
+        assertTrue(buffer.requestFrames(500_000_001L));
+        assertFalse(buffer.receive(cached, 500_000_002L));
+    }
+
     @Test void sustainedDelayReanchorsWithoutPlayingBackwards() throws Exception {
         var buffer = new PlaybackBuffer(Video.NONE, Runnable::run);
         buffer.sync(new Video.Clock(60, 120, 0, false, false), 0);

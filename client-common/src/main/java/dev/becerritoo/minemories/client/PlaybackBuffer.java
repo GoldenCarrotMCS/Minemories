@@ -19,6 +19,7 @@ final class PlaybackBuffer {
     private final java.util.BitSet deferred = new java.util.BitSet();
     private Video.Clock clock;
     private long received, serverPosition;
+    private long nextMiss = Long.MIN_VALUE;
     private boolean lateClock;
     private int displayed = -1;
     private int presentedSlot = -1;
@@ -43,15 +44,23 @@ final class PlaybackBuffer {
                 catch (IllegalArgumentException invalid) { return false; }
                 boolean missing = missingPausedFrame(update);
                 sync(update, now);
-                return missing;
+                return missing && requestFrames(now);
             }
             case Video.HD_FIRST, Video.HD_LAST, Video.HD_FRAME -> hd(packet);
             case Video.WIDE_FRAME, Video.BUFFER -> offer(packet.value(), packet.image(), packet.kind() == Video.WIDE_FRAME);
             case Video.CACHED, Video.COPY -> {
-                return !reuse(packet.value(), packet.kind() == Video.COPY ? packet.source() : packet.value());
+                return !reuse(packet.value(), packet.kind() == Video.COPY ? packet.source() : packet.value())
+                        && requestFrames(now);
             }
         }
         return false;
+    }
+
+    // 补帧响应的 CLOCK 早于实际画面抵达。与引用失效、资源重载共用一次请求额度。
+    boolean requestFrames(long now) {
+        if (now < nextMiss) return false;
+        nextMiss = now + 500_000_000L;
+        return true;
     }
 
     void sync(Video.Clock update, long now) {
@@ -220,6 +229,7 @@ final class PlaybackBuffer {
     void clear() {
         for (var task : images.values()) task.cancel(false);
         images.clear();
+        nextMiss = Long.MIN_VALUE;
         deferred.clear();
         java.util.Arrays.fill(cache, null);
         prefix = null;
