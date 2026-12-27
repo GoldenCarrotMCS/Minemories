@@ -1,6 +1,7 @@
 package dev.becerritoo.minemories.client;
 
 import dev.becerritoo.minemories.common.Video;
+import dev.becerritoo.minemories.common.WideFrame;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.UUID;
@@ -11,6 +12,8 @@ final class PlaybackBuffer {
     private static final int CAPACITY = 40;
     final UUID wall;
     private final LinkedHashMap<Integer, CompletableFuture<int[]>> images = new LinkedHashMap<>();
+    private record Cached(byte[] jpeg, boolean wide) {}
+    private final Cached[] cache = new Cached[Video.MAX];
     private Video.Clock clock;
     private long received;
     private int displayed = -1;
@@ -41,8 +44,27 @@ final class PlaybackBuffer {
 
     boolean expired(long now) { return clock == null || now - received >= 2_500_000_000L; }
 
-    void offer(int index, byte[] jpeg) {
-        if (clock == null || index < 0 || index >= clock.count() || images.containsKey(index)) return;
+    void offer(int index, byte[] jpeg) { offer(index, jpeg, false); }
+
+    boolean replay(int index) {
+        if (index < 0 || index >= cache.length || cache[index] == null) return false;
+        decode(index, cache[index]);
+        return true;
+    }
+
+    void offer(int index, byte[] jpeg, boolean wide) {
+        if (clock == null || index < 0 || index >= clock.count()) return;
+        if (cache[index] != null && cache[index].wide != wide) {
+            var old = images.remove(index);
+            if (old != null) old.cancel(false);
+            if (displayed == index) displayed = -1;
+        }
+        cache[index] = new Cached(jpeg, wide);
+        decode(index, cache[index]);
+    }
+
+    private void decode(int index, Cached frame) {
+        if (images.containsKey(index)) return;
         if (images.size() == CAPACITY) {
             var oldest = images.firstEntry();
             if (!oldest.getValue().isDone()) return;
@@ -50,8 +72,8 @@ final class PlaybackBuffer {
         }
         images.put(index, CompletableFuture.supplyAsync(() -> {
             try {
-                var image = Video.read(jpeg);
-                return image.getRGB(0, 0, Video.WIDTH, Video.HEIGHT, null, 0, Video.WIDTH);
+                var image = frame.wide ? WideFrame.read(frame.jpeg) : Video.read(frame.jpeg);
+                return image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth());
             } catch (IOException | RuntimeException invalid) { return null; }
         }, executor));
     }
@@ -81,6 +103,7 @@ final class PlaybackBuffer {
     void clear() {
         for (var task : images.values()) task.cancel(false);
         images.clear();
+        java.util.Arrays.fill(cache, null);
         clock = null;
         displayed = -1;
     }

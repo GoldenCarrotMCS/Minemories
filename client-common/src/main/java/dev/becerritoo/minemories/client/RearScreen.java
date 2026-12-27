@@ -230,7 +230,18 @@ final class RearScreen extends Screen {
     private final UUID videoSession = UUID.randomUUID();
     private long checkVideo, authorizedUntil, chosenUntil;
     private Path chosen;
-    private boolean listing, videoChecked;
+    private boolean listing, videoChecked, wideAvailable, economy;
+
+    void videoCapability(UUID key) {
+        if (videoSession.equals(key)) wideAvailable = true;
+    }
+
+    private void toggleQuality() {
+        if (!wideAvailable) { warn("360p 放映需要 dev.62 或更新插件"); return; }
+        economy = !economy;
+        warn(economy ? "节流副本 180p · Ctrl+Y 切换" : "标准副本 360p · Ctrl+Y 切换");
+        if (chosen != null) chosenUntil = System.nanoTime() + 10_000_000_000L;
+    }
 
     void videoAccess(UUID key, boolean granted) {
         if (videoSession.equals(key)) {
@@ -249,7 +260,7 @@ final class RearScreen extends Screen {
         if (beforeClip != null || listing || !mayRecord()) return;
         if (confirm) {
             if (chosen == null || System.nanoTime() >= chosenUntil) { warn("请先按 Y 选择短片"); return; }
-            VideoClient.upload(this, chosen);
+            VideoClient.upload(this, chosen, wideAvailable && !economy);
             chosen = null;
             return;
         }
@@ -266,7 +277,7 @@ final class RearScreen extends Screen {
             int index = chosen == null ? 0 : (files.indexOf(chosen) + 1) % files.size();
             chosen = files.get(index);
             String name = chosen.getFileName().toString();
-            warn(name.substring(5, name.length() - 4) + " · Y 换片 · Shift+Y 上传本服");
+            warn(name.substring(5, name.length() - 4) + (wideAvailable && !economy ? " · 360p" : " · 180p") + " · Shift+Y 上传本服");
             chosenUntil = noticeUntil = System.nanoTime() + 10_000_000_000L;
         }));
     }
@@ -684,7 +695,8 @@ final class RearScreen extends Screen {
             }
             case InputConstants.KEY_Y -> {
                 if (motionKeys.add(event.key())) {
-                    if (event.hasControlDownWithQuirk()) VideoClient.control(this, event.hasShiftDown());
+                    if (event.hasControlDownWithQuirk() && !event.hasShiftDown() && !VideoClient.uploading()) toggleQuality();
+                    else if (event.hasControlDownWithQuirk()) VideoClient.control(this, event.hasShiftDown());
                     else chooseClip(event.hasShiftDown());
                 }
                 return true;

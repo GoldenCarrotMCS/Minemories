@@ -25,6 +25,7 @@ final class ProjectionService {
     private final Set<UUID> deleting = new HashSet<>(), saving = new HashSet<>();
     private final Map<UUID, Long> probes = new HashMap<>();
     private final Set<UUID> interrupted = new HashSet<>();
+    private final Set<UUID> modern = new HashSet<>();
     private final Set<UUID> buffered = new HashSet<>();
     private boolean ready, closed;
     private Show show;
@@ -80,6 +81,16 @@ final class ProjectionService {
                 var upload = uploads.get(who);
                 if (upload != null && upload.transfer.equals(part.id())) forget(who);
             }
+            case Video.MISS -> {
+                if (show != null && show.wall.equals(part.id())) {
+                    Stream stream = show.streams.get(who);
+                    if (stream != null) {
+                        stream.cached.clear();
+                        stream.high.clear();
+                    }
+                }
+            }
+            case Video.WATCH -> modern.add(who);
             case Video.SUBSCRIBE -> {
                 buffered.add(who);
                 viewers.put(who, now + 8_000_000_000L);
@@ -90,10 +101,11 @@ final class ProjectionService {
                     checks.put(who, now + 500_000_000L);
                     boolean allow = active(player) && Access.CAMERA.allowed(player) && Access.RECORD.allowed(player)
                             && plugin.cameras().usingRear(player);
+                    if (allow) send(player, Video.signal(Video.CAPABLE, part.id(), 0));
                     send(player, Video.signal(Video.ACCESS, part.id(), allow ? 1 : 0));
                 }
             }
-            case Video.BEGIN, Video.BEGIN_24, Video.BEGIN_60 -> {
+            case Video.WIDE_24, Video.WIDE_60, Video.BEGIN, Video.BEGIN_24, Video.BEGIN_60 -> {
                 if (cooldown.getOrDefault(who, Long.MIN_VALUE) > now) return;
                 cooldown.put(who, now + 3_000_000_000L);
                 var existing = uploads.get(who);
@@ -114,7 +126,7 @@ final class ProjectionService {
                         || clips.values().stream().filter(c -> c.owner().equals(who)).count() >= VideoLibrary.PERSONAL) {
                     result(player, part.id(), false, "短片库已满，请先删除旧片");
                 } else {
-                    uploads.put(who, new Upload(part.id(), part.value(), Video.rate(part.kind())));
+                    uploads.put(who, new Upload(part.id(), part.value(), Video.rate(part.kind()), VideoLibrary.wideBegin(part)));
                     accept(player, uploads.get(who), now);
                 }
             }
@@ -249,17 +261,18 @@ final class ProjectionService {
         if (wall == null) { host.sendMessage("§e请靠近并瞄准自己张贴的照片正面。"); return; }
         var next = new Show(host, clip, wall);
         show = next;
-        background(() -> library.load(clip), frames -> {
+        background(() -> library.copies(clip), copies -> {
             if (show != next) return;
-            if (frames == null || !permitted(next)) {
+            if (copies == null || !permitted(next)) {
                 stop();
                 if (host.isOnline()) host.sendMessage("§c加载失败或放映权限已失效。");
                 return;
             }
-            next.frames = frames.frames();
-            next.fps = frames.fps();
+            next.frames = copies.standard().frames();
+            next.wide = copies.wide();
+            next.fps = copies.standard().fps();
             next.start = System.nanoTime() + 1_000_000_000L;
-            host.sendMessage("§a预缓冲 1 秒 · " + next.fps + " FPS · /minemories video pause | resume | loop | stop");
+            host.sendMessage("§a预缓冲 1 秒 · " + (next.wide != null ? "360p 可用 · " : "180p · ") + next.fps + " FPS · /minemories video pause | resume | loop | stop");
         });
     }
 
@@ -305,6 +318,7 @@ final class ProjectionService {
                 }
                 stream.verify = now + 200_000_000L;
             }
+            stream.modern = modern.contains(id);
             targets.add(new Target(stream, buffered.contains(id), packet -> send(viewer, packet)));
         }
         // 观众离开或遮挡后立即撤下动态画面，再进入时重新取当前时钟。
@@ -316,7 +330,7 @@ final class ProjectionService {
         });
         s.audience.addAll(s.streams.keySet());
         var clock = new Video.Clock(s.fps, s.frames.length, elapsed, s.paused, s.loop);
-        s.broadcast.tick(s.wall, s.frames, clock, now, targets);
+        s.broadcast.tick(s.wall, s.frames, s.wide, clock, now, targets);
     }
 
     String status() {
@@ -333,9 +347,14 @@ final class ProjectionService {
     static final class Broadcast {
         static final int BUDGET = 256 * 1024;
         private int cursor;
+        private long reduceUntil = Long.MIN_VALUE;
         int sent, bytes, limited;
 
         void tick(UUID wall, byte[][] frames, Video.Clock clock, long now, List<Target> targets) {
+            tick(wall, frames, null, clock, now, targets);
+        }
+
+        void tick(UUID wall, byte[][] frames, byte[][] wide, Video.Clock clock, long now, List<Target> targets) {
             bytes = sent = 0;
             int count = targets.size();
             if (count == 0) return;
@@ -362,6 +381,8 @@ final class ProjectionService {
             }
 
             var batch = new FrameBatch(wall, frames);
+            var large = wide == null ? null : new FrameBatch(wall, wide, Video.WIDE_FRAME);
+            boolean economy = count > 8 || now < reduceUntil;
             byte[] legacy = null;
             for (int round = 0; round < 6; round++) {
                 int before = sent;
@@ -372,7 +393,13 @@ final class ProjectionService {
                     byte[] data;
                     if (target.buffered) {
                         if (stream.next >= end) continue;
-                        data = batch.frame(stream.next % frames.length);
+                        int frame = stream.next % frames.length;
+                        boolean preferWide = stream.modern && !economy && large != null;
+                        if (stream.modern && stream.cached.get(frame) && (!preferWide || stream.high.get(frame))) {
+                            data = Video.signal(Video.CACHED, wall, frame);
+                        } else {
+                            data = preferWide ? large.frame(frame) : batch.frame(frame);
+                        }
                     } else {
                         if (round > 0 || clock.position() < 0 || now < stream.sync) continue;
                         int frame = slot % frames.length;
@@ -380,6 +407,7 @@ final class ProjectionService {
                         data = legacy;
                     }
                     if (bytes + data.length > BUDGET) {
+                        reduceUntil = now + 2_000_000_000L;
                         limited++;
                         cursor = index;
                         return;
@@ -387,7 +415,14 @@ final class ProjectionService {
                     target.send.accept(data);
                     bytes += data.length;
                     sent++;
-                    if (target.buffered) stream.next++;
+                    if (target.buffered) {
+                        if (stream.modern) {
+                            int frame = stream.next % frames.length;
+                            stream.cached.set(frame);
+                            if (data[1] == Video.WIDE_FRAME) stream.high.set(frame);
+                        }
+                        stream.next += stream.modern && economy && clock.fps() == 60 && !clock.paused() ? 2 : 1;
+                    }
                     else stream.sync = now + (clock.paused() ? 1_000_000_000L : 125_000_000L);
                 }
                 if (before == sent) break;
@@ -401,13 +436,18 @@ final class ProjectionService {
         private final byte[][] source;
         private final Map<Integer, byte[]> packets = new HashMap<>();
 
-        FrameBatch(UUID wall, byte[][] source) {
+        private final int kind;
+
+        FrameBatch(UUID wall, byte[][] source) { this(wall, source, Video.BUFFER); }
+
+        FrameBatch(UUID wall, byte[][] source, int kind) {
+            this.kind = kind;
             this.wall = wall;
             this.source = source;
         }
 
         byte[] frame(int index) {
-            return packets.computeIfAbsent(index, n -> new Video(Video.BUFFER, wall, n, source[n]).encode());
+            return packets.computeIfAbsent(index, n -> new Video(kind, wall, n, source[n]).encode());
         }
     }
 
@@ -417,6 +457,8 @@ final class ProjectionService {
     }
 
     static final class Stream {
+        boolean modern;
+        final BitSet cached = new BitSet(), high = new BitSet();
         long sync = Long.MIN_VALUE, verify = Long.MIN_VALUE;
         int next;
     }
@@ -436,6 +478,7 @@ final class ProjectionService {
         UUID id = player.getUniqueId();
         viewers.remove(id);
         buffered.remove(id);
+        modern.remove(id);
         probes.remove(id);
         if (uploads.containsKey(id) && interrupted.add(id)) {
             deadlines.put(id, System.nanoTime() + 90_000_000_000L);
@@ -461,7 +504,7 @@ final class ProjectionService {
         final UUID wall;
         final Set<UUID> audience = new HashSet<>();
         final long created = System.nanoTime();
-        byte[][] frames;
+        byte[][] frames, wide;
         final Map<UUID, Stream> streams = new HashMap<>();
         long start, offset;
         final Broadcast broadcast = new Broadcast();

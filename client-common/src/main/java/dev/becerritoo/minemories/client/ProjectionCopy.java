@@ -1,6 +1,7 @@
 package dev.becerritoo.minemories.client;
 
 import dev.becerritoo.minemories.common.Video;
+import dev.becerritoo.minemories.common.WideFrame;
 import javax.imageio.ImageIO;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
@@ -27,10 +28,10 @@ final class ProjectionCopy {
 
     // 只接受本项目写出的单流 MJPEG，按 idx1 逐帧缩小，保留旧原片的帧率。
     static Video.Movie convert(Path file) throws IOException {
-        return convert(file, () -> false);
+        return convert(file, () -> false, false);
     }
 
-    static Video.Movie convert(Path file, java.util.function.BooleanSupplier cancelled) throws IOException {
+    static Video.Movie convert(Path file, java.util.function.BooleanSupplier cancelled, boolean wide) throws IOException {
         try (var channel = FileChannel.open(file, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
             var h = read(channel, 0, 224);
             int count = h.getInt(48), fps = h.getInt(132);
@@ -43,6 +44,7 @@ final class ProjectionCopy {
             if (index.getInt() != 0x31786469 || index.getInt() != count * 16) throw new IOException("无效索引");
             var result = new byte[count][];
             byte[] previous = null;
+            BufferedImage reference = null;
             for (int i = 0; i < result.length; i++) {
                 if (cancelled.getAsBoolean() || Thread.currentThread().isInterrupted()) throw new IOException("已取消");
                 int entry = 8 + i * 16;
@@ -53,7 +55,7 @@ final class ProjectionCopy {
                 var chunk = read(channel, pos, 8);
                 if (chunk.getInt() != 0x63643030 || chunk.getInt() != size) throw new IOException("无效帧");
                 byte[] bytes = read(channel, pos + 8, size).array();
-                if (java.util.Arrays.equals(previous, bytes)) {
+                if ((!wide || i % fps != 0) && java.util.Arrays.equals(previous, bytes)) {
                     result[i] = result[i - 1];
                     continue;
                 }
@@ -61,13 +63,18 @@ final class ProjectionCopy {
                 var source = thumbnail(bytes);
                 if (source.getWidth() != MjpegAvi.WIDTH / 3 || source.getHeight() != MjpegAvi.HEIGHT / 3)
                     throw new IOException("无效原片尺寸");
-                var small = new BufferedImage(Video.WIDTH, Video.HEIGHT, BufferedImage.TYPE_INT_RGB);
+                var small = new BufferedImage(wide ? WideFrame.WIDTH : Video.WIDTH,
+                        wide ? WideFrame.HEIGHT : Video.HEIGHT, BufferedImage.TYPE_INT_RGB);
                 var g = small.createGraphics();
                 try {
                     g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-                    g.drawImage(source, 0, 0, Video.WIDTH, Video.HEIGHT, null);
+                    g.drawImage(source, 0, 0, small.getWidth(), small.getHeight(), null);
                 } finally { g.dispose(); }
-                result[i] = Video.jpeg(small);
+                if (wide) {
+                    byte[] delta = WideFrame.encode(i % fps == 0 ? null : reference, small);
+                    result[i] = delta == null ? result[i - 1] : delta;
+                    reference = small;
+                } else result[i] = Video.jpeg(small);
             }
             return new Video.Movie(fps, result);
         }

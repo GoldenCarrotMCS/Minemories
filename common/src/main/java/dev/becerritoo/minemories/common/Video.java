@@ -14,7 +14,8 @@ public record Video(int kind, UUID id, int value, byte[] image) {
             FRAME = 29, STOP = 30, RESULT = 31,
             SUBSCRIBE = 32, BEGIN_24 = 33, BEGIN_60 = 34, CLOCK = 35, BUFFER = 36,
             REPEAT_SUPPORTED = 37, REPEAT = 38,
-            PROBE = 39, SHARE = 40, OFFSET = 41, CANCEL = 42;
+            PROBE = 39, SHARE = 40, OFFSET = 41, CANCEL = 42,
+            CAPABLE = 43, WIDE_24 = 44, WIDE_60 = 45, WATCH = 46, WIDE_FRAME = 47, CACHED = 48, MISS = 49;
     public static final int WIDTH = 320, HEIGHT = 180, FPS = 60, MAX = FPS * 30, BYTES = Protocol.CHUNK_BYTES;
     private static final int HEADER = 20;
     public static final UUID NONE = new UUID(0, 0);
@@ -23,17 +24,17 @@ public record Video(int kind, UUID id, int value, byte[] image) {
         boolean valid = switch (kind) {
             case SHARE -> value >= 64 && value <= 1024;
             case OFFSET -> value >= 0 && value < MAX;
-            case PROBE, CANCEL, HELLO, SUBSCRIBE, READY, STOP, REPEAT_SUPPORTED -> value == 0;
+            case CAPABLE, WATCH, MISS, PROBE, CANCEL, HELLO, SUBSCRIBE, READY, STOP, REPEAT_SUPPORTED -> value == 0;
             case ACCESS, RESULT -> value == 0 || value == 1;
-            case BEGIN, BEGIN_24, BEGIN_60 -> validCount(value, rate(kind));
+            case BEGIN, BEGIN_24, BEGIN_60, WIDE_24, WIDE_60 -> validCount(value, rate(kind));
             case CLOCK -> value >= 1 && value <= MAX && image != null && image.length == 10;
             case REPEAT -> value > 0 && value < MAX && image != null && image.length == 2
                     && copies(image) > 0 && copies(image) <= MAX - value;
-            case UPLOAD, FRAME, BUFFER -> value >= 0 && value < MAX;
+            case CACHED, WIDE_FRAME, UPLOAD, FRAME, BUFFER -> value >= 0 && value < MAX;
             default -> false;
         };
         if (!valid || id == null || image == null || image.length > BYTES
-                || (kind == UPLOAD || kind == FRAME || kind == BUFFER || kind == CLOCK || kind == REPEAT) != (image.length > 0))
+                || (kind == UPLOAD || kind == FRAME || kind == WIDE_FRAME || kind == BUFFER || kind == CLOCK || kind == REPEAT) != (image.length > 0))
             throw new IllegalArgumentException("短片消息越界");
     }
 
@@ -52,8 +53,8 @@ public record Video(int kind, UUID id, int value, byte[] image) {
     public static int rate(int kind) {
         return switch (kind) {
             case BEGIN -> 8;
-            case BEGIN_24 -> 24;
-            case BEGIN_60 -> 60;
+            case BEGIN_24, WIDE_24 -> 24;
+            case BEGIN_60, WIDE_60 -> 60;
             default -> throw new IllegalArgumentException("无效短片上传");
         };
     }
@@ -138,20 +139,24 @@ public record Video(int kind, UUID id, int value, byte[] image) {
 
     public static byte[] jpeg(BufferedImage image) throws IOException {
         if (image.getWidth() != WIDTH || image.getHeight() != HEIGHT) throw new IOException("无效短片尺寸");
+        return encode(image, BYTES, false);
+    }
+
+    static byte[] encode(BufferedImage image, int limit, boolean wide) throws IOException {
         var writer = ImageIO.getImageWritersByFormatName("JPEG").next();
         try {
             var options = writer.getDefaultWriteParam();
             options.setCompressionMode(javax.imageio.ImageWriteParam.MODE_EXPLICIT);
             if (options instanceof javax.imageio.plugins.jpeg.JPEGImageWriteParam jpeg)
                 jpeg.setOptimizeHuffmanTables(true);
-            for (float quality : new float[]{.82f, .58f, .35f}) {
+            for (float quality : wide ? new float[]{.82f, .68f, .52f, .38f, .26f, .17f, .10f} : new float[]{.82f, .58f, .35f}) {
                 options.setCompressionQuality(quality);
                 var bytes = new ByteArrayOutputStream();
                 try (var stream = new MemoryCacheImageOutputStream(bytes)) {
                     writer.setOutput(stream);
                     writer.write(null, new javax.imageio.IIOImage(image, null, null), options);
                 }
-                if (bytes.size() <= BYTES) return bytes.toByteArray();
+                if (bytes.size() <= limit) return bytes.toByteArray();
             }
             throw new IOException("短片帧过大");
         } finally { writer.dispose(); }

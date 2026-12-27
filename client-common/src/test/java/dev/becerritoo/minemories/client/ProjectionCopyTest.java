@@ -35,6 +35,15 @@ class ProjectionCopyTest {
             Color c = new Color(Video.read(images[i]).getRGB(100, 100));
             assertTrue((i < 30 ? c.getRed() : c.getBlue()) > 240);
         }
+        var wide = ProjectionCopy.convert(source, () -> false, true);
+        assertEquals(60, wide.fps());
+        assertEquals(60, wide.frames().length);
+        var first = dev.becerritoo.minemories.common.WideFrame.read(wide.frames()[0]);
+        assertEquals(640, first.getWidth());
+        assertEquals(360, first.getHeight());
+        assertTrue(new Color(first.getRGB(100, 100)).getRed() > 240);
+        assertSame(wide.frames()[0], wide.frames()[29]);
+        assertThrows(IOException.class, () -> ProjectionCopy.convert(source, () -> true, true));
         assertArrayEquals(original, Files.readAllBytes(source));
         original[132] = 24;
         Files.write(source, original);
@@ -44,6 +53,22 @@ class ProjectionCopyTest {
         original[216] ^= 1;
         Files.write(source, original);
         assertThrows(IOException.class, () -> ProjectionCopy.convert(source));
+    }
+
+    @Test void replayReusesJpegAfterDecodedFrameEvictionAndClearsWhenLeaving() throws Exception {
+        var buffer = new PlaybackBuffer(java.util.UUID.randomUUID(), Runnable::run);
+        buffer.sync(new Video.Clock(60, 45, 0, true, false), 0);
+        var large = dev.becerritoo.minemories.common.WideFrame.jpeg(new BufferedImage(640, 360, BufferedImage.TYPE_INT_RGB));
+        var small = Video.jpeg(new BufferedImage(320, 180, BufferedImage.TYPE_INT_RGB));
+        buffer.offer(0, large, true);
+        for (int i = 1; i < 45; i++) buffer.offer(i, small);
+        assertNull(buffer.poll(0));
+        assertTrue(buffer.replay(0));
+        assertEquals(640 * 360, buffer.poll(0).length);
+        buffer.offer(0, small);
+        assertEquals(320 * 180, buffer.poll(0).length);
+        buffer.clear();
+        assertFalse(buffer.replay(0));
     }
 
     @Test void resumeRequiresSameFrameBoundariesRateAndUnexpiredContent() {

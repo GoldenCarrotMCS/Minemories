@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.62]
+
+- Added 360p projection with 180p fallback, region updates, in-memory loop caching and load-sensitive delivery. 720p remains unavailable.
+
 ## [2.2.0-review.1.dev.61]
 
 - Adapted upload pacing to round-trip delay and server load. Added progress, pause, cancellation and opt-in clip resume.
