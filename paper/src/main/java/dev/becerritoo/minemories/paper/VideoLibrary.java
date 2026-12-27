@@ -21,7 +21,8 @@ final class VideoLibrary {
     static final class Upload {
         final UUID transfer;
         final int fps;
-        final boolean wide;
+        final WideFrame format;
+        private Video prefix;
         final byte[][] frames;
         private int position;
 
@@ -30,7 +31,11 @@ final class VideoLibrary {
         }
 
         Upload(UUID transfer, int count, int fps, boolean wide) {
-            this.wide = wide;
+            this(transfer, count, fps, wide ? WideFrame.WIDE : null);
+        }
+
+        Upload(UUID transfer, int count, int fps, WideFrame format) {
+            this.format = format;
             if (!Video.validCount(count, fps)) throw new IllegalArgumentException();
             this.fps = fps;
             this.transfer = transfer;
@@ -39,28 +44,44 @@ final class VideoLibrary {
 
         boolean add(Video part) {
             if (!part.id().equals(transfer) || position >= frames.length || position != part.value()) return false;
+            if (format == WideFrame.HD && part.kind() == Video.HD_FIRST && prefix == null) {
+                prefix = part;
+                return true;
+            }
+            if (prefix != null && part.kind() != Video.HD_LAST) return false;
             if (part.kind() == Video.REPEAT) {
                 int count = part.uploadCount();
                 if (position == 0 || count < 1 || count > frames.length - position) return false;
                 Arrays.fill(frames, position, position + count, frames[position - 1]);
                 position += count;
+            } else if (format == WideFrame.HD) {
+                try { frames[position] = part.finishHd(prefix); }
+                catch (IllegalArgumentException invalid) { return false; }
+                position++;
+                prefix = null;
             } else if (part.kind() == Video.UPLOAD) {
                 frames[position++] = part.image();
             } else return false;
             return true;
         }
 
+        void discardPartial() { prefix = null; }
+
         int position() { return position; }
 
         boolean matches(Video begin) {
-            return wide == wideBegin(begin) && transfer.equals(begin.id()) && fps == Video.rate(begin.kind()) && frames.length == begin.value();
+            return format == formatOf(begin) && transfer.equals(begin.id()) && fps == Video.rate(begin.kind()) && frames.length == begin.value();
         }
 
         boolean complete() { return position == frames.length; }
     }
 
-    static boolean wideBegin(Video begin) {
-        return begin.kind() == Video.WIDE_60 || begin.kind() == Video.WIDE_24;
+    static WideFrame formatOf(Video begin) {
+        return switch (begin.kind()) {
+            case Video.HD_24, Video.HD_60 -> WideFrame.HD;
+            case Video.WIDE_24, Video.WIDE_60 -> WideFrame.WIDE;
+            default -> null;
+        };
     }
 
     Map<UUID, Clip> scan() throws IOException {
@@ -82,22 +103,30 @@ final class VideoLibrary {
     void save(Clip clip, Upload upload) throws IOException {
         if (!upload.complete()) throw new IOException("短片未传完");
         var temp = Files.createTempFile(folder, "upload-", ".part");
-        Path second = null;
-        boolean installed = false;
+        Path second = null, third = null;
+        boolean installed = false, installedHd = false;
         try {
-            if (upload.wide) second = Files.createTempFile(folder, "wide-", ".part");
+            if (upload.format != null) second = Files.createTempFile(folder, "wide-", ".part");
+            if (upload.format == WideFrame.HD) third = Files.createTempFile(folder, "hd-", ".part");
             try (var out = output(temp);
-                 var wide = second == null ? null : output(second)) {
+                 var wide = second == null ? null : output(second);
+                 var hd = third == null ? null : output(third)) {
                 header(out, upload);
                 if (wide != null) header(wide, upload);
-                byte[] previous = null, clean = null, large = null;
+                if (hd != null) header(hd, upload);
+                byte[] previous = null, clean = null, large = null, full = null;
                 java.awt.image.BufferedImage base = null;
                 for (byte[] frame : upload.frames) {
                     if (frame != previous) {
                         if (wide != null) {
-                            base = WideFrame.WIDE.apply(base, frame);
-                            large = WideFrame.WIDE.jpeg(base);
-                            clean = Video.jpeg(PhotoResize.rgb(base, Video.WIDTH, Video.HEIGHT));
+                            base = upload.format.apply(base, frame);
+                            var medium = base;
+                            if (hd != null) {
+                                full = WideFrame.HD.jpeg(base);
+                                medium = PhotoResize.rgb(base, WideFrame.WIDE.width, WideFrame.WIDE.height);
+                            }
+                            large = WideFrame.WIDE.jpeg(medium);
+                            clean = Video.jpeg(PhotoResize.rgb(medium, Video.WIDTH, Video.HEIGHT));
                         } else clean = Video.jpeg(Video.read(frame));
                         previous = frame;
                     }
@@ -107,6 +136,10 @@ final class VideoLibrary {
                         wide.writeInt(large.length);
                         wide.write(large);
                     }
+                    if (hd != null) {
+                        hd.writeInt(full.length);
+                        hd.write(full);
+                    }
                 }
             }
             // 先装可选高清副本，最后原子发布旧端可读的目录入口。
@@ -114,13 +147,19 @@ final class VideoLibrary {
                 Files.move(second, sidecar(clip), StandardCopyOption.ATOMIC_MOVE);
                 installed = true;
             }
+            if (third != null) {
+                Files.move(third, hdPath(clip), StandardCopyOption.ATOMIC_MOVE);
+                installedHd = true;
+            }
             Files.move(temp, folder.resolve(clip.name()), StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException failure) {
+            if (installedHd) Files.deleteIfExists(hdPath(clip));
             if (installed) Files.deleteIfExists(sidecar(clip));
             throw failure;
         } finally {
             Files.deleteIfExists(temp);
             if (second != null) Files.deleteIfExists(second);
+            if (third != null) Files.deleteIfExists(third);
         }
     }
 
@@ -136,23 +175,33 @@ final class VideoLibrary {
 
     private Path sidecar(Clip clip) { return folder.resolve(clip.name() + ".360"); }
 
-    record Copies(Video.Movie standard, byte[][] wide) {}
+    private Path hdPath(Clip clip) { return folder.resolve(clip.name() + ".720"); }
 
-    Copies copies(Clip clip) throws IOException {
+    record Copies(Video.Movie standard, byte[][] wide, byte[][] hd) {}
+
+    Copies copies(Clip clip) throws IOException { return copies(clip, false); }
+
+    Copies copies(Clip clip, boolean enableHd) throws IOException {
         var standard = load(clip);
-        if (Files.isRegularFile(sidecar(clip), LinkOption.NOFOLLOW_LINKS)) {
-            try {
-                var high = read(sidecar(clip));
-                if (high.fps() == standard.fps() && high.frames().length == standard.frames().length)
-                    return new Copies(standard, high.frames());
-            } catch (IOException ignored) { /* 附加副本损坏不阻断基础放映。 */ }
-        }
-        return new Copies(standard, null);
+        var wide = optional(sidecar(clip), standard, WideFrame.WIDE);
+        var hd = enableHd && wide != null ? optional(hdPath(clip), standard, WideFrame.HD) : null;
+        return new Copies(standard, wide, hd);
     }
 
-    Video.Movie load(Clip clip) throws IOException { return read(folder.resolve(clip.name())); }
+    private byte[][] optional(Path file, Video.Movie standard, WideFrame format) {
+        if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+            try {
+                var high = read(file, format.limit);
+                if (high.fps() == standard.fps() && high.frames().length == standard.frames().length)
+                    return high.frames();
+            } catch (IOException ignored) { /* 附加副本缺失或结构损坏不阻断基础放映。 */ }
+        }
+        return null;
+    }
 
-    private Video.Movie read(Path path) throws IOException {
+    Video.Movie load(Clip clip) throws IOException { return read(folder.resolve(clip.name()), Video.BYTES); }
+
+    private Video.Movie read(Path path, int limit) throws IOException {
         try (var in = new DataInputStream(new BufferedInputStream(
                 Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)))) {
             int magic = in.readInt();
@@ -163,7 +212,7 @@ final class VideoLibrary {
             var frames = new byte[count][];
             for (int i = 0; i < count; i++) {
                 int size = in.readInt();
-                if (size < 1 || size > Video.BYTES) throw new IOException("无效帧长度");
+                if (size < 1 || size > limit) throw new IOException("无效帧长度");
                 frames[i] = new byte[size];
                 in.readFully(frames[i]);
             }
@@ -173,6 +222,7 @@ final class VideoLibrary {
     }
 
     void delete(Clip clip) throws IOException {
+        Files.deleteIfExists(hdPath(clip));
         Files.deleteIfExists(sidecar(clip));
         Files.deleteIfExists(folder.resolve(clip.name()));
     }

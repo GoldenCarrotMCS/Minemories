@@ -13,6 +13,7 @@ class SettingsTest {
         for (int i = 0; i < 2; i++) {
             var defaults = Settings.load(config);
             assertTrue(defaults.serverRendererGiveMap());
+            org.junit.jupiter.api.Assertions.assertFalse(defaults.projectionHd());
             org.junit.jupiter.api.Assertions.assertFalse(defaults.allowCoordinates());
             org.junit.jupiter.api.Assertions.assertFalse(defaults.showPlayerUuid());
             org.junit.jupiter.api.Assertions.assertFalse(defaults.serverRendererPublish());
@@ -23,6 +24,8 @@ class SettingsTest {
             }
         }
         config.set("camera.server-renderer.publish-to-discord", true);
+        config.set("camera.projection-720p", true);
+        assertTrue(Settings.load(config).projectionHd());
         config.set("privacy.allow-coordinates", true);
         assertTrue(Settings.load(config).serverRendererPublish());
         assertTrue(Settings.load(config).allowCoordinates());

@@ -38,6 +38,7 @@ career:
   min-score: 70
   # 每份报酬至少 1 个金锭，奖金可为 0，总计不可超过 64。
   gold: 3
+  # 完成额外目标时增加的金锭数。
   bonus: 2
 
 # 实体相机像工具一样磨损，“耐久”附魔可延长使用寿命。
@@ -52,6 +53,8 @@ camera:
   durability: 64
   # 每次曝光消耗机身电量和存储卡槽位。关闭时冻结两项进度，保留原有胶卷和耐久规则。
   body-resources: true
+  # 实验性 720p 短片上传与放映，额外占用磁盘、内存和带宽。默认关闭，重载生效，玩家仍需主动选档。
+  projection-720p: false
   # 每台相机可装载的胶卷数（1–8）。
   roll-slots: 3
   # 新胶卷可用的曝光次数（1–64）。
@@ -61,6 +64,7 @@ camera:
   # AUTO 优先使用 Fabric、Forge 或 NeoForge 客户端取景，否则由 Paper 代拍。
   # CLIENT 要求兼容模组；SERVER 强制代拍，需启用下方渲染器。
   capture-mode: AUTO
+  # 服务端代拍与场景渲染设置。
   server-renderer:
     # 启用 Paper 场景渲染器。
     enabled: true
@@ -84,6 +88,7 @@ privacy:
   # 在 Discord 消息中显示玩家 UUID。
   show-player-uuid: false
 
+# 照片发布与消息样式。
 discord:
   # 未安装 DiscordSRV 时使用的备用 webhook；留空可仅打印。勿提交真实地址，示例见 docs/GUIDE.md。
   webhook-url: ""
@@ -101,6 +106,7 @@ discordsrv:
   # 要求向 Discord 发布的玩家 UUID 已通过 DiscordSRV 绑定账号。
   require-linked-account: false
 
+# 玩家登录验证。
 authme:
   # 使用兼容的 AuthMe 时，玩家登录后才能取得票据或请求代拍。
   require-authenticated: true

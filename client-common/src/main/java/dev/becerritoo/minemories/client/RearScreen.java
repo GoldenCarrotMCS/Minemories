@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import dev.becerritoo.minemories.client.net.NetworkBridge;
 import dev.becerritoo.minemories.common.Protocol;
 import dev.becerritoo.minemories.common.Video;
+import dev.becerritoo.minemories.common.WideFrame;
 import java.util.UUID;
 import java.nio.file.Path;
 import dev.becerritoo.minemories.common.CaptureSettings;
@@ -230,22 +231,43 @@ final class RearScreen extends Screen {
     private final UUID videoSession = UUID.randomUUID();
     private long checkVideo, authorizedUntil, chosenUntil;
     private Path chosen;
-    private boolean listing, videoChecked, wideAvailable, economy;
+    private boolean listing, videoChecked, wideAvailable, hdAvailable, economy, hdSelected;
 
-    void videoCapability(UUID key) {
-        if (videoSession.equals(key)) wideAvailable = true;
+    void videoCapability(UUID key, boolean hd) {
+        if (!videoSession.equals(key)) return;
+        wideAvailable = true;
+        hdAvailable = hd;
+    }
+
+    private WideFrame projectionFormat() {
+        if (economy || !wideAvailable) return null;
+        return hdSelected && hdAvailable ? WideFrame.HD : WideFrame.WIDE;
+    }
+
+    private String projectionLabel() {
+        var format = projectionFormat();
+        return format == null ? "180p" : format.height + "p";
     }
 
     private void toggleQuality() {
         if (!wideAvailable) { warn("360p 放映需要 dev.62 或更新插件"); return; }
-        economy = !economy;
-        warn(economy ? "节流副本 180p · Ctrl+Y 切换" : "标准副本 360p · Ctrl+Y 切换");
+        boolean nextHd = hdAvailable && !hdSelected && !economy;
+        economy = !economy && !nextHd;
+        hdSelected = nextHd;
+        warn((hdSelected ? "高清副本 · 流量较大 " : economy ? "节流副本 " : "标准副本 ")
+                + projectionLabel() + " · Ctrl+Y 切换");
         if (chosen != null) chosenUntil = System.nanoTime() + 10_000_000_000L;
     }
 
     void videoAccess(UUID key, boolean granted) {
         if (videoSession.equals(key)) {
             videoChecked = true;
+            if (!granted) wideAvailable = hdAvailable = false;
+            if (hdSelected && !hdAvailable) {
+                hdSelected = false;
+                chosen = null;
+                warn("本服当前不提供 720p，请重新选片");
+            }
             authorizedUntil = granted ? System.nanoTime() + 6_000_000_000L : 0;
         }
     }
@@ -260,7 +282,7 @@ final class RearScreen extends Screen {
         if (beforeClip != null || listing || !mayRecord()) return;
         if (confirm) {
             if (chosen == null || System.nanoTime() >= chosenUntil) { warn("请先按 Y 选择短片"); return; }
-            VideoClient.upload(this, chosen, wideAvailable && !economy);
+            VideoClient.upload(this, chosen, projectionFormat());
             chosen = null;
             return;
         }
@@ -277,7 +299,7 @@ final class RearScreen extends Screen {
             int index = chosen == null ? 0 : (files.indexOf(chosen) + 1) % files.size();
             chosen = files.get(index);
             String name = chosen.getFileName().toString();
-            warn(name.substring(5, name.length() - 4) + (wideAvailable && !economy ? " · 360p" : " · 180p") + " · Shift+Y 上传本服");
+            warn(name.substring(5, name.length() - 4) + " · " + projectionLabel() + " · Shift+Y 上传本服");
             chosenUntil = noticeUntil = System.nanoTime() + 10_000_000_000L;
         }));
     }

@@ -32,6 +32,12 @@ final class ProjectionCopy {
     }
 
     static Video.Movie convert(Path file, java.util.function.BooleanSupplier cancelled, boolean wide) throws IOException {
+        return convert(file, cancelled, wide ? WideFrame.WIDE : null);
+    }
+
+    static Video.Movie convert(Path file, java.util.function.BooleanSupplier cancelled, WideFrame format) throws IOException {
+        boolean wide = format != null;
+        int subsample = format == WideFrame.HD ? 1 : 3;
         try (var channel = FileChannel.open(file, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
             var h = read(channel, 0, 224);
             int count = h.getInt(48), fps = h.getInt(132);
@@ -60,18 +66,18 @@ final class ProjectionCopy {
                     continue;
                 }
                 previous = bytes;
-                var source = thumbnail(bytes);
-                if (source.getWidth() != MjpegAvi.WIDTH / 3 || source.getHeight() != MjpegAvi.HEIGHT / 3)
+                var source = thumbnail(bytes, subsample);
+                if (source.getWidth() != MjpegAvi.WIDTH / subsample || source.getHeight() != MjpegAvi.HEIGHT / subsample)
                     throw new IOException("无效原片尺寸");
-                var small = new BufferedImage(wide ? WideFrame.WIDE.width : Video.WIDTH,
-                        wide ? WideFrame.WIDE.height : Video.HEIGHT, BufferedImage.TYPE_INT_RGB);
+                var small = new BufferedImage(wide ? format.width : Video.WIDTH,
+                        wide ? format.height : Video.HEIGHT, BufferedImage.TYPE_INT_RGB);
                 var g = small.createGraphics();
                 try {
                     g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
                     g.drawImage(source, 0, 0, small.getWidth(), small.getHeight(), null);
                 } finally { g.dispose(); }
                 if (wide) {
-                    byte[] delta = WideFrame.WIDE.encode(i % fps == 0 ? null : reference, small);
+                    byte[] delta = format.encode(i % fps == 0 ? null : reference, small);
                     result[i] = delta == null ? result[i - 1] : delta;
                     reference = small;
                 } else result[i] = Video.jpeg(small);
@@ -80,15 +86,15 @@ final class ProjectionCopy {
         }
     }
 
-    // 在 JPEG 解码阶段降采样，避免为每帧创建完整 1080p 位图。
-    private static BufferedImage thumbnail(byte[] bytes) throws IOException {
+    // 仅 720p 从完整的 1080p 原帧缩小，其余档位沿用 JPEG 解码降采样。
+    private static BufferedImage thumbnail(byte[] bytes, int subsample) throws IOException {
         var reader = ImageIO.getImageReadersByFormatName("JPEG").next();
         try (var input = new javax.imageio.stream.MemoryCacheImageInputStream(new java.io.ByteArrayInputStream(bytes))) {
             reader.setInput(input, true, true);
             if (reader.getWidth(0) != MjpegAvi.WIDTH || reader.getHeight(0) != MjpegAvi.HEIGHT)
                 throw new IOException("无效原片尺寸");
             var param = reader.getDefaultReadParam();
-            param.setSourceSubsampling(3, 3, 0, 0);
+            param.setSourceSubsampling(subsample, subsample, 0, 0);
             return reader.read(0, param);
         } finally { reader.dispose(); }
     }

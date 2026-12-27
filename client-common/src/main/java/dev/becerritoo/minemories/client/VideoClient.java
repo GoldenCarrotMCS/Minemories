@@ -21,7 +21,7 @@ public final class VideoClient {
     private static final Identifier NAME = Identifier.fromNamespaceAndPath("minemories", "projection");
     private static DynamicTexture texture;
     private static int textureWidth;
-    private final boolean wide;
+    private final WideFrame format;
     private final String server;
     private static UUID showing;
     private static PlaybackBuffer playback;
@@ -37,26 +37,27 @@ public final class VideoClient {
     private final RearScreen owner;
     private int index;
     private boolean requested, ready, repeatSupported;
-    private byte[] pending;
+    private byte[] pending, tail;
     private int pendingCount;
     private long deadline = System.nanoTime() + 120_000_000_000L;
 
-    private VideoClient(RearScreen owner, Path path, boolean wide) {
-        this.wide = wide;
+    private VideoClient(RearScreen owner, Path path, WideFrame format) {
+        this.format = format;
+        if (format == WideFrame.HD) deadline = System.nanoTime() + 300_000_000_000L;
         this.owner = owner;
         var current = Minecraft.getInstance().getCurrentServer();
         this.server = current == null ? null : current.ip;
         var resume = interrupted != null && interrupted.sameServer(server) ? interrupted : null;
         copy = CompletableFuture.supplyAsync(() -> {
-            try { return new ClipTransfer(ProjectionCopy.convert(path, () -> cancelled, wide), resume, System.nanoTime()); }
+            try { return new ClipTransfer(ProjectionCopy.convert(path, () -> cancelled, format), resume, System.nanoTime()); }
             catch (IOException e) { throw new java.util.concurrent.CompletionException(e); }
         });
     }
 
-    static void upload(RearScreen screen, Path file, boolean wide) {
+    static void upload(RearScreen screen, Path file, WideFrame format) {
         if (sending != null) { screen.warn("已有短片正在上传"); return; }
         if (!NetworkBridge.serverAvailable()) { screen.warn("当前服务器不支持放映"); return; }
-        sending = new VideoClient(screen, file, wide);
+        sending = new VideoClient(screen, file, format);
         screen.warn("正在生成放映副本 · 原片保留在本机");
     }
 
@@ -107,7 +108,8 @@ public final class VideoClient {
     private void advance(UploadPacer pacer) {
         if (System.nanoTime() > deadline || copy.isCompletedExceptionally()) {
             fail(copy.isCompletedExceptionally()
-                    ? (wide ? "360p 转换失败 · Ctrl+Y 选择 180p 重试" : "短片转换失败，请选择完整的 MIRA 原片")
+                    ? (format == WideFrame.HD ? "720p 转换失败 · Ctrl+Y 切换较低档位重试"
+                    : format != null ? "360p 转换失败 · Ctrl+Y 选择 180p 重试" : "短片转换失败，请选择完整的 MIRA 原片")
                     : "上传超时或服务器未支持放映");
             return;
         }
@@ -121,25 +123,36 @@ public final class VideoClient {
             transfer = copy.join().id;
             requested = true;
             deadline = System.nanoTime() + 10_000_000_000L;
-            int begin = wide ? (movie.fps() == 60 ? Video.WIDE_60 : Video.WIDE_24)
+            int begin = format == WideFrame.HD ? (movie.fps() == 60 ? Video.HD_60 : Video.HD_24)
+                    : format != null ? (movie.fps() == 60 ? Video.WIDE_60 : Video.WIDE_24)
                     : (movie.fps() == 60 ? Video.BEGIN_60 : Video.BEGIN_24);
             if (!NetworkBridge.cameraControl(Video.signal(begin, transfer, images.length))) fail("上传请求发送失败");
         }
         // 每刻最多三个数据包，等待额度时保留已编码的消息和帧号。
         for (int n = 0; ready && n < 3 && index < images.length; n++) {
             if (pending == null) {
-                Video part = movie.upload(transfer, index, repeatSupported);
-                pending = part.encode();
-                pendingCount = part.uploadCount();
+                Video part = format == WideFrame.HD ? movie.repeat(transfer, index, repeatSupported)
+                        : movie.upload(transfer, index, repeatSupported);
+                if (part != null) {
+                    pending = part.encode();
+                    pendingCount = part.uploadCount();
+                } else {
+                    byte[][] parts = Video.hdPackets(transfer, index, images[index]);
+                    pending = parts[0];
+                    if (parts.length == 2) tail = parts[1];
+                    pendingCount = 1;
+                }
             }
             if (!pacer.acquire(pending.length, System.nanoTime())) return;
             if (!NetworkBridge.cameraControl(pending)) {
                 fail("短片传输中断");
                 return;
             }
-            pending = null;
-            index += pendingCount;
-            if (adaptive) deadline = System.nanoTime() + 110_000_000_000L;
+            pending = tail;
+            tail = null;
+            if (pending == null) index += pendingCount;
+            if (adaptive) deadline = System.nanoTime() + (index == images.length && format == WideFrame.HD
+                    ? 300_000_000_000L : 110_000_000_000L);
         }
     }
 
@@ -157,9 +170,9 @@ public final class VideoClient {
         try { packet = Video.decode(data); }
         catch (IllegalArgumentException invalid) { return; }
         switch (packet.kind()) {
-            case Video.CAPABLE -> {
+            case Video.HD_CAPABLE, Video.CAPABLE -> {
                 if (Minecraft.getInstance().gui.screen() instanceof RearScreen rear)
-                    rear.videoCapability(packet.id());
+                    rear.videoCapability(packet.id(), packet.kind() == Video.HD_CAPABLE);
             }
             case Video.ACCESS -> {
                 if (Minecraft.getInstance().gui.screen() instanceof RearScreen rear)
@@ -204,6 +217,9 @@ public final class VideoClient {
                 }
                 playback.sync(sync, System.nanoTime());
             }
+            case Video.HD_FIRST, Video.HD_LAST, Video.HD_FRAME -> {
+                if (playback != null && playback.wall.equals(packet.id())) playback.hd(packet);
+            }
             case Video.WIDE_FRAME, Video.BUFFER -> {
                 if (playback != null && playback.wall.equals(packet.id()))
                     playback.offer(packet.value(), packet.image(), packet.kind() == Video.WIDE_FRAME);
@@ -245,7 +261,8 @@ public final class VideoClient {
         var image = playback.poll(nanos);
         if (image == null) return;
         try {
-            int width = image.length == WideFrame.WIDE.width * WideFrame.WIDE.height ? WideFrame.WIDE.width : Video.WIDTH;
+            int width = image.length == WideFrame.HD.width * WideFrame.HD.height ? WideFrame.HD.width
+                    : image.length == WideFrame.WIDE.width * WideFrame.WIDE.height ? WideFrame.WIDE.width : Video.WIDTH;
             int height = image.length / width;
             if (texture == null || textureWidth != width) {
                 if (texture != null) client.getTextureManager().release(NAME);
@@ -267,6 +284,7 @@ public final class VideoClient {
         if (now >= hello) {
             hello = now + 3000;
             NetworkBridge.cameraControl(Video.signal(Video.WATCH, Video.NONE, 0));
+            NetworkBridge.cameraControl(Video.signal(Video.HD_WATCH, Video.NONE, 0));
             NetworkBridge.cameraControl(Video.signal(Video.SUBSCRIBE, Video.NONE, 0));
         }
         return wall.equals(showing) ? NAME : null;

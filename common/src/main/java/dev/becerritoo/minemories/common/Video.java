@@ -8,14 +8,16 @@ import java.util.UUID;
 import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 
-/** 协议 6 的可选扩展。一次只传一张有限尺寸的 JPEG，不传文件名、路径或 AVI。 */
+/** 协议 6 的可选扩展。每帧最多传两个有限大小的 JPEG 分片，不传文件名、路径或 AVI。 */
 public record Video(int kind, UUID id, int value, byte[] image) {
     public static final int HELLO = 24, ACCESS = 25, BEGIN = 26, READY = 27, UPLOAD = 28,
             FRAME = 29, STOP = 30, RESULT = 31,
             SUBSCRIBE = 32, BEGIN_24 = 33, BEGIN_60 = 34, CLOCK = 35, BUFFER = 36,
             REPEAT_SUPPORTED = 37, REPEAT = 38,
             PROBE = 39, SHARE = 40, OFFSET = 41, CANCEL = 42,
-            CAPABLE = 43, WIDE_24 = 44, WIDE_60 = 45, WATCH = 46, WIDE_FRAME = 47, CACHED = 48, MISS = 49;
+            CAPABLE = 43, WIDE_24 = 44, WIDE_60 = 45, WATCH = 46, WIDE_FRAME = 47, CACHED = 48, MISS = 49,
+            HD_CAPABLE = 50, HD_WATCH = 51, HD_24 = 52, HD_60 = 53,
+            HD_FIRST = 54, HD_LAST = 55, HD_FRAME = 56;
     public static final int WIDTH = 320, HEIGHT = 180, FPS = 60, MAX = FPS * 30, BYTES = Protocol.CHUNK_BYTES;
     private static final int HEADER = 20;
     public static final UUID NONE = new UUID(0, 0);
@@ -24,17 +26,18 @@ public record Video(int kind, UUID id, int value, byte[] image) {
         boolean valid = switch (kind) {
             case SHARE -> value >= 64 && value <= 1024;
             case OFFSET -> value >= 0 && value < MAX;
-            case CAPABLE, WATCH, MISS, PROBE, CANCEL, HELLO, SUBSCRIBE, READY, STOP, REPEAT_SUPPORTED -> value == 0;
+            case HD_CAPABLE, HD_WATCH, CAPABLE, WATCH, MISS, PROBE, CANCEL, HELLO, SUBSCRIBE, READY, STOP, REPEAT_SUPPORTED -> value == 0;
             case ACCESS, RESULT -> value == 0 || value == 1;
-            case BEGIN, BEGIN_24, BEGIN_60, WIDE_24, WIDE_60 -> validCount(value, rate(kind));
+            case HD_24, HD_60, BEGIN, BEGIN_24, BEGIN_60, WIDE_24, WIDE_60 -> validCount(value, rate(kind));
             case CLOCK -> value >= 1 && value <= MAX && image != null && image.length == 10;
             case REPEAT -> value > 0 && value < MAX && image != null && image.length == 2
                     && copies(image) > 0 && copies(image) <= MAX - value;
-            case CACHED, WIDE_FRAME, UPLOAD, FRAME, BUFFER -> value >= 0 && value < MAX;
+            case HD_FIRST -> value >= 0 && value < MAX && image != null && image.length == BYTES;
+            case HD_LAST, HD_FRAME, CACHED, WIDE_FRAME, UPLOAD, FRAME, BUFFER -> value >= 0 && value < MAX;
             default -> false;
         };
         if (!valid || id == null || image == null || image.length > BYTES
-                || (kind == UPLOAD || kind == FRAME || kind == WIDE_FRAME || kind == BUFFER || kind == CLOCK || kind == REPEAT) != (image.length > 0))
+                || (kind == HD_FIRST || kind == HD_LAST || kind == HD_FRAME || kind == UPLOAD || kind == FRAME || kind == WIDE_FRAME || kind == BUFFER || kind == CLOCK || kind == REPEAT) != (image.length > 0))
             throw new IllegalArgumentException("短片消息越界");
     }
 
@@ -53,14 +56,31 @@ public record Video(int kind, UUID id, int value, byte[] image) {
     public static int rate(int kind) {
         return switch (kind) {
             case BEGIN -> 8;
-            case BEGIN_24, WIDE_24 -> 24;
-            case BEGIN_60, WIDE_60 -> 60;
+            case HD_24, BEGIN_24, WIDE_24 -> 24;
+            case HD_60, BEGIN_60, WIDE_60 -> 60;
             default -> throw new IllegalArgumentException("无效短片上传");
         };
     }
 
     public static boolean validCount(int count, int fps) {
         return (fps == 8 || fps == 24 || fps == 60) && count > 0 && count <= fps * 30;
+    }
+
+    /** HD 仅允许一个完整包，或一个固定长度的前缀紧接一个尾包。 */
+    public static byte[][] hdPackets(UUID id, int index, byte[] frame) {
+        if (frame.length <= BYTES) return new byte[][]{new Video(HD_FRAME, id, index, frame).encode()};
+        if (frame.length > WideFrame.HD.limit) throw new IllegalArgumentException("高清帧过大");
+        return new byte[][]{
+                new Video(HD_FIRST, id, index, java.util.Arrays.copyOf(frame, BYTES)).encode(),
+                new Video(HD_LAST, id, index, java.util.Arrays.copyOfRange(frame, BYTES, frame.length)).encode()
+        };
+    }
+
+    public byte[] finishHd(Video first) {
+        if (first == null && kind == HD_FRAME) return image;
+        if (kind != HD_LAST || first == null || first.kind != HD_FIRST
+                || !id.equals(first.id) || value != first.value) throw new IllegalArgumentException("高清分片不匹配");
+        return ByteBuffer.allocate(BYTES + image.length).put(first.image).put(image).array();
     }
 
     public record Movie(int fps, byte[][] frames) {
@@ -70,13 +90,18 @@ public record Video(int kind, UUID id, int value, byte[] image) {
 
         /** 对端未声明支持时，仍然逐帧发送。重复段带起始帧号，接收方可校验顺序。 */
         public Video upload(UUID transfer, int index, boolean repeatSupported) {
+            var run = repeat(transfer, index, repeatSupported);
+            return run != null ? run : new Video(UPLOAD, transfer, index, frames[index]);
+        }
+
+        public Video repeat(UUID transfer, int index, boolean repeatSupported) {
             if (repeatSupported && index > 0 && java.util.Arrays.equals(frames[index - 1], frames[index])) {
                 int end = index + 1;
                 while (end < frames.length && java.util.Arrays.equals(frames[index], frames[end])) end++;
                 return new Video(REPEAT, transfer, index,
                         ByteBuffer.allocate(2).putShort((short) (end - index)).array());
             }
-            return new Video(UPLOAD, transfer, index, frames[index]);
+            return null;
         }
     }
 

@@ -243,7 +243,7 @@ public final class NetworkBridge {
                 var reply = Video.decode(data);
                 pacer.sample(reply.id(), reply.value(), System.nanoTime());
             } catch (IllegalArgumentException ignored) { }
-        } else if (opcode >= Video.HELLO && opcode <= Video.MISS) {
+        } else if (opcode >= Video.HELLO && opcode <= Video.HD_FRAME) {
             VideoClient.receive(data);
         } else if (opcode == Protocol.TICKET_RESPONSE) {
             handleTicketResponse(data);

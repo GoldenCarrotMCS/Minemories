@@ -30,7 +30,7 @@ final class ClipTransfer {
         for (int i = frames.length - 1; i >= 0; i--) {
             hash.update(ByteBuffer.allocate(4).putInt(frames[i].length).array());
             hash.update(frames[i]);
-            suffix[i] = suffix[i + 1] + frames[i].length + 20;
+            suffix[i] = suffix[i + 1] + frames[i].length + (frames[i].length > Video.BYTES ? 40 : 20);
         }
         digest = hash.digest();
         id = resume != null && now < resume.expires && Arrays.equals(digest, resume.digest)

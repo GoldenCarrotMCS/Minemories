@@ -1,6 +1,7 @@
 package dev.becerritoo.minemories.client;
 
 import dev.becerritoo.minemories.common.Video;
+import dev.becerritoo.minemories.common.WideFrame;
 import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
@@ -44,9 +45,19 @@ class ProjectionCopyTest {
         assertTrue(new Color(first.getRGB(100, 100)).getRed() > 240);
         assertSame(wide.frames()[0], wide.frames()[29]);
         assertThrows(IOException.class, () -> ProjectionCopy.convert(source, () -> true, true));
+        var hd = ProjectionCopy.convert(source, () -> false, WideFrame.HD);
+        assertEquals(60, hd.fps());
+        assertEquals(60, hd.frames().length);
+        var full = WideFrame.HD.read(hd.frames()[0]);
+        assertEquals(1280, full.getWidth());
+        assertEquals(720, full.getHeight());
+        assertTrue(new Color(full.getRGB(1270, 705)).getRed() > 240);
+        assertSame(hd.frames()[0], hd.frames()[29]);
+        assertTrue(new Color(WideFrame.HD.read(hd.frames()[30]).getRGB(1270, 705)).getBlue() > 240);
         assertArrayEquals(original, Files.readAllBytes(source));
         original[132] = 24;
         Files.write(source, original);
+        assertEquals(24, ProjectionCopy.convert(source, () -> false, WideFrame.HD).fps());
         var legacy = ProjectionCopy.convert(source);
         assertEquals(24, legacy.fps());
         assertEquals(60, legacy.frames().length);
@@ -67,6 +78,26 @@ class ProjectionCopyTest {
         assertEquals(640 * 360, buffer.poll(0).length);
         buffer.offer(0, small);
         assertEquals(320 * 180, buffer.poll(0).length);
+        buffer.clear();
+        assertFalse(buffer.replay(0));
+    }
+
+    @Test void hdPlaybackWaitsForBothPartsAndReplacesCachedTiers() throws Exception {
+        var wall = java.util.UUID.randomUUID();
+        var buffer = new PlaybackBuffer(wall, Runnable::run);
+        buffer.sync(new Video.Clock(60, 2, 0, true, false), 0);
+        var jpeg = WideFrame.HD.jpeg(new BufferedImage(1280, 720, BufferedImage.TYPE_INT_RGB));
+        var packets = Video.hdPackets(wall, 0, java.util.Arrays.copyOf(jpeg, Video.BYTES + 5));
+        buffer.hd(Video.decode(packets[1]));
+        assertNull(buffer.poll(0));
+        buffer.hd(Video.decode(packets[0]));
+        assertNull(buffer.poll(0));
+        buffer.hd(Video.decode(packets[1]));
+        assertEquals(1280 * 720, buffer.poll(0).length);
+        buffer.offer(0, WideFrame.WIDE.jpeg(new BufferedImage(640, 360, BufferedImage.TYPE_INT_RGB)), true);
+        assertEquals(640 * 360, buffer.poll(0).length);
+        buffer.hd(Video.decode(Video.hdPackets(wall, 0, jpeg)[0]));
+        assertEquals(1280 * 720, buffer.poll(0).length);
         buffer.clear();
         assertFalse(buffer.replay(0));
     }
