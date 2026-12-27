@@ -72,13 +72,21 @@ jobs:
                       print("::error::" + " ".join(lines[i:i+5])[:600])
           PY
 
-      - name: 解码并检查本地短片样片
+      - name: 准备短片检查工具
+        timeout-minutes: 5
         shell: bash
         run: |
           if ! command -v ffprobe >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends ffmpeg
+            options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
+            sudo apt-get "${options[@]}" update -qq
+            sudo apt-get "${options[@]}" install -y --no-install-recommends ffmpeg
           fi
+          ffprobe -version
+
+      - name: 解码并检查本地短片样片
+        timeout-minutes: 1
+        shell: bash
+        run: |
           ffprobe -v error -count_frames -show_streams -of json fabric/build/verification/mira.avi |
             jq -e '(.streams | length) == 1 and (.streams[0] |
               .codec_name == "mjpeg" and .width == 1920 and .height == 1080 and
