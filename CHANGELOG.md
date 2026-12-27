@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.2.0-review.1.dev.60]
+
+- Shared one byte budget across photo and clip uploads, including photo retries from the fallback timer. Optimized JPEG Huffman tables at the existing quality settings.
+- Added optional lossless repeat runs for identical consecutive projection frames. Older peers continue sending individual frames. Local originals and stored formats are unchanged.
+- Added CI payload comparisons and concurrent upload simulations. No live network measurements.
+
 ## [2.2.0-review.1.dev.59]
 
 - Added a separately craftable MIRA C cinema camera with a dedicated model, video-first controls and a photo switch. MIRA 01 and 02 retain recording.

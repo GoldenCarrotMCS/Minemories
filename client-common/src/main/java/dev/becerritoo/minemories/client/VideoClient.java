@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import dev.becerritoo.minemories.client.net.NetworkBridge;
+import dev.becerritoo.minemories.client.net.UploadPacer;
 import dev.becerritoo.minemories.common.Video;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -26,7 +27,9 @@ public final class VideoClient {
     private final CompletableFuture<Video.Movie> copy;
     private final RearScreen owner;
     private int index;
-    private boolean requested, ready;
+    private boolean requested, ready, repeatSupported;
+    private byte[] pending;
+    private int pendingCount;
     private long deadline = System.nanoTime() + 120_000_000_000L;
 
     private VideoClient(RearScreen owner, Path path) {
@@ -44,11 +47,11 @@ public final class VideoClient {
         screen.warn("正在生成放映副本 · 原片保留在本机");
     }
 
-    public static void tick() {
-        if (sending != null) sending.advance();
+    public static void tick(UploadPacer pacer) {
+        if (sending != null) sending.advance(pacer);
     }
 
-    private void advance() {
+    private void advance(UploadPacer pacer) {
         if (System.nanoTime() > deadline || copy.isCompletedExceptionally()) {
             fail(copy.isCompletedExceptionally() ? "短片转换失败，请选择完整的 MIRA 原片" : "上传超时或服务器未支持放映");
             return;
@@ -61,14 +64,22 @@ public final class VideoClient {
             deadline = System.nanoTime() + 10_000_000_000L;
             if (!NetworkBridge.cameraControl(Video.signal(movie.fps() == 60 ? Video.BEGIN_60 : Video.BEGIN_24, transfer, images.length))) fail("上传请求发送失败");
         }
-        // 限制上行至每 tick 3 帧。完整的 30 秒片段按正常游戏速度约需 30 秒上传。
+        // 每刻最多三个数据包，等待额度时保留已编码的消息和帧号。
         for (int n = 0; ready && n < 3 && index < images.length; n++) {
-            if (!NetworkBridge.cameraControl(new Video(Video.UPLOAD, transfer, index, images[index]).encode())) {
+            if (pending == null) {
+                Video part = movie.upload(transfer, index, repeatSupported);
+                pending = part.encode();
+                pendingCount = part.uploadCount();
+            }
+            if (!pacer.acquire(pending.length, System.nanoTime())) return;
+            if (!NetworkBridge.cameraControl(pending)) {
                 fail("短片传输中断");
                 return;
             }
-            index++;
-            if (Minecraft.getInstance().gui.screen() == owner && (index % 60 == 0 || index == images.length))
+            pending = null;
+            int previous = index;
+            index += pendingCount;
+            if (Minecraft.getInstance().gui.screen() == owner && (previous / 60 != index / 60 || index == images.length))
                 owner.warn("上传放映副本 " + index + " / " + images.length);
         }
     }
@@ -88,6 +99,10 @@ public final class VideoClient {
             case Video.ACCESS -> {
                 if (Minecraft.getInstance().gui.screen() instanceof RearScreen rear)
                     rear.videoAccess(packet.id(), packet.value() == 1);
+            }
+            case Video.REPEAT_SUPPORTED -> {
+                if (sending != null && sending.requested && !sending.ready && sending.transfer.equals(packet.id()))
+                    sending.repeatSupported = true;
             }
             case Video.READY, Video.RESULT -> {
                 if (sending == null || !sending.transfer.equals(packet.id())) return;

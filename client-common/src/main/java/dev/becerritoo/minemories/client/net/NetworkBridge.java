@@ -37,6 +37,7 @@ public final class NetworkBridge {
     private static final ArrayDeque<QueuedUpload> QUEUE = new ArrayDeque<>();
     private static QueuedUpload activeUpload;
     private static OutgoingTransfer outgoingTransfer;
+    private static UploadPacer pacer = new UploadPacer(System.nanoTime());
     private static final Protocol.PhotoStream VIEW = new Protocol.PhotoStream();
     private static long retainedSourceBytes;
     private static long nextUploadAtMillis;
@@ -211,13 +212,15 @@ public final class NetworkBridge {
     }
 
     public static void endClientTick() {
-        VideoClient.tick();
+        // 相纸接收期限较短，先发照片。录像和定时回调只能消费剩余额度。
         sendChunks();
+        VideoClient.tick(pacer);
     }
 
     public static void disconnected() {
         WallPhotos.invalidate();
         VideoClient.disconnect();
+        pacer = new UploadPacer(System.nanoTime());
         VIEW.clear();
         CameraAimController.reset();
         CaptureManager.disconnect(Minecraft.getInstance());
@@ -231,7 +234,7 @@ public final class NetworkBridge {
         } catch (Protocol.ProtocolException ignored) {
             return;
         }
-        if (opcode >= Video.HELLO && opcode <= Video.BUFFER) {
+        if (opcode >= Video.HELLO && opcode <= Video.REPEAT_SUPPORTED) {
             VideoClient.receive(data);
         } else if (opcode == Protocol.TICKET_RESPONSE) {
             handleTicketResponse(data);
@@ -365,9 +368,9 @@ public final class NetworkBridge {
                 if (activeUpload != upload) {
                     return;
                 }
-                outgoingTransfer = new OutgoingTransfer(ticket, upload, transferBytes, chunkCount);
+                outgoingTransfer = new OutgoingTransfer(ticket, upload, transferBytes, chunkCount,
+                        Protocol.encodeUploadBegin(begin));
             }
-            MinemoriesClient.platform().sendToServer(Protocol.encodeUploadBegin(begin));
             scheduleChunkFallback(outgoingTransfer);
         } catch (RuntimeException exception) {
             LOGGER.log(System.Logger.Level.WARNING,
@@ -382,6 +385,7 @@ public final class NetworkBridge {
             return;
         }
         upload.callback.progress("正在提交照片…");
+        sendChunks();
         CompletableFuture.delayedExecutor(45, TimeUnit.SECONDS).execute(() ->
                 Minecraft.getInstance().execute(() -> timeoutTransfer(ticket.requestId(), upload)));
     }
@@ -397,7 +401,7 @@ public final class NetworkBridge {
                             return;
                         }
                     }
-                    // 加载器通常在每个 tick 结束时发送最多四个分片。
+                    // 与每刻发送共用额度，定时器不会额外获得一批分片。
                     // 若结束事件暂时中断，定时回调仍会推进同一次传输，
                     // 避免队列卡在尚未发完的照片上。
                     sendChunks();
@@ -425,24 +429,28 @@ public final class NetworkBridge {
     }
 
     private static void sendChunks() {
-        for (int sentThisTick = 0; sentThisTick < 4; sentThisTick++) {
+        while (true) {
             OutgoingTransfer transfer;
-            int index;
-            byte[] chunk;
+            byte[] packet;
             synchronized (QUEUE_LOCK) {
                 transfer = outgoingTransfer;
                 if (transfer == null || transfer.nextChunk >= transfer.chunkCount) {
                     return;
                 }
-                index = transfer.nextChunk;
-                int offset = index * Protocol.CHUNK_BYTES;
-                int end = Math.min(transfer.bytes.length, offset + Protocol.CHUNK_BYTES);
-                chunk = java.util.Arrays.copyOfRange(transfer.bytes, offset, end);
+                if (transfer.pending == null) {
+                    int index = transfer.nextChunk;
+                    int offset = index * Protocol.CHUNK_BYTES;
+                    int end = Math.min(transfer.bytes.length, offset + Protocol.CHUNK_BYTES);
+                    transfer.pending = Protocol.encodeUploadChunk(transfer.ticket.requestId(), index,
+                            java.util.Arrays.copyOfRange(transfer.bytes, offset, end));
+                }
+                packet = transfer.pending;
+                if (!pacer.acquire(packet.length, System.nanoTime())) return;
+                transfer.pending = null;
                 transfer.nextChunk++;
             }
             try {
-                MinemoriesClient.platform().sendToServer(
-                        Protocol.encodeUploadChunk(transfer.ticket.requestId(), index, chunk));
+                MinemoriesClient.platform().sendToServer(packet);
             } catch (RuntimeException exception) {
                 LOGGER.log(System.Logger.Level.WARNING,
                         "照片分片传输中断。", exception);
@@ -660,10 +668,13 @@ public final class NetworkBridge {
         private final QueuedUpload upload;
         private final byte[] bytes;
         private final int chunkCount;
-        private int nextChunk;
+        // -1 对应携带相纸色板的首包，正式分片仍从 0 开始。
+        private int nextChunk = -1;
+        private byte[] pending;
 
         private OutgoingTransfer(Protocol.TicketResponse ticket, QueuedUpload upload,
-                                 byte[] bytes, int chunkCount) {
+                                 byte[] bytes, int chunkCount, byte[] begin) {
+            this.pending = begin;
             this.ticket = ticket;
             this.upload = upload;
             this.bytes = bytes;

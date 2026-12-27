@@ -30,9 +30,15 @@ final class VideoLibrary {
         }
 
         boolean add(Video part) {
-            if (part.kind() != Video.UPLOAD || !part.id().equals(transfer) || position >= frames.length
-                    || position != part.value()) return false;
-            frames[position++] = part.image();
+            if (!part.id().equals(transfer) || position >= frames.length || position != part.value()) return false;
+            if (part.kind() == Video.REPEAT) {
+                int count = part.uploadCount();
+                if (position == 0 || count < 1 || count > frames.length - position) return false;
+                Arrays.fill(frames, position, position + count, frames[position - 1]);
+                position += count;
+            } else if (part.kind() == Video.UPLOAD) {
+                frames[position++] = part.image();
+            } else return false;
             return true;
         }
 
@@ -63,9 +69,13 @@ final class VideoLibrary {
                 out.writeInt(MAGIC);
                 out.writeInt(upload.fps);
                 out.writeInt(upload.frames.length);
+                byte[] previous = null, clean = null;
                 for (byte[] frame : upload.frames) {
-                    // 不直接转发客户端提供的 JPEG 或其元数据。
-                    byte[] clean = Video.jpeg(Video.read(frame));
+                    // 重复帧只复用已检查并重新编码的内容，磁盘仍逐帧保存。
+                    if (frame != previous) {
+                        clean = Video.jpeg(Video.read(frame));
+                        previous = frame;
+                    }
                     out.writeInt(clean.length);
                     out.write(clean);
                 }

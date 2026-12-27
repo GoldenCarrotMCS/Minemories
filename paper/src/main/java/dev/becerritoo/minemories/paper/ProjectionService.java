@@ -63,7 +63,7 @@ final class ProjectionService {
 
     void receive(Player player, byte[] packet) {
         UUID who = player.getUniqueId();
-        if (packet[1] == Video.UPLOAD && !uploads.containsKey(who)) return;
+        if ((packet[1] == Video.UPLOAD || packet[1] == Video.REPEAT) && !uploads.containsKey(who)) return;
         Video part;
         try { part = Video.decode(packet); }
         catch (IllegalArgumentException bad) { return; }
@@ -95,10 +95,12 @@ final class ProjectionService {
                 } else {
                     uploads.put(who, new Upload(part.id(), part.value(), Video.rate(part.kind())));
                     deadlines.put(who, now + 90_000_000_000L);
+                    // 旧客户端忽略能力通知，继续接收原有 READY。
+                    send(player, Video.signal(Video.REPEAT_SUPPORTED, part.id(), 0));
                     send(player, Video.signal(Video.READY, part.id(), 0));
                 }
             }
-            case Video.UPLOAD -> {
+            case Video.UPLOAD, Video.REPEAT -> {
                 var upload = uploads.get(who);
                 boolean valid = upload.add(part);
                 if (valid && !upload.complete()) return;

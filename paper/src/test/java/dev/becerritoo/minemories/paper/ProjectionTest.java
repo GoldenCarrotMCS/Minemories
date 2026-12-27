@@ -63,6 +63,54 @@ class ProjectionTest {
         assertNotSame(last, new ProjectionService.FrameBatch(id, frames).frame(1799));
     }
 
+    @Test void repeatRunsRoundTripAndStayWithinTheDeclaredMovie(@TempDir Path folder) throws Exception {
+        var image = new BufferedImage(Video.WIDTH, Video.HEIGHT, BufferedImage.TYPE_INT_RGB);
+        byte[] a = Video.jpeg(image);
+        image.setRGB(30, 20, 0xffffff);
+        byte[] b = Video.jpeg(image);
+        var movie = new Video.Movie(60, new byte[][]{a, a.clone(), a, b, a});
+        var upload = new VideoLibrary.Upload(id, 5, 60);
+        assertEquals(Video.REPEAT_SUPPORTED, Video.decode(Video.signal(Video.REPEAT_SUPPORTED, id, 0)).kind());
+        assertEquals(Video.UPLOAD, movie.upload(id, 1, false).kind());
+        var repeat = Video.decode(movie.upload(id, 1, true).encode());
+        assertEquals(Video.REPEAT, repeat.kind());
+        assertEquals(2, repeat.uploadCount());
+        assertFalse(upload.add(repeat));
+        assertTrue(upload.add(movie.upload(id, 0, true)));
+        assertFalse(upload.add(movie.upload(UUID.randomUUID(), 1, true)));
+        assertFalse(upload.add(new Video(Video.REPEAT, id, 1, new byte[]{0, 5})));
+        assertTrue(upload.add(repeat));
+        assertFalse(upload.add(repeat));
+        assertFalse(upload.complete());
+        assertEquals(Video.UPLOAD, movie.upload(id, 3, true).kind());
+        assertTrue(upload.add(movie.upload(id, 3, true)));
+        assertTrue(upload.add(movie.upload(id, 4, true)));
+        assertTrue(upload.complete());
+        var library = new VideoLibrary(folder);
+        var clip = new VideoLibrary.Clip(UUID.randomUUID(), id);
+        library.save(clip, upload);
+        var restored = library.load(clip);
+        assertEquals(60, restored.fps());
+        assertEquals(5, restored.frames().length);
+        for (int i = 0; i < 5; i++)
+            assertArrayEquals(Video.jpeg(Video.read(movie.frames()[i])), restored.frames()[i]);
+    }
+
+    @Test void rejectsInvalidRunsAndAcceptsFullThirtySeconds() {
+        assertThrows(IllegalArgumentException.class, () -> new Video(Video.REPEAT, id, 0, new byte[]{0, 1}));
+        assertThrows(IllegalArgumentException.class, () -> new Video(Video.REPEAT, id, 1, new byte[]{0, 0}));
+        assertThrows(IllegalArgumentException.class, () -> new Video(Video.REPEAT, id, 1, new byte[]{1}));
+        assertThrows(IllegalArgumentException.class, () -> new Video(Video.REPEAT, id, 1799, new byte[]{0, 2}));
+        var frames = new byte[Video.MAX][];
+        java.util.Arrays.fill(frames, new byte[]{42});
+        var movie = new Video.Movie(60, frames);
+        var upload = new VideoLibrary.Upload(id, Video.MAX, 60);
+        assertTrue(upload.add(movie.upload(id, 0, true)));
+        assertTrue(upload.add(Video.decode(movie.upload(id, 1, true).encode())));
+        assertTrue(upload.complete());
+        assertSame(frames[0], upload.frames[1799]);
+    }
+
     @Test void oldServerFilesRemainEightFps(@TempDir Path folder) throws Exception {
         var clip = new VideoLibrary.Clip(UUID.randomUUID(), id);
         var jpeg = Video.jpeg(new BufferedImage(Video.WIDTH, Video.HEIGHT, BufferedImage.TYPE_INT_RGB));

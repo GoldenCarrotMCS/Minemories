@@ -88,6 +88,8 @@ public final class ImageEncoder {
             ImageWriteParam parameters = writer.getDefaultWriteParam();
             parameters.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
             parameters.setCompressionQuality(quality);
+            if (parameters instanceof javax.imageio.plugins.jpeg.JPEGImageWriteParam jpeg)
+                jpeg.setOptimizeHuffmanTables(true);
             writer.write(null, new IIOImage(image, null, null), parameters);
             output.flush();
             return bytes.toByteArray();

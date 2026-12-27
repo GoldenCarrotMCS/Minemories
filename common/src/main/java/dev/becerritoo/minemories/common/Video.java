@@ -12,23 +12,38 @@ import javax.imageio.stream.MemoryCacheImageOutputStream;
 public record Video(int kind, UUID id, int value, byte[] image) {
     public static final int HELLO = 24, ACCESS = 25, BEGIN = 26, READY = 27, UPLOAD = 28,
             FRAME = 29, STOP = 30, RESULT = 31,
-            SUBSCRIBE = 32, BEGIN_24 = 33, BEGIN_60 = 34, CLOCK = 35, BUFFER = 36;
+            SUBSCRIBE = 32, BEGIN_24 = 33, BEGIN_60 = 34, CLOCK = 35, BUFFER = 36,
+            REPEAT_SUPPORTED = 37, REPEAT = 38;
     public static final int WIDTH = 320, HEIGHT = 180, FPS = 60, MAX = FPS * 30, BYTES = Protocol.CHUNK_BYTES;
     private static final int HEADER = 20;
     public static final UUID NONE = new UUID(0, 0);
 
     public Video {
         boolean valid = switch (kind) {
-            case HELLO, SUBSCRIBE, READY, STOP -> value == 0;
+            case HELLO, SUBSCRIBE, READY, STOP, REPEAT_SUPPORTED -> value == 0;
             case ACCESS, RESULT -> value == 0 || value == 1;
             case BEGIN, BEGIN_24, BEGIN_60 -> validCount(value, rate(kind));
             case CLOCK -> value >= 1 && value <= MAX && image != null && image.length == 10;
+            case REPEAT -> value > 0 && value < MAX && image != null && image.length == 2
+                    && copies(image) > 0 && copies(image) <= MAX - value;
             case UPLOAD, FRAME, BUFFER -> value >= 0 && value < MAX;
             default -> false;
         };
         if (!valid || id == null || image == null || image.length > BYTES
-                || (kind == UPLOAD || kind == FRAME || kind == BUFFER || kind == CLOCK) != (image.length > 0))
+                || (kind == UPLOAD || kind == FRAME || kind == BUFFER || kind == CLOCK || kind == REPEAT) != (image.length > 0))
             throw new IllegalArgumentException("短片消息越界");
+    }
+
+    private static int copies(byte[] data) {
+        return Short.toUnsignedInt(ByteBuffer.wrap(data).getShort());
+    }
+
+    public int uploadCount() {
+        return switch (kind) {
+            case UPLOAD -> 1;
+            case REPEAT -> copies(image);
+            default -> throw new IllegalStateException("非上传帧");
+        };
     }
 
     public static int rate(int kind) {
@@ -47,6 +62,17 @@ public record Video(int kind, UUID id, int value, byte[] image) {
     public record Movie(int fps, byte[][] frames) {
         public Movie {
             if (!validCount(frames.length, fps)) throw new IllegalArgumentException("无效短片");
+        }
+
+        /** 对端未声明支持时，仍然逐帧发送。重复段带起始帧号，接收方可校验顺序。 */
+        public Video upload(UUID transfer, int index, boolean repeatSupported) {
+            if (repeatSupported && index > 0 && java.util.Arrays.equals(frames[index - 1], frames[index])) {
+                int end = index + 1;
+                while (end < frames.length && java.util.Arrays.equals(frames[index], frames[end])) end++;
+                return new Video(REPEAT, transfer, index,
+                        ByteBuffer.allocate(2).putShort((short) (end - index)).array());
+            }
+            return new Video(UPLOAD, transfer, index, frames[index]);
         }
     }
 
@@ -113,6 +139,8 @@ public record Video(int kind, UUID id, int value, byte[] image) {
         try {
             var options = writer.getDefaultWriteParam();
             options.setCompressionMode(javax.imageio.ImageWriteParam.MODE_EXPLICIT);
+            if (options instanceof javax.imageio.plugins.jpeg.JPEGImageWriteParam jpeg)
+                jpeg.setOptimizeHuffmanTables(true);
             for (float quality : new float[]{.82f, .58f, .35f}) {
                 options.setCompressionQuality(quality);
                 var bytes = new ByteArrayOutputStream();

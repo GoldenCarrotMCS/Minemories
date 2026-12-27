@@ -155,7 +155,7 @@ jobs:
                           inventory.append(f"{path.name}\t{entry}\t{digest}")
           (output / "assets.tsv").write_text("package\tentry\tsha256\n" + "\n".join(inventory) + "\n")
           results = []
-          required = {"CameraPanTest", "CameraBodyTest", "CameraServiceTest", "PayoutLedgerTest", "ProjectionLoadTest", "CareerTest", "UpgradeRollbackTest", "ProjectionTest", "ClipWriterTest", "AccessTest"}
+          required = {"UploadPacerTest", "ProjectionCopyTest", "CameraPanTest", "CameraBodyTest", "CameraServiceTest", "PayoutLedgerTest", "ProjectionLoadTest", "CareerTest", "UpgradeRollbackTest", "ProjectionTest", "ClipWriterTest", "AccessTest"}
           for report in sorted(Path(".").glob("*/build/test-results/test/TEST-*.xml")):
               suite = ET.parse(report).getroot()
               name = suite.attrib["name"].split(".")[-1]
@@ -176,6 +176,15 @@ jobs:
             cat build/review/projection.tsv
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          test -s fabric/build/verification/upload.tsv
+          cp fabric/build/verification/upload.tsv build/review/
+          {
+            echo '### 上传模拟（合成样图和插件消息字节，非网络延迟实测）'
+            echo '```text'
+            cat build/review/upload.tsv
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=上传模拟::$(tr '\n' ' ' < build/review/upload.tsv)"
           cp docs/RELEASE-CHECK.md LICENSE NOTICE.txt build/review/
       - name: 上传发行复核记录
         uses: actions/upload-artifact@v7
