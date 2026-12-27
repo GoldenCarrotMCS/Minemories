@@ -10,6 +10,27 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 class GalleryTest {
+    @Test void consumptionInvalidatesOnlyThatPrintAndCancelsPendingAdmission() {
+        var gallery = new Gallery();
+        var work = Gallery.Work.slide(new CameraStore.Exhibit(UUID.randomUUID(), 12, true));
+        gallery.check(12);
+        assertTrue(gallery.checking());
+        assertFalse(gallery.add(Gallery.Work.movie(UUID.randomUUID())));
+        gallery.invalidate(12);
+        assertFalse(gallery.finish(12));
+        assertFalse(gallery.checking());
+        gallery.check(12);
+        assertTrue(gallery.finish(12));
+        assertTrue(gallery.add(work));
+        var snapshot = gallery.program();
+        gallery.invalidate(13);
+        assertEquals(snapshot, gallery.program());
+        assertFalse(Gallery.uses(snapshot, 13));
+        gallery.invalidate(12);
+        assertTrue(gallery.program().isEmpty());
+        assertTrue(Gallery.uses(snapshot, 12));
+    }
+
     @Test void stillDurationAspectAndQueueSnapshot() throws Exception {
         var image = new BufferedImage(180, 360, BufferedImage.TYPE_INT_RGB);
         var g = image.createGraphics();
@@ -77,6 +98,26 @@ class GalleryTest {
             assertTrue((full.getRGB(20, 20) >> 16 & 255) > 235);
             assertThrows(IOException.class, () -> assets.exhibit(new CameraStore.Exhibit(UUID.randomUUID(), 7, true)));
         }
+    }
+
+    @Test void wrongResolutionFallsBackOnlyForOptionalTracks(@TempDir Path dir) throws Exception {
+        var library = new VideoLibrary(dir);
+        var clip = new VideoLibrary.Clip(UUID.randomUUID(), UUID.randomUUID());
+        var upload = new VideoLibrary.Upload(clip.id(), 1, 24, WideFrame.HD);
+        var jpeg = WideFrame.HD.jpeg(new BufferedImage(1280, 720, BufferedImage.TYPE_INT_RGB));
+        assertTrue(upload.add(new Video(Video.HD_FRAME, clip.id(), 0, jpeg)));
+        library.save(clip, upload);
+        Path base = dir.resolve(clip.name()), wide = dir.resolve(clip.name() + ".360"), hd = dir.resolve(clip.name() + ".720");
+        Files.copy(wide, hd, StandardCopyOption.REPLACE_EXISTING);
+        var copies = library.copies(clip, true);
+        assertNull(copies.hd());
+        assertNotNull(copies.wide());
+        Files.copy(base, wide, StandardCopyOption.REPLACE_EXISTING);
+        copies = library.copies(clip, true);
+        assertNull(copies.wide());
+        assertNotNull(copies.standard());
+        Files.copy(hd, base, StandardCopyOption.REPLACE_EXISTING);
+        assertThrows(IOException.class, () -> library.load(clip));
     }
 
     @Test void boundedShelfCountsAllCopiesAndDeduplicatesLoadedFrames(@TempDir Path dir) throws Exception {

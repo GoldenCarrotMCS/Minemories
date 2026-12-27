@@ -65,6 +65,25 @@ class UploadPacerTest {
         assertFalse(budget.acquire(1, 10_025_000_000L));
     }
 
+    @Test void weakConnectionCanAccumulatePhotoCreditAlongsideTinyVideoPackets() {
+        var pacer = new UploadPacer(0);
+        pacer.sample(pacer.probe(0), 64, 0);
+        assertEquals(64, pacer.rate());
+        assertTrue(pacer.acquire(32768, 0));
+        assertTrue(pacer.acquire(UploadPacer.CAPACITY - 32768, 0));
+        int photo = Protocol.encodeUploadChunk(1, 0, new byte[Protocol.CHUNK_BYTES]).length;
+        int sent = 0;
+        for (int tick = 1; tick <= 80; tick++) {
+            long now = tick * 50_000_000L;
+            if (sent < 10 && pacer.acquire(photo, now)) sent++;
+            if (sent < 10) {
+                for (int i = 0; i < 3; i++) assertFalse(pacer.acquireVideo(1024, now, true));
+            }
+        }
+        assertEquals(10, sent);
+        assertTrue(pacer.acquireVideo(1024, 4_000_000_000L, false));
+    }
+
     @Test void comparePayloadsAndSimulateConcurrentMaximumUploads() throws Exception {
         var photo = scene(1280, 720);
         var png = new ByteArrayOutputStream();
@@ -110,7 +129,7 @@ class UploadPacerTest {
                 remaining -= payload;
                 if (remaining == 0) photoMs = ms;
             }
-            for (int n = 0; n < 3 && framesLeft > 0 && budget.acquire(videoPacket, now); n++) {
+            for (int n = 0; n < 3 && framesLeft > 0 && budget.acquireVideo(videoPacket, now, remaining > 0); n++) {
                 sent += videoPacket;
                 framesLeft--;
             }

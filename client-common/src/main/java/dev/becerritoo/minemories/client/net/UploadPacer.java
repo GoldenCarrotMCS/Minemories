@@ -57,6 +57,11 @@ public final class UploadPacer {
         last = nextProbe = now;
     }
 
+    // 照片分片需攒足约 24 KiB，小视频包不能在每刻抢走这笔额度。
+    public boolean acquireVideo(int bytes, long now, boolean photoWaiting) {
+        return !photoWaiting && acquire(bytes, now);
+    }
+
     public boolean acquire(int bytes, long now) {
         if (bytes < 1 || bytes > Protocol.MAX_PACKET_BYTES) throw new IllegalArgumentException();
         long elapsed = Math.clamp(now - last, 0L, SECOND);

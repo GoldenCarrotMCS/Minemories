@@ -102,6 +102,15 @@ class ProjectionCopyTest {
         assertFalse(buffer.replay(0));
     }
 
+    @Test void repeatedPausesRequireNewProgressToExtendTheWindow() {
+        long second = 1_000_000_000L;
+        assertEquals(60, ClipTransfer.pauseSeconds(0, 0));
+        assertEquals(1, ClipTransfer.pauseSeconds(0, 60 * second - 1));
+        assertEquals(0, ClipTransfer.pauseSeconds(0, 60 * second));
+        assertEquals(0, ClipTransfer.pauseSeconds(0, 85 * second));
+        assertEquals(59, ClipTransfer.pauseSeconds(85 * second, 86 * second));
+    }
+
     @Test void resumeRequiresSameFrameBoundariesRateAndUnexpiredContent() {
         var movie = new Video.Movie(60, new byte[][]{{1, 2}, {3}});
         var first = new ClipTransfer(movie, null, 0);

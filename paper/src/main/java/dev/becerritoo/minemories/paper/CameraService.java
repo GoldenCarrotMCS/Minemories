@@ -656,6 +656,7 @@ final class CameraService implements Listener, AutoCloseable {
             player.sendMessage("§e该照片已失效，无法放大。");
             return;
         }
+        if (plugin.projections != null) plugin.projections.invalidatePrint(source.print().mapId());
         consume.run();
         if (!deliverPendingTiles(player)) return;
         player.playSound(player.getLocation(), Sound.UI_CARTOGRAPHY_TABLE_TAKE_RESULT, 0.9f, 1.1f);
@@ -1939,7 +1940,9 @@ final class CameraService implements Listener, AutoCloseable {
         } else {
             Optional<CameraStore.PrintRecord> print = print(item);
             if (print.isPresent() && print.get().gridSize() == 1) {
-                store.consumeOriginal(print.get().mapId());
+                int map = print.get().mapId();
+                if (store.consumeOriginal(map).consumed() && plugin.projections != null)
+                    plugin.projections.invalidatePrint(map);
             }
         }
     }

@@ -67,7 +67,7 @@ final class ProjectionService {
     }
 
     private void send(Player player, byte[] data) {
-        if (player.isOnline()) player.sendPluginMessage(plugin, Protocol.CHANNEL, data);
+        if (plugin.isEnabled() && player.isOnline()) player.sendPluginMessage(plugin, Protocol.CHANNEL, data);
     }
 
     void receive(Player player, byte[] packet) {
@@ -98,12 +98,7 @@ final class ProjectionService {
             case Video.MISS -> {
                 if (show != null && show.wall.equals(part.id())) {
                     Stream stream = show.streams.get(who);
-                    if (stream != null) {
-                        stream.cached.clear();
-                        stream.high.clear();
-                        stream.full.clear();
-                        stream.next = 0;
-                    }
+                    if (stream != null) stream.miss();
                 }
             }
             case Video.ADAPT -> ceilings.put(who, part.value());
@@ -253,6 +248,11 @@ final class ProjectionService {
             player.sendMessage("§a已清空待展队列，正在进行的展览不变。");
             return;
         }
+        var waiting = galleries.get(who);
+        if (waiting != null && waiting.checking() && (action.equals("add") || action.equals("gallery") || action.equals("queue"))) {
+            player.sendMessage("§e正在核验上一张相纸，请等加入提示后再试。可用 clear 取消。");
+            return;
+        }
         if (action.equals("queue") || action.equals("gallery")) {
             var gallery = galleries.get(who);
             if (gallery == null || gallery.program().isEmpty()) {
@@ -367,16 +367,32 @@ final class ProjectionService {
         var who = player.getUniqueId();
         var name = player.getName();
         var queue = galleries.computeIfAbsent(who, ignored -> new Gallery());
+        queue.check(map);
         background(() -> walls.exhibit(map, who, name), photo -> {
             pending.remove(who);
-            if (!active(player) || queue != galleries.get(who) || !Access.PLAY.allowed(player)
-                    || !Access.VIEW.allowed(player)) return;
+            boolean valid = queue.finish(map);
+            if (queue != galleries.get(who) || !active(player)) return;
+            if (!valid) {
+                player.sendMessage("§e相纸已失效，未加入展厅。");
+                return;
+            }
+            if (!Access.PLAY.require(player) || !Access.VIEW.require(player)) return;
             if (photo == null || walls.heldMap(player) != map) {
                 player.sendMessage("§e请保持手持本人拍摄且已登记的单张相纸，旧相纸需要原件。");
                 return;
             }
             enqueue(player, Gallery.Work.slide(photo));
         });
+    }
+
+    // 在相纸消耗事务提交后同步撤销，覆盖核验中、加载中、暂停和正在播放的场次。
+    void invalidatePrint(int map) {
+        for (var gallery : galleries.values()) gallery.invalidate(map);
+        if (show != null && Gallery.uses(show.program, map)) {
+            var host = show.host;
+            stop();
+            if (host.isOnline()) host.sendMessage("§e展览相纸已失效，放映已停止。");
+        }
     }
 
     private void enqueue(Player player, Gallery.Work work) {
@@ -521,7 +537,7 @@ final class ProjectionService {
     /** 与 Paper 解耦的实际发包路径。先校时，再每轮每人一帧，预算不足时下一刻从首个未获帧者开始。 */
     static final class Broadcast {
         static final int BUDGET = 256 * 1024;
-        private int cursor;
+        private int cursor, lastSlot = -1;
         private long reduceUntil = Long.MIN_VALUE;
         int sent, bytes, limited;
 
@@ -539,9 +555,11 @@ final class ProjectionService {
         void tick(UUID wall, byte[][] frames, byte[][] wide, byte[][] hd, Video.Clock clock, long now, List<Target> targets) {
             bytes = sent = 0;
             int count = targets.size();
+            int slot = Video.slot(clock.position(), clock.fps());
+            int advanced = lastSlot < 0 ? 0 : Math.clamp(slot - lastSlot, 0, 6);
+            lastSlot = slot;
             if (count == 0) return;
             cursor %= count;
-            int slot = Video.slot(clock.position(), clock.fps());
             int end = bufferEnd(slot, frames.length, clock.fps(), clock.loop());
             byte[] sync = null;
             for (int i = 0; i < count; i++) {
@@ -594,7 +612,7 @@ final class ProjectionService {
                         if (stream.next >= end) continue;
                         int frame = stream.next % frames.length;
                         boolean preferHd = allowHd && stream.hd;
-                        if (preferHd && (stream.next >= slot + 12 || round >= cadence + 1)) continue;
+                        if (preferHd && stream.next >= slot + 12) continue;
                         boolean preferWide = stream.modern && stream.ceiling >= 360 && !economy && large != null;
                         height = preferHd ? 720 : preferWide ? 360 : 180;
                         int source = stream.reference(preferHd ? hd : preferWide ? wide : frames, frame, height);
@@ -618,10 +636,11 @@ final class ProjectionService {
                     int size = data.length + (prefix == null ? 0 : prefix.length);
                     if (bytes + size > BUDGET) {
                         // 已发完本刻正常帧时，推迟预取即可。检查整个帧后再发送首片。
-                        if (allowHd && round >= cadence) return;
+                        cursor = index;
+                        // 低 TPS 下每刻推进的帧更多，预缓冲耗尽后才需要降档。
+                        if (round >= cadence && (round >= advanced || stream.next >= slot + advanced)) return;
                         reduceUntil = now + 2_000_000_000L;
                         limited++;
-                        cursor = index;
                         return;
                     }
                     if (prefix != null) target.send.accept(prefix);
@@ -679,6 +698,14 @@ final class ProjectionService {
             references = limit != null;
             ceiling = references ? limit : 720;
             hd = modern && canHd && ceiling == 720;
+        }
+
+        void miss() {
+            cached.clear();
+            high.clear();
+            full.clear();
+            next = 0;
+            sync = Long.MIN_VALUE;
         }
 
         private boolean has(int frame, int height) {

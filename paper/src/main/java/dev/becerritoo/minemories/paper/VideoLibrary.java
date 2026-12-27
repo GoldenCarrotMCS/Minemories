@@ -192,7 +192,7 @@ final class VideoLibrary {
     private byte[][] optional(Path file, Video.Movie standard, WideFrame format) {
         if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
             try {
-                var high = read(file, format.limit);
+                var high = read(file, format);
                 if (high.fps() == standard.fps() && high.frames().length == standard.frames().length)
                     return high.frames();
             } catch (IOException ignored) { /* 附加副本缺失或结构损坏不阻断基础放映。 */ }
@@ -200,7 +200,7 @@ final class VideoLibrary {
         return null;
     }
 
-    Video.Movie load(Clip clip) throws IOException { return read(folder.resolve(clip.name()), Video.BYTES); }
+    Video.Movie load(Clip clip) throws IOException { return read(folder.resolve(clip.name()), null); }
 
     private record Header(int fps, int count) {}
 
@@ -228,7 +228,13 @@ final class VideoLibrary {
         }
     }
 
-    private Video.Movie read(Path path, int limit) throws IOException {
+    private Video.Movie read(Path path, WideFrame format) throws IOException {
+        int limit = format == null ? Video.BYTES : format.limit;
+        int width = format == null ? Video.WIDTH : format.width;
+        int height = format == null ? Video.HEIGHT : format.height;
+        var readers = javax.imageio.ImageIO.getImageReadersByFormatName("JPEG");
+        if (!readers.hasNext()) throw new IOException("缺少 JPEG 解码器");
+        var reader = readers.next();
         try (var in = new DataInputStream(new BufferedInputStream(
                 Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)))) {
             var header = readHeader(in);
@@ -236,17 +242,29 @@ final class VideoLibrary {
             var frames = new byte[count][];
             // 只在后台按字节精确合并。放映线程不比较 JPEG，也不跨档复用。
             var unique = new HashMap<java.nio.ByteBuffer, byte[]>();
+            byte[] scratch = new byte[limit];
             for (int i = 0; i < count; i++) {
                 int size = in.readInt();
                 if (size < 1 || size > limit) throw new IOException("无效帧长度");
-                frames[i] = new byte[size];
-                in.readFully(frames[i]);
-                var previous = unique.putIfAbsent(java.nio.ByteBuffer.wrap(frames[i]), frames[i]);
-                if (previous != null) frames[i] = previous;
+                in.readFully(scratch, 0, size);
+                if (i > 0 && size == frames[i - 1].length && Arrays.equals(scratch, 0, size, frames[i - 1], 0, size)) {
+                    frames[i] = frames[i - 1];
+                    continue;
+                }
+                frames[i] = unique.get(java.nio.ByteBuffer.wrap(scratch, 0, size));
+                if (frames[i] != null) continue;
+                // 每个不同的 JPEG 只查一次尺寸，无需为整个片库解码像素。
+                try (var input = new javax.imageio.stream.MemoryCacheImageInputStream(new ByteArrayInputStream(scratch, 0, size))) {
+                    reader.setInput(input, true, true);
+                    if (reader.getWidth(0) != width || reader.getHeight(0) != height)
+                        throw new IOException("短片帧尺寸与档位不符");
+                }
+                frames[i] = Arrays.copyOf(scratch, size);
+                unique.put(java.nio.ByteBuffer.wrap(frames[i]), frames[i]);
             }
             if (in.read() != -1) throw new IOException("短片尾部异常");
             return new Video.Movie(fps, frames);
-        }
+        } finally { reader.dispose(); }
     }
 
     void delete(Clip clip) throws IOException {

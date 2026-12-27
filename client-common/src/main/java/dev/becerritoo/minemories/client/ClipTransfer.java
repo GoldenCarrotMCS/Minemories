@@ -37,5 +37,10 @@ final class ClipTransfer {
                 ? resume.id : UUID.randomUUID();
     }
 
+    // 服务端 90 秒无数据即过期。只有 READY 或成功发送数据才重置暂停额度。
+    static int pauseSeconds(long lastProgress, long now) {
+        return (int) Math.ceilDiv(Math.clamp(60_000_000_000L - (now - lastProgress), 0L, 60_000_000_000L), 1_000_000_000L);
+    }
+
     int remaining(int index) { return suffix[index]; }
 }

@@ -18,9 +18,29 @@ final class Gallery {
     }
 
     private final List<Work> works = new ArrayList<>();
+    private int pendingMap = -1;
+
+    boolean checking() { return pendingMap >= 0; }
+
+    void check(int map) { pendingMap = map; }
+
+    boolean finish(int map) {
+        if (pendingMap != map) return false;
+        pendingMap = -1;
+        return true;
+    }
+
+    static boolean uses(List<Work> program, int map) {
+        return program.stream().anyMatch(work -> work.photo != null && work.photo.map() == map);
+    }
+
+    void invalidate(int map) {
+        finish(map);
+        works.removeIf(work -> work.photo != null && work.photo.map() == map);
+    }
 
     boolean add(Work work) {
-        if (works.size() >= LIMIT || works.stream().anyMatch(w -> w.id.equals(work.id))) return false;
+        if (checking() || works.size() >= LIMIT || works.stream().anyMatch(w -> w.id.equals(work.id))) return false;
         return works.add(work);
     }
 

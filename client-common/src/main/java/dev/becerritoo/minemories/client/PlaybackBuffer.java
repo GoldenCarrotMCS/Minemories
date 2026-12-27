@@ -16,6 +16,7 @@ final class PlaybackBuffer {
     private DecodeBudget budget = new DecodeBudget();
     private Video prefix;
     private final Cached[] cache = new Cached[Video.MAX];
+    private final java.util.BitSet deferred = new java.util.BitSet();
     private Video.Clock clock;
     private long received;
     private int displayed = -1;
@@ -51,11 +52,29 @@ final class PlaybackBuffer {
 
     int ceiling() { return budget.ceiling(); }
 
+    // 暂停时预取窗口不再移动。连续两次校时仍无目标帧，需要向服务器重新索取。
+    boolean missingPausedFrame(Video.Clock update) {
+        if (clock == null || !clock.paused() || !update.paused()) return false;
+        int index = update.frame(0);
+        return index >= 0 && index == clock.frame(0) && cache[index] == null;
+    }
+
     boolean replay(int index) { return reuse(index, index); }
 
     boolean reuse(int index, int source) {
         if (clock == null || index >= clock.count() || source < 0 || source > index || cache[source] == null) return false;
-        install(index, cache[source], images.get(source));
+        var frame = cache[source];
+        var decoded = images.get(source);
+        if (decoded == null) {
+            // 循环播放时源帧可能已淘汰，同一静帧的其他编号仍有可复用的解码结果。
+            for (var entry : images.entrySet()) {
+                if (cache[entry.getKey()] == frame) {
+                    decoded = entry.getValue();
+                    break;
+                }
+            }
+        }
+        install(index, frame, decoded);
         return true;
     }
 
@@ -90,10 +109,20 @@ final class PlaybackBuffer {
         // 高清预取最多 12 帧，另留 4 帧给显示时钟，避免持有 40 张高清位图。
         int capacity = frame.format == WideFrame.HD ? 16 : CAPACITY;
         while (images.size() >= capacity) {
-            var oldest = images.firstEntry();
-            if (!oldest.getValue().isDone()) return;
-            images.pollFirstEntry();
+            var iterator = images.values().iterator();
+            int before = images.size();
+            while (iterator.hasNext()) {
+                if (iterator.next().isDone()) {
+                    iterator.remove();
+                    break;
+                }
+            }
+            if (images.size() == before) {
+                deferred.set(index);
+                return;
+            }
         }
+        deferred.clear(index);
         if (decoded != null && !decoded.isCompletedExceptionally()) {
             // 同一组像素只读。切档淘汰某个编号时不能取消仍被其他帧引用的任务。
             images.put(index, decoded);
@@ -120,6 +149,7 @@ final class PlaybackBuffer {
         if (expired(now)) return null;
         int target = clock.frame(now - received);
         if (target < 0) return null;
+        if (deferred.get(target)) replay(target);
         // 低帧率显示器可以直接跳过已过期的帧，但绝不提前显示下一帧。
         for (int lag = 0; lag < Math.min(clock.count(), 8); lag++) {
             int index = target - lag;
@@ -144,6 +174,7 @@ final class PlaybackBuffer {
     void clear() {
         for (var task : images.values()) task.cancel(false);
         images.clear();
+        deferred.clear();
         java.util.Arrays.fill(cache, null);
         prefix = null;
         budget = new DecodeBudget();

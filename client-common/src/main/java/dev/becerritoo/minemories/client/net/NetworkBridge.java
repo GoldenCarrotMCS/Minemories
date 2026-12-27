@@ -218,7 +218,8 @@ public final class NetworkBridge {
         }
         // 相纸接收期限较短，先发照片。录像和定时回调只能消费剩余额度。
         sendChunks();
-        VideoClient.tick(pacer);
+        var transfer = outgoingTransfer;
+        VideoClient.tick(pacer, transfer != null && transfer.nextChunk < transfer.chunkCount);
     }
 
     public static void disconnected() {

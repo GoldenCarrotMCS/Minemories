@@ -34,7 +34,7 @@ public final class VideoClient {
     private volatile boolean cancelled;
     private boolean adaptive, paused;
     private int speed = 640;
-    private long pauseUntil;
+    private long lastProgress;
     private final RearScreen owner;
     private int index;
     private boolean requested, ready, repeatSupported;
@@ -72,7 +72,8 @@ public final class VideoClient {
         int count = data.movie.frames().length;
         int remaining = data.remaining(sending.index);
         if (remaining == 0) return "短片已发送 · 等待服务器保存";
-        if (sending.paused) return "暂停中 · Ctrl+Y 继续 · Ctrl+Shift+Y 取消";
+        if (sending.paused) return "暂停 " + ClipTransfer.pauseSeconds(sending.lastProgress, System.nanoTime())
+                + " 秒后继续 · Ctrl+Y 继续 · Ctrl+Shift+Y 取消";
         int seconds = Math.max(Math.ceilDiv(remaining, sending.speed * 1024), Math.ceilDiv(count - sending.index, 60));
         return "上传 " + sending.index * 100 / count + "% · 约 " + seconds + " 秒"
                 + (sending.adaptive ? " · Ctrl+Y 暂停" : " · 兼容传输");
@@ -96,14 +97,18 @@ public final class VideoClient {
         } else if (!sending.ready || !sending.adaptive) {
             screen.warn("暂停需要新版插件并等待上传就绪");
         } else {
+            int seconds = ClipTransfer.pauseSeconds(sending.lastProgress, System.nanoTime());
+            if (!sending.paused && seconds == 0) {
+                screen.warn("请等下一段数据发出后再暂停");
+                return;
+            }
             sending.paused = !sending.paused;
-            sending.pauseUntil = System.nanoTime() + 60_000_000_000L;
-            screen.warn(sending.paused ? "暂停 60 秒后自动继续 · Ctrl+Shift+Y 取消" : "已继续上传");
+            screen.warn(sending.paused ? "暂停 " + seconds + " 秒后自动继续 · Ctrl+Shift+Y 取消" : "已继续上传");
         }
     }
 
-    public static void tick(UploadPacer pacer) {
-        if (sending != null) sending.advance(pacer);
+    public static void tick(UploadPacer pacer, boolean photoWaiting) {
+        if (sending != null) sending.advance(pacer, photoWaiting);
         int ceiling = playback == null ? 720 : playback.ceiling();
         long now = System.nanoTime();
         if ((reported != ceiling || now >= refresh) && Minecraft.getInstance().level != null && now >= retry) {
@@ -116,7 +121,7 @@ public final class VideoClient {
         }
     }
 
-    private void advance(UploadPacer pacer) {
+    private void advance(UploadPacer pacer, boolean photoWaiting) {
         if (System.nanoTime() > deadline || copy.isCompletedExceptionally()) {
             fail(copy.isCompletedExceptionally()
                     ? (format == WideFrame.HD ? "720p 转换失败 · Ctrl+Y 切换较低档位重试"
@@ -125,7 +130,7 @@ public final class VideoClient {
             return;
         }
         if (!copy.isDone()) return;
-        if (paused && System.nanoTime() < pauseUntil) return;
+        if (paused && ClipTransfer.pauseSeconds(lastProgress, System.nanoTime()) > 0) return;
         paused = false;
         speed = pacer.rate();
         var movie = copy.join().movie;
@@ -154,7 +159,7 @@ public final class VideoClient {
                     pendingCount = 1;
                 }
             }
-            if (!pacer.acquire(pending.length, System.nanoTime())) return;
+            if (!pacer.acquireVideo(pending.length, System.nanoTime(), photoWaiting)) return;
             if (!NetworkBridge.cameraControl(pending)) {
                 fail("短片传输中断");
                 return;
@@ -162,7 +167,8 @@ public final class VideoClient {
             pending = tail;
             tail = null;
             if (pending == null) index += pendingCount;
-            if (adaptive) deadline = System.nanoTime() + (index == images.length && format == WideFrame.HD
+            lastProgress = System.nanoTime();
+            if (adaptive) deadline = lastProgress + (index == images.length && format == WideFrame.HD
                     ? 300_000_000_000L : 110_000_000_000L);
         }
     }
@@ -211,7 +217,8 @@ public final class VideoClient {
                     sending = null;
                 } else if (sending.requested && !sending.ready) {
                     sending.ready = true;
-                    sending.deadline = System.nanoTime() + 110_000_000_000L;
+                    sending.lastProgress = System.nanoTime();
+                    sending.deadline = sending.lastProgress + 110_000_000_000L;
                 }
             }
             case Video.STOP -> {
@@ -227,6 +234,7 @@ public final class VideoClient {
                     showing = null;
                     playback = new PlaybackBuffer(packet.id());
                 }
+                if (playback.missingPausedFrame(sync)) requestFrames(packet.id());
                 playback.sync(sync, System.nanoTime());
             }
             case Video.HD_FIRST, Video.HD_LAST, Video.HD_FRAME -> {
@@ -238,13 +246,17 @@ public final class VideoClient {
             }
             case Video.CACHED, Video.COPY -> {
                 int source = packet.kind() == Video.COPY ? packet.source() : packet.value();
-                if (playback != null && playback.wall.equals(packet.id()) && !playback.reuse(packet.value(), source)
-                        && System.nanoTime() >= nextMiss) {
-                    nextMiss = System.nanoTime() + 500_000_000L;
-                    NetworkBridge.cameraControl(Video.signal(Video.MISS, packet.id(), 0));
-                }
+                if (playback != null && playback.wall.equals(packet.id()) && !playback.reuse(packet.value(), source))
+                    requestFrames(packet.id());
             }
         }
+    }
+
+    private static void requestFrames(UUID wall) {
+        long now = System.nanoTime();
+        if (now < nextMiss) return;
+        nextMiss = now + 500_000_000L;
+        NetworkBridge.cameraControl(Video.signal(Video.MISS, wall, 0));
     }
 
     public static void disconnect() {

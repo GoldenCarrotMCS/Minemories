@@ -87,6 +87,87 @@ class AdaptiveProjectionTest {
         return total;
     }
 
+    @Test void optionalPrefetchRotatesWithoutDemotingWideOrHd() {
+        for (boolean hd : new boolean[]{false, true}) {
+            var broadcast = new Broadcast();
+            var streams = new ArrayList<Stream>();
+            var targets = new ArrayList<Target>();
+            int viewers = hd ? 2 : 3;
+            byte[][] frames = new byte[120][];
+            Arrays.fill(frames, new byte[hd ? 32 * 1024 : Video.BYTES]);
+            for (int i = 0; i < viewers; i++) {
+                var stream = new Stream();
+                stream.modern = true;
+                stream.hd = hd;
+                streams.add(stream);
+                targets.add(new Target(stream, true, data -> {}));
+            }
+            for (int tick = 0; tick < viewers; tick++) {
+                long time = tick * 50_000_000L;
+                broadcast.tick(Video.NONE, frames, frames, hd ? frames : null,
+                        new Video.Clock(60, 120, time, false, false), time, targets);
+                assertTrue(broadcast.bytes <= Broadcast.BUDGET);
+                assertEquals(0, broadcast.limited);
+                for (var stream : streams) assertEquals(hd ? 720 : 360, stream.height);
+            }
+            assertEquals(1, streams.stream().map(s -> s.next).distinct().count());
+        }
+    }
+
+    @Test void hdCanCatchUpAtTwelveTicksPerSecondWithinBudget() {
+        var stream = new Stream();
+        stream.modern = true;
+        stream.hd = true;
+        var broadcast = new Broadcast();
+        byte[][] frames = new byte[120][];
+        Arrays.fill(frames, new byte[2 * Video.BYTES]);
+        var targets = List.of(new Target(stream, true, ignored -> {}));
+        int sent = 0;
+        for (int tick = 0; tick < 24; tick++) {
+            long time = Math.ceilDiv(tick * 1_000_000_000L, 12);
+            broadcast.tick(Video.NONE, frames, frames, frames, new Video.Clock(60, 120, time, false, false),
+                    time, targets);
+            assertTrue(broadcast.bytes <= Broadcast.BUDGET);
+            sent += broadcast.sent;
+        }
+        assertEquals(120, sent);
+    }
+
+    @Test void sustainedSlowTicksWithMultipleViewersReduceWhenBufferRunsOut() {
+        var targets = new ArrayList<Target>();
+        for (int i = 0; i < 3; i++) {
+            var viewer = new Stream();
+            viewer.modern = true;
+            targets.add(new Target(viewer, true, ignored -> {}));
+        }
+        var broadcast = new Broadcast();
+        byte[][] low = new byte[120][1000], wide = new byte[120][Video.BYTES];
+        for (int tick = 0; tick < 3; tick++) {
+            long now = Math.ceilDiv(tick * 1_000_000_000L, 12);
+            broadcast.tick(Video.NONE, low, wide, new Video.Clock(60, 120, now, false, false), now, targets);
+            assertTrue(broadcast.bytes <= Broadcast.BUDGET);
+        }
+        assertEquals(1, broadcast.limited);
+        for (var viewer : targets) assertEquals(180, viewer.stream().height);
+    }
+
+    @Test void pausedCacheLossResendsClockAndActualFrameImmediately() {
+        var stream = new Stream();
+        stream.modern = true;
+        var frames = new byte[24][200];
+        var broadcast = new Broadcast();
+        var packets = new ArrayList<Video>();
+        var viewers = List.of(new Target(stream, true, b -> packets.add(Video.decode(b))));
+        var clock = new Video.Clock(24, 24, 500_000_000L, true, false);
+        broadcast.tick(Video.NONE, frames, frames, clock, 0, viewers);
+        stream.miss();
+        packets.clear();
+        broadcast.tick(Video.NONE, frames, frames, clock, 1, viewers);
+        assertEquals(Video.CLOCK, packets.getFirst().kind());
+        assertEquals(Video.WIDE_FRAME, packets.get(1).kind());
+        assertEquals(12, packets.get(1).value());
+    }
+
     @Test void firstPassTrafficAndExactReconstruction() throws Exception {
         var report = new StringBuilder("frames_per_change\tdev63_bytes\tdev64_bytes\n");
         for (int period : new int[]{60, 3, 1}) {

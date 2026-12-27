@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.2.0-review.1.dev.65]
+
+- Improved scheduling for multiple viewers, recovered missing paused frames, reused static frames and backed off after unsuccessful quality upgrades.
+- Preserved gallery order during print checks and stopped shows using invalidated prints. Reused cover textures and checked frame dimensions when loading video tracks.
+- Reserved upload credit for pending photo chunks and limited repeated video pauses between packets.
+
 ## [2.2.0-review.1.dev.64]
 
 - Added a personal video library with thumbnails, duration, storage usage and public playback. Gallery hosts can queue up to eight photos and clips on a wall.
