@@ -98,6 +98,9 @@ permissions:
   minemories.video.upload:
     description: 上传放映副本（另需录像权限）
     default: true
+  minemories.photo.gift:
+    description: 近距离赠送或接收一张实体相纸
+    default: true
   minemories.video.play:
     description: 控制放映和公开展览（展出照片另需查看权限）
     default: op

@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.68]
+
+- Added looping wall frames, instant print gifts, local camera references, split comparisons and blended exposures.
+
 ## [2.2.0-review.1.dev.67]
 
 - Added short camera slides, orbit arcs, visible subject tracking, focus pulls and time-lapse capture.

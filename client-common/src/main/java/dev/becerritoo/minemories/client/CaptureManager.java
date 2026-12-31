@@ -28,6 +28,7 @@ public final class CaptureManager {
     private static int session;
     private static net.minecraft.world.item.ItemStack camera;
     private static int slot;
+    static Revisit.Mark captureMark;
     private static net.minecraft.client.multiplayer.ClientLevel world;
 
     static void arm(int id, RearRequest.Snapshot snapshot) {
@@ -36,6 +37,7 @@ public final class CaptureManager {
         reference = MinemoriesClient.config().cameraOrientation == CaptureOrientation.AUTO ? snapshot.reference() : null;
     }
     public static void disconnect(Minecraft client) {
+        captureMark = null;
         armed = null;
         reference = null;
         cancelWaiting(client);
@@ -87,6 +89,7 @@ public final class CaptureManager {
             camera = client.player.getMainHandItem().copy();
             slot = client.player.getInventory().getSelectedSlot();
             world = client.level;
+            captureMark = Revisit.mark(client, PhotoProfile.fromToken(captureToken).optics().mm());
         }
         if (!captureToken.isEmpty() || CameraAimController.isAimingCamera(client) || MinemoriesClient.config().cleanHud) {
             previousHudHidden = client.gui.hud.isHidden();

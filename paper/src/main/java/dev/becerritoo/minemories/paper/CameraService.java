@@ -1579,6 +1579,30 @@ final class CameraService implements Listener, AutoCloseable {
         }
     }
 
+    void gift(Player sender, String[] args) {
+        if (!allowPanel(sender) || !Access.GIFT.require(sender)) return;
+        Player other = args.length == 2 ? Bukkit.getPlayerExact(args[1]) : null;
+        if (other == null || other == sender || !sender.canSee(other) || !other.canSee(sender)
+                || !Access.GIFT.allowed(other) || other.getWorld() != sender.getWorld()
+                || other.getLocation().distanceSquared(sender.getLocation()) > 16 || !sender.hasLineOfSight(other)) {
+            sender.sendMessage("§e/minemories gift <四格内可见且允许收礼的玩家>");
+            return;
+        }
+        var item = sender.getInventory().getItemInMainHand();
+        var print = print(item).orElse(null);
+        if (print == null || print.gridSize() != 1 || item.getAmount() != 1) {
+            sender.sendMessage("§e主手请只拿一张已登记相纸。");
+            return;
+        }
+        int free = other.getInventory().firstEmpty();
+        if (free < 0) { sender.sendMessage("§e对方背包已满。"); return; }
+        // 交接同一地图，保留显影时钟、署名和题赠。
+        other.getInventory().setItem(free, item.clone());
+        sender.getInventory().setItemInMainHand(null);
+        sender.sendMessage("§a已将相纸交给 " + other.getName());
+        other.sendMessage("§6" + sender.getName() + " 送你一张相纸，拿在手里看看吧。");
+    }
+
     ItemStack createPrint(org.bukkit.World world, UUID photoId, byte[] pixels, String playerName,
                           String caption, boolean fromNegative, CameraStore.ShotInfo info) {
         MapView map = Bukkit.createMap(world);
@@ -1588,7 +1612,7 @@ final class CameraService implements Listener, AutoCloseable {
         meta.setMapView(map);
         meta.setDisplayName("§f" + itemTitle(caption));
         meta.setLore(List.of("§6" + plugin.settings().serverName(), "§7摄影 · §f" + playerName,
-                "§8可用制图台和空地图加印赠友"));
+                "§8可用制图台和空地图加印赠友", "§7显影时也能用 /minemories gift 玩家名 赠送"));
         item.setItemMeta(meta);
         if (fromNegative) {
             if (!store.develop(photoId, map.getId())) throw new IllegalStateException("底片已冲洗");

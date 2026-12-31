@@ -18,7 +18,7 @@ import java.util.UUID;
 
 /** 处理状态查询、配置重载、封禁管理和已登记物品的发放，并提供命令补全。 */
 final class MinemoriesCommand implements CommandExecutor, TabCompleter {
-    private static final List<String> PLAYER = List.of("menu", "camera", "album", "info", "note", "shoot", "capture", "shutter", "studio", "consent", "view", "size", "challenge", "commission");
+    private static final List<String> PLAYER = List.of("menu", "gift", "camera", "album", "info", "note", "shoot", "capture", "shutter", "studio", "consent", "view", "size", "challenge", "commission");
     private static final List<String> ADMIN = List.of("status", "reload", "ban", "unban", "give", "payout");
     private final MinemoriesPlugin plugin;
 
@@ -54,6 +54,7 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
             if (!(sender instanceof Player player)) sender.sendMessage("请在游戏内使用此命令。");
             else if (cameras == null) player.sendMessage("§e摄影服务尚未就绪，请稍后再试。");
             else switch (subcommand) {
+                case "gift" -> cameras.gift(player, args);
                 case "menu" -> cameras.studio.home(player);
                 case "camera" -> cameras.openPanel(player);
                 case "info" -> cameras.studio.details(player);
@@ -220,13 +221,16 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
             if (args.length == 2) return actions.stream()
                     .filter(a -> a.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
             String action = args[1].toLowerCase(Locale.ROOT);
-            if (args.length == 3 && actions.contains(action) && (action.equals("play") || action.equals("add") || action.equals("delete"))
+            if (args.length == 3 && actions.contains(action) && (action.equals("play") || action.equals("frame") || action.equals("add") || action.equals("delete"))
                     && plugin.projections != null) return plugin.projections.ids(player).stream()
                     .filter(id -> id.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
             return List.of();
         }
         Access access = Access.command(args[0].toLowerCase(Locale.ROOT));
         if (access == null || !access.allowed(sender)) return List.of();
+        if (args.length == 2 && access == Access.GIFT && sender instanceof Player viewer)
+            return Bukkit.getOnlinePlayers().stream().filter(other -> other != viewer && viewer.canSee(other))
+                    .map(Player::getName).filter(name -> name.regionMatches(true, 0, args[1], 0, args[1].length())).toList();
         if (args.length == 2 && (access == Access.PAYOUT || access == Access.COMMISSION)) {
             var choices = access == Access.PAYOUT ? List.of("list", "confirm", "release") : List.of("recover");
             return choices.stream().filter(v -> v.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();

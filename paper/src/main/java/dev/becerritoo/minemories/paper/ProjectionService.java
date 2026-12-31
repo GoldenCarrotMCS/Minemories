@@ -208,7 +208,7 @@ final class ProjectionService {
     static List<String> actions(org.bukkit.permissions.Permissible player) {
         var result = new ArrayList<String>();
         if (Access.USE.allowed(player) || Access.VIDEO_ADMIN.allowed(player)) result.addAll(List.of("list", "library", "delete"));
-        if (Access.PLAY.allowed(player)) result.addAll(List.of("play", "pause", "resume", "loop", "stop", "add", "queue", "clear", "gallery", "next"));
+        if (Access.PLAY.allowed(player)) result.addAll(List.of("play", "frame", "pause", "resume", "loop", "stop", "add", "queue", "clear", "gallery", "next"));
         else if (Access.VIDEO_ADMIN.allowed(player)) result.add("stop");
         return result;
     }
@@ -269,7 +269,7 @@ final class ProjectionService {
             addPhoto(player);
             return;
         }
-        if (action.equals("play") || action.equals("delete") || action.equals("add")) {
+        if (action.equals("play") || action.equals("frame") || action.equals("delete") || action.equals("add")) {
             Clip clip = null;
             try { if (args.length == 3) clip = clips.get(UUID.fromString(args[2])); }
             catch (IllegalArgumentException ignored) { }
@@ -281,7 +281,7 @@ final class ProjectionService {
             else if (action.equals("add")) {
                 if (!who.equals(clip.owner())) player.sendMessage("§e只能加入自己的作品。");
                 else enqueue(player, Gallery.Work.movie(clip.id()));
-            } else start(player, List.of(Gallery.Work.movie(clip.id())), false);
+            } else start(player, List.of(Gallery.Work.movie(clip.id())), false, action.equals("frame"));
             return;
         }
         if (show == null || !(show.host == player || Access.VIDEO_ADMIN.allowed(player))) {
@@ -408,12 +408,18 @@ final class ProjectionService {
     }
 
     private void start(Player host, List<Gallery.Work> program, boolean gallery) {
+        start(host, program, gallery, false);
+    }
+
+    private void start(Player host, List<Gallery.Work> program, boolean gallery, boolean loop) {
         if (!Access.PLAY.require(host)) return;
         if (show != null || loading) { host.sendMessage("§e已有放映或加载任务，请稍后重试。"); return; }
         if (program.stream().anyMatch(work -> work.photo() != null) && !Access.VIEW.require(host)) return;
         UUID wall = walls.target(host);
         if (wall == null) { host.sendMessage("§e请靠近并瞄准自己张贴的照片正面。"); return; }
-        load(new Show(host, wall, program, 0, gallery, System.nanoTime()));
+        var next = new Show(host, wall, program, 0, gallery, System.nanoTime());
+        next.loop = loop;
+        load(next);
     }
 
     private void advance(Show current) {
@@ -450,7 +456,7 @@ final class ProjectionService {
             next.start = System.nanoTime() + 1_000_000_000L;
             host.sendMessage(next.gallery ? "§a公开展览 " + (next.index + 1) + "/" + next.program.size() + " · "
                     + work.label() + " · /minemories video next | pause | resume | loop | stop"
-                    : "§a预缓冲 1 秒 · " + (next.hd != null ? "720p 可用 · " : next.wide != null ? "360p 可用 · " : "180p · ")
+                    : (next.loop ? "§a动态相框 · 循环至多 10 分钟 · " : "§a预缓冲 1 秒 · ") + (next.hd != null ? "720p 可用 · " : next.wide != null ? "360p 可用 · " : "180p · ")
                     + next.fps + " FPS · /minemories video pause | resume | loop | stop");
         });
     }

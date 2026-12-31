@@ -21,6 +21,8 @@ class AccessTest {
         var ordinary = user("minemories.use", "minemories.video.upload");
         assertFalse(Access.videoUpload(ordinary));
         assertFalse(ProjectionService.actions(ordinary).contains("play"));
+        assertFalse(ProjectionService.actions(ordinary).contains("frame"));
+        assertEquals(Access.GIFT, Access.command("gift"));
         assertTrue(ProjectionService.actions(ordinary).contains("library"));
         assertFalse(ProjectionService.actions(ordinary).contains("gallery"));
         var recorder = user("minemories.use", "minemories.video.record", "minemories.video.upload");
@@ -29,7 +31,7 @@ class AccessTest {
         var host = user("minemories.use", "minemories.video.play");
         assertFalse(Access.RECORD.allowed(host));
         assertTrue(ProjectionService.actions(host).contains("play"));
-        assertTrue(ProjectionService.actions(host).containsAll(Set.of("gallery", "queue", "clear", "add", "next")));
+        assertTrue(ProjectionService.actions(host).containsAll(Set.of("frame", "gallery", "queue", "clear", "add", "next")));
         assertFalse(Access.videoUpload(user("minemories.video.record", "minemories.video.upload")));
         var moderator = user("minemories.admin.video");
         assertTrue(ProjectionService.actions(moderator).contains("stop"));

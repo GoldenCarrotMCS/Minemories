@@ -37,6 +37,48 @@ final class RearScreen extends Screen {
     private boolean immersive, previousFull, ignoreWarp, immersionKey;
     private HalfPress half;
     private Shot beforeClip;
+    private static final net.minecraft.resources.Identifier GHOST = net.minecraft.resources.Identifier.fromNamespaceAndPath("minemories", "revisit");
+    private Revisit.Pose reference;
+    private int ghostWidth, ghostHeight, generation;
+
+    private void clearGhost() {
+        generation++;
+        if (reference != null) minecraft.getTextureManager().release(GHOST);
+        reference = null;
+    }
+
+    private void overlay() {
+        if (reference != null) { clearGhost(); return; }
+        var here = Revisit.mark(minecraft, CameraAimController.focalLength());
+        if (here == null || beforeClip != null) { warn("请连接服务器后在拍照模式加载机位"); return; }
+        int ticket = ++generation;
+        java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            try { return Revisit.read(here.file()); }
+            catch (java.io.IOException error) { throw new java.io.UncheckedIOException(error); }
+        }, net.minecraft.util.Util.ioPool()).whenComplete((ref, error) -> minecraft.execute(() -> {
+            if (generation != ticket || minecraft.gui.screen() != this) return;
+            if (error != null) { warn("未找到参考图，请先在成片预览记机位"); return; }
+            try {
+                var image = com.mojang.blaze3d.platform.NativeImage.read(ref.png());
+                ghostWidth = image.getWidth(); ghostHeight = image.getHeight();
+                minecraft.getTextureManager().register(GHOST, new net.minecraft.client.renderer.texture.DynamicTexture(
+                        () -> "MIRA reference", image));
+                reference = ref.pose();
+            } catch (java.io.IOException e) { warn("参考图读取失败"); }
+        }));
+    }
+
+    private void ghost(GuiGraphicsExtractor g, Box live) {
+        if (reference == null || beforeClip != null || minecraft.player == null) return;
+        var pl = minecraft.player;
+        double scale = Math.min(live.w() / (double) ghostWidth, live.h() / (double) ghostHeight);
+        int w = (int) Math.round(ghostWidth * scale), h = (int) Math.round(ghostHeight * scale);
+        g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, GHOST,
+                live.x() + (live.w() - w) / 2, live.y() + (live.h() - h) / 2, 0, 0, w, h,
+                ghostWidth, ghostHeight, ghostWidth, ghostHeight, 0x70ffffff);
+        String guide = reference.guide(new Revisit.Pose(pl.getX(), pl.getY(), pl.getZ(), pl.getYRot(), pl.getXRot(), CameraAimController.focalLength()));
+        g.centeredText(font, font.plainSubstrByWidth(guide, live.w()), live.x() + live.w() / 2, live.y() + live.h() / 2 + 16, GOLD);
+    }
     private Shot photoSettings;
     private boolean startInMovieMode = true;
     record PanelState(Shot photo, boolean movie, CinemaFrame matte, CameraPan.Drive drive) {}
@@ -447,6 +489,7 @@ final class RearScreen extends Screen {
     }
 
     @Override public void removed() {
+        clearGhost();
         if (beforeClip != null) stopClip();
         smoother.reset();
         releaseMouse();
@@ -744,6 +787,10 @@ final class RearScreen extends Screen {
     @Override public boolean keyPressed(KeyEvent event) {
         if (request.busy()) return true;
         switch (event.key()) {
+            case InputConstants.KEY_A -> {
+                if (motionKeys.add(event.key()) && !event.hasControlDownWithQuirk()) overlay();
+                return true;
+            }
             case InputConstants.KEY_F -> {
                 if (!cinema()) return super.keyPressed(event);
                 if (motionKeys.add(event.key()) && !event.hasControlDownWithQuirk()) switchMode();
@@ -957,6 +1004,7 @@ final class RearScreen extends Screen {
     @Override public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float partial) {
         Box live = layout.live();
         if (!layout.full()) body(g, live, mx, my);
+        ghost(g, live);
         Viewfinder.rear(minecraft, g, live);
         long now = System.nanoTime();
         if (beforeClip != null) {

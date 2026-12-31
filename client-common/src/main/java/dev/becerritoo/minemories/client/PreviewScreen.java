@@ -45,6 +45,9 @@ public final class PreviewScreen extends Screen {
     private boolean textureRegistered;
     private boolean saved;
     private boolean uploading;
+    private final Revisit.Mark mark = CaptureManager.captureMark;
+    private boolean confirmMark;
+    private boolean composing;
     private boolean preserveForChild;
     private String captionDraft = "";
     private int panelLeft;
@@ -148,6 +151,15 @@ public final class PreviewScreen extends Screen {
                 .pos(contentLeft, controlsTop + 63).selected(config.cleanHud)
                 .onValueChange((widget, checked) -> config.cleanHud = checked).build());
 
+        if (photo.cameraCapture() && mark != null) {
+            String[] titles = {"记机位", "今昔", "双曝"};
+            int size = Math.min(62, (contentWidth / 2 - 4) / 3);
+            for (int i = 0; i < titles.length; i++) {
+                int action = i;
+                addRenderableWidget(Button.builder(Component.literal(titles[i]), button -> revisit(action))
+                        .bounds(contentLeft + contentWidth - (3 - i) * size, controlsTop + 62, size - 1, 19).build());
+            }
+        }
         int buttonY = controlsTop + 83;
         int gap = 4;
         int available = contentWidth - gap * 2;
@@ -165,7 +177,36 @@ public final class PreviewScreen extends Screen {
         setInitialFocus(caption);
     }
 
+    private void revisit(int action) {
+        if (uploading || composing || mark == null) return;
+        if (action == 0 && !confirmMark) {
+            confirmMark = true;
+            status = Component.literal("再按一次记机位，将替换本服当前维度的本地参考图");
+            return;
+        }
+        confirmMark = false;
+        composing = true;
+        status = Component.literal("正在处理机位…");
+        java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            try {
+                if (action == 0) { Revisit.save(mark, photo.pngBytes()); return null; }
+                return Revisit.compose(Revisit.read(mark.file()), photo, action == 2);
+            } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
+        }, net.minecraft.util.Util.ioPool()).whenComplete((result, error) -> minecraft.execute(() -> {
+            composing = false;
+            if (disposed || minecraft.gui.screen() != this || uploading) return;
+            if (error != null) { status = Component.literal("请检查机位文件、空间和画幅，两张照片需同一比例"); return; }
+            if (result == null) { status = Component.literal("已记机位 · 再次打开背屏按 A 叠影"); return; }
+            try {
+                var next = new PreviewScreen(result, NativeImage.read(result.pngBytes()), negative, profile, caption.getValue());
+                next.status = Component.literal((action == 1 ? "左为过去，右为现在" : "双重曝光") + " · 回暗房可从原底片重做");
+                minecraft.gui.setScreen(next);
+            } catch (java.io.IOException e) { status = Component.literal("无法打开合成图"); }
+        }));
+    }
+
     private void publish() {
+        if (composing) return;
         if (uploading) {
             return;
         }
@@ -213,6 +254,7 @@ public final class PreviewScreen extends Screen {
     }
 
     private void saveOnly() {
+        if (composing) return;
         savePreferences();
         if (!photo.cameraCapture()) {
             saveInBackground(true);
