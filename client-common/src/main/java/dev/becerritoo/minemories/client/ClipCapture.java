@@ -32,9 +32,9 @@ final class ClipCapture {
         int slot;
     }
 
-    private ClipCapture(Minecraft client, RearScreen screen, int limit) {
+    private ClipCapture(Minecraft client, RearScreen screen, int limit, int seconds) {
         owner = screen;
-        timeline = new ClipTimeline(limit, System.nanoTime());
+        timeline = new ClipTimeline(limit, System.nanoTime(), seconds);
         var folder = client.gameDirectory.toPath().resolve("screenshots/minemories/clips");
         writer = new ClipWriter(folder, GpuViewfinder.orientation(), folder.toFile()::getUsableSpace, screen.framing());
     }
@@ -47,7 +47,7 @@ final class ClipCapture {
             screen.warn("相机暂不可用，请稍后重试");
             return;
         }
-        var clip = new ClipCapture(client, screen, pan == null ? LIMIT : pan.seconds() * FPS);
+        var clip = new ClipCapture(client, screen, pan == null ? LIMIT : pan.seconds() * FPS, pan == null ? screen.interval() : 0);
         current = clip;
         saving = clip.writer.result;
         screen.clipStarted(pan != null);

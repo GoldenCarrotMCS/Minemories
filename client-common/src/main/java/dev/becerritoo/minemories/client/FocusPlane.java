@@ -65,6 +65,14 @@ final class FocusPlane implements DepthPlane {
         return trace(client, eye, delta.scale(1 / depth)).subject() == subject ? next : null;
     }
 
+    static boolean visible(Minecraft client, Vec3 eye, LivingEntity subject) {
+        if (subject.level() != client.level || !subject.isAlive() || subject.isSpectator()
+                || subject.isInvisibleTo(client.player)) return false;
+        var delta = subject.getBoundingBox().getCenter().subtract(eye);
+        return delta.lengthSqr() > .01 && delta.lengthSqr() <= 64 * 64
+                && trace(client, eye, delta.normalize()).subject() == subject;
+    }
+
     static FocusPlane capture(Minecraft client, org.joml.Matrix4f projection) {
         var camera = client.gameRenderer.mainCamera();
         Vec3 eye = camera.position(), forward = new Vec3(camera.forwardVector());

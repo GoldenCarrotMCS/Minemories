@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.67]
+
+- Added short camera slides, orbit arcs, visible subject tracking, focus pulls and time-lapse capture.
+
 ## [2.2.0-review.1.dev.66]
 
 - Estimated remaining upload time from negotiated repeat packets, HD fragments and resume offsets. Added a photo queue indicator.

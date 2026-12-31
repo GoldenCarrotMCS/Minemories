@@ -96,9 +96,10 @@ public final class GpuViewfinder {
             var profile = status.profile();
             double live = sample == null ? 0 : sample.correction();
             int mm = profile.optics().mm();
+            double focus = CameraAimController.focusSnapshot().target(profile.settings());
             draw(source, projection, profile, rear == null ? mm : rear.frameMm(mm), rear == null ? null : rear.layout(),
                     shot, shot == null ? live : shot.correction(live),
-                    CameraAimController.focusSnapshot().target(profile.settings()), CameraAimController.display() == 0);
+                    rear == null ? focus : rear.movieFocus(focus), CameraAimController.display() == 0);
         } catch (RuntimeException failure) {
             ClipCapture.stop();
             unavailable = true;

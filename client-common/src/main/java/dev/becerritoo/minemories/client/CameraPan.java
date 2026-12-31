@@ -13,11 +13,17 @@ final class CameraPan {
         Drive step(int delta) { return values()[Math.floorMod(ordinal() + delta, values().length)]; }
     }
 
+    private boolean stationary;
+    void stationary(boolean enabled) { if (!active()) stationary = enabled; }
     private Drive drive = Drive.SMOOTH;
     private enum State { IDLE, PREVIEW, ARMING, RECORDING }
 
     // zoomMm 为零时只转向，保留玩家当前选择的定焦镜头。
-    record Angle(double yaw, double pitch, double zoomMm) {
+    record Angle(double yaw, double pitch, double zoomMm, double diopters) {
+        Angle(double yaw, double pitch, double zoomMm) { this(yaw, pitch, zoomMm, -1); }
+        Angle focused(double distance) {
+            return new Angle(yaw, pitch, zoomMm, distance > 0 ? 1 / Math.max(.1, distance) : 0);
+        }
         Angle(double yaw, double pitch) { this(yaw, pitch, 0); }
 
         Angle {
@@ -45,9 +51,9 @@ final class CameraPan {
     boolean arming() { return state == State.ARMING; }
     int seconds() { return seconds; }
     long duration() { return seconds * 1_000_000_000L; }
-    int segments() { return middle.size() + 1; }
+    int segments() { return stationary ? 1 : middle.size() + 1; }
     boolean marked() { return from != null || to != null; }
-    boolean zoom() { return marked() && (from != null ? from : to).zoom(); }
+    boolean zoom() { return !stationary && marked() && (from != null ? from : to).zoom(); }
 
     private String check(Angle angle) {
         if (active()) return "请先停止运镜";
@@ -91,6 +97,7 @@ final class CameraPan {
     }
 
     String problem() {
+        if (stationary) return null;
         if (from == null) return "按 J 设置起点";
         if (to == null) return "按 K 设置终点";
         if (different(to)) return null;
@@ -99,7 +106,7 @@ final class CameraPan {
     }
 
     private boolean different(Angle angle) {
-        return angle.zoomMm != from.zoomMm
+        return Math.abs(angle.diopters - from.diopters) > .001 || angle.zoomMm != from.zoomMm
                 || Math.hypot(shortest(angle.yaw - from.yaw), angle.pitch - from.pitch) >= .01;
     }
 
@@ -131,11 +138,11 @@ final class CameraPan {
         this.drive = drive;
         // 逐段展开水平角，跨 ±180° 和连续绕行时都在同一条连续曲线上采样。
         path = new Angle[segments() + 1];
-        path[0] = from;
+        path[0] = stationary ? new Angle(0, 0) : from;
         for (int i = 1; i < path.length; i++) {
-            Angle point = i == path.length - 1 ? to : middle.get(i - 1);
+            Angle point = stationary ? path[0] : i == path.length - 1 ? to : middle.get(i - 1);
             double last = path[i - 1].yaw;
-            path[i] = new Angle(last + shortest(point.yaw - last), point.pitch, point.zoomMm);
+            path[i] = new Angle(last + shortest(point.yaw - last), point.pitch, point.zoomMm, point.diopters);
         }
         state = preview ? State.PREVIEW : State.ARMING;
         start = now;
@@ -185,7 +192,8 @@ final class CameraPan {
         Angle next = i + 2 == path.length ? b : path[i + 2];
         return new Angle(curve(prev.yaw, a.yaw, b.yaw, next.yaw, t),
                 curve(prev.pitch, a.pitch, b.pitch, next.pitch, t),
-                curve(prev.zoomMm, a.zoomMm, b.zoomMm, next.zoomMm, t));
+                curve(prev.zoomMm, a.zoomMm, b.zoomMm, next.zoomMm, t),
+                curve(prev.diopters, a.diopters, b.diopters, next.diopters, t));
     }
 
     private double curve(double prev, double a, double b, double next, double t) {
