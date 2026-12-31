@@ -18,7 +18,7 @@ import java.util.UUID;
 
 /** 处理状态查询、配置重载、封禁管理和已登记物品的发放，并提供命令补全。 */
 final class MinemoriesCommand implements CommandExecutor, TabCompleter {
-    private static final List<String> PLAYER = List.of("menu", "gift", "camera", "album", "info", "note", "shoot", "capture", "shutter", "studio", "consent", "view", "size", "challenge", "commission");
+    private static final List<String> PLAYER = List.of("menu", "press", "capsule", "festival", "gift", "camera", "album", "info", "note", "shoot", "capture", "shutter", "studio", "consent", "view", "size", "challenge", "commission");
     private static final List<String> ADMIN = List.of("status", "reload", "ban", "unban", "give", "payout");
     private final MinemoriesPlugin plugin;
 
@@ -54,6 +54,7 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
             if (!(sender instanceof Player player)) sender.sendMessage("请在游戏内使用此命令。");
             else if (cameras == null) player.sendMessage("§e摄影服务尚未就绪，请稍后再试。");
             else switch (subcommand) {
+                case "press", "capsule", "festival" -> cameras.community.command(player, permission, args);
                 case "gift" -> cameras.gift(player, args);
                 case "menu" -> cameras.studio.home(player);
                 case "camera" -> cameras.openPanel(player);
@@ -228,6 +229,14 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
         }
         Access access = Access.command(args[0].toLowerCase(Locale.ROOT));
         if (access == null || !access.allowed(sender)) return List.of();
+        if (access == Access.PRESS || access == Access.FESTIVAL || access == Access.CAPSULE) {
+            if (args.length == 2) return CommunityService.actions(access, sender).stream()
+                    .filter(a -> a.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
+            if (access == Access.CAPSULE && args.length == 4 && args[1].equalsIgnoreCase("seal") && sender instanceof Player viewer)
+                return Bukkit.getOnlinePlayers().stream().filter(other -> viewer.canSee(other) && Access.CAPSULE.allowed(other))
+                        .map(Player::getName).filter(name -> name.regionMatches(true, 0, args[3], 0, args[3].length())).toList();
+            return List.of();
+        }
         if (args.length == 2 && access == Access.GIFT && sender instanceof Player viewer)
             return Bukkit.getOnlinePlayers().stream().filter(other -> other != viewer && viewer.canSee(other))
                     .map(Player::getName).filter(name -> name.regionMatches(true, 0, args[1], 0, args[1].length())).toList();

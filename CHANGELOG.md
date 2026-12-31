@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.69]
+
+- Added a player newspaper, timed photo and clip capsules, weekly anonymous photo contests and touring exhibitions.
+
 ## [2.2.0-review.1.dev.68]
 
 - Added looping wall frames, instant print gifts, local camera references, split comparisons and blended exposures.

@@ -411,13 +411,34 @@ final class ProjectionService {
         start(host, program, gallery, false);
     }
 
+    boolean available(UUID owner, UUID id) {
+        Clip clip = clips.get(id);
+        return clip != null && owner.equals(clip.owner()) && !deleting.contains(id);
+    }
+
+    void projectCapsule(Player host, CommunityStore.Capsule capsule) {
+        if (!Access.CAPSULE.require(host) || !Access.VIEW.require(host)) return;
+        if (!available(capsule.owner(), capsule.clip())) { host.sendMessage("§e录像已移除或尚未加载。"); return; }
+        start(host, List.of(Gallery.Work.movie(capsule.clip())), false, false, capsule.owner());
+    }
+
+    void tour(Player host, List<CommunityStore.Photo> entries) {
+        if (entries.isEmpty() || entries.size() > Gallery.LIMIT) { host.sendMessage("§e本页没有可巡展的作品。"); return; }
+        start(host, entries.stream().map(Gallery.Work::festival).toList(), true);
+    }
+
     private void start(Player host, List<Gallery.Work> program, boolean gallery, boolean loop) {
+        start(host, program, gallery, loop, null);
+    }
+
+    private void start(Player host, List<Gallery.Work> program, boolean gallery, boolean loop, UUID capsuleOwner) {
         if (!Access.PLAY.require(host)) return;
         if (show != null || loading) { host.sendMessage("§e已有放映或加载任务，请稍后重试。"); return; }
         if (program.stream().anyMatch(work -> work.photo() != null) && !Access.VIEW.require(host)) return;
         UUID wall = walls.target(host);
         if (wall == null) { host.sendMessage("§e请靠近并瞄准自己张贴的照片正面。"); return; }
         var next = new Show(host, wall, program, 0, gallery, System.nanoTime());
+        next.capsuleOwner = capsuleOwner;
         next.loop = loop;
         load(next);
     }
@@ -441,7 +462,8 @@ final class ProjectionService {
         var who = host.getUniqueId();
         var name = host.getName();
         boolean hd = plugin.settings().projectionHd();
-        background(() -> work.photo() == null ? library.copies(clip, hd) : walls.slide(work.photo(), who, name, hd), copies -> {
+        background(() -> work.festival() != null ? Gallery.festivalSlide(work.festival(), hd)
+                : work.photo() == null ? library.copies(clip, hd) : walls.slide(work.photo(), who, name, hd), copies -> {
             loading = false;
             if (show != next) return;
             if (copies == null || !permitted(next)) {
@@ -464,6 +486,9 @@ final class ProjectionService {
     private boolean permitted(Show s) {
         if (!active(s.host) || !Access.PLAY.allowed(s.host) || !walls.canProject(s.host, s.wall)) return false;
         var work = s.program.get(s.index);
+        if (work.festival() != null) return Access.VIEW.allowed(s.host) && Access.FESTIVAL.allowed(s.host);
+        if (s.capsuleOwner != null) return Access.CAPSULE.allowed(s.host) && Access.VIEW.allowed(s.host)
+                && available(s.capsuleOwner, work.id());
         if (work.photo() != null) return Access.VIEW.allowed(s.host);
         var clip = clips.get(work.id());
         return clip != null && !deleting.contains(work.id()) && (s.gallery
@@ -536,7 +561,7 @@ final class ProjectionService {
         long hd = s.streams.values().stream().filter(stream -> stream.height == 720).count();
         long wide = s.streams.values().stream().filter(stream -> stream.height == 360).count();
         long low = s.streams.values().stream().filter(stream -> stream.height == 180).count();
-        return activity + (s.program.get(s.index).photo() == null ? s.fps + " FPS" : "照片") + " · 观众 " + s.audience.size() + " · 最近下发 720p " + hd + " / 360p " + wide
+        return activity + (s.program.get(s.index).photo() == null && s.program.get(s.index).festival() == null ? s.fps + " FPS" : "照片") + " · 观众 " + s.audience.size() + " · 最近下发 720p " + hd + " / 360p " + wide
                 + " / 180p " + low + " · 上刻发送 " + s.broadcast.sent
                 + " 帧 / " + s.broadcast.bytes + " B · 本场预算受限 " + s.broadcast.limited + " 刻";
     }
@@ -797,6 +822,7 @@ final class ProjectionService {
         final Broadcast broadcast = new Broadcast();
         int fps;
         boolean paused, loop;
+        UUID capsuleOwner;
 
         Show(Player host, UUID wall, List<Gallery.Work> program, int index, boolean gallery, long created) {
             this.host = host;

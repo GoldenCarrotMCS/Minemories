@@ -665,3 +665,27 @@ dev.60 或服务器未支持调速时，单个新版客户端向游戏服务器�
 即时相纸在约 8 秒内逐渐显影。主手持一张相纸，输入 /minemories gift 玩家名 交给四格内可见的朋友，双方需 minemories.photo.gift。交接保留原件和显影进度。
 
 瞄准自己的墙贴，用 /minemories video frame 录像编号 开启动态相框。占用现有放映位，需 video.play 权限，循环至多 10 分钟。离线或停止后恢复原墙贴，无模组端看到原墙贴。
+
+## 摄影社区
+
+下列命令均以 `/minemories` 开头。需开启摄影服务、登录、具备 `minemories.use`、`minemories.photo.view` 和相应社区权限。列表可在末尾填页码。投稿或封存照片请主手持本人登记的单张相纸。服务端保存 128×128 地图画面副本，不消耗相纸，不复制原片或向外部平台发送。模组端全屏查看，无模组端可持已填充地图临时看图 20 秒，空手查看书页缩略图。
+
+### 摄影报社
+
+- `press submit 雪夜的第一班矿车` 表示同意署名刊登，配文限 72 字。同一照片限投一次，每人同时最多三篇待审。编辑用 `press pending`、`press review 稿号` 审核，用 `press reject 稿号` 退稿或 `press publish 3 5 7` 按顺序发行一期，最多四篇。无效稿号会取消整期发行。
+- `press list` 查目录，`press read 期号` 在线阅读，`press view 稿号` 看图。主手持普通书执行 `press print 期号`，每本换一份带图片、署名与配文的实体报纸。报纸可转交，发出后无法远程收回。
+
+### 时光胶囊
+
+- `capsule seal 年-月-日 在线玩家 [本人已上传录像的完整 UUID]`。日期使用 YYYY-MM-DD，最早明天，最晚五年后，每人每个 UTC 日三份。可寄给自己。录像编号见 `video list`，省略编号则封存主手照片。封存限制的是收件人从胶囊访问副本的时间，作者仍可使用原件。
+- `capsule list` 查看收件箱。到期日 UTC 零点后，收件人可重复 `capsule open 编号`。照片私下查看。录像仅保留引用，删除原录像会使胶囊失效。寄出录像即授权收件人到期后在自己的墙贴上公开放映这段录像，需另行执行 `capsule project 编号` 并具备放映权限。
+
+### 每周摄影节
+
+- `festival` 查看主题，UTC 周一至周四 `festival enter` 授权自己的相纸参展。每人每周一件。周五至周日用 `festival list`、`festival view 编号` 匿名看图，用 `festival vote 编号` 投票。每个 UUID 一票，禁止自投。匿名只隐藏系统署名和票数，画面本身仍可能暴露作者。
+- 下周一用 `festival results [页码]` 查看上周署名结果，票数相同按参展编号排序。各地放映者可瞄准自己的墙贴执行 `festival tour [页码]` 巡展，每页八张，每张六秒。与录像共用全服放映位、距离和流量限制，`video next` 切图、`video stop` 停止。无模组玩家看到原墙贴。
+
+### 权限与存档
+
+- 普通玩家默认拥有 `minemories.press`、`minemories.capsule`、`minemories.festival`。报社编辑另需 `minemories.admin.press`，默认 OP 并由旧 admin 继承。巡展和录像胶囊放映另需 `minemories.video.play`，默认 OP。LuckPerms 示例为 `/lp group editor permission set minemories.admin.press true` 和 `/lp group host permission set minemories.video.play true`。
+- 社区记录长期保存在 cameras.db，按服规管理备份和留存。时间锁依赖服务器时钟，数据库管理员可读。请勿寄送敏感材料。

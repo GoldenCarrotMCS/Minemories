@@ -23,7 +23,7 @@ final class PhotoViewerScreen extends Screen {
 
     PhotoViewerScreen(int mapId, byte[] pixels) {
         super(Component.literal("照片查看器"));
-        map = new MapId(mapId);
+        map = mapId < 0 ? null : new MapId(mapId);
         this.pixels = pixels;
         size = pixels.length == MapPaletteCodec.PIXEL_COUNT ? MapPaletteCodec.MAP_SIZE : MapPaletteCodec.MURAL_SIZE;
     }

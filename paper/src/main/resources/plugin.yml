@@ -29,6 +29,19 @@ permissions:
       minemories.admin.payout: true
       minemories.admin.wall: true
       minemories.admin.video: true
+      minemories.admin.press: true
+  minemories.admin.press:
+    description: 审阅、退稿并发行摄影报
+    default: op
+  minemories.press:
+    description: 投稿、阅读和印制摄影报
+    default: true
+  minemories.festival:
+    description: 参与摄影节，巡展另需放映权限
+    default: true
+  minemories.capsule:
+    description: 封存或接收时光胶囊，公开放映另需放映权限
+    default: true
   minemories.camera:
     description: 使用相机和背屏
     default: true

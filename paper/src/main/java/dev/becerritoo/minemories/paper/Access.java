@@ -13,6 +13,10 @@ enum Access {
     STORE("photo.save"),
     VIEW("photo.view"),
     NOTE("photo.note"),
+    PRESS("press"),
+    EDITOR("admin.press"),
+    CAPSULE("capsule"),
+    FESTIVAL("festival"),
     GIFT("photo.gift"),
     DEVELOP("darkroom.develop"),
     ENLARGE("darkroom.enlarge"),
@@ -70,6 +74,9 @@ enum Access {
             case "info", "view" -> VIEW;
             case "album" -> ALBUM;
             case "note" -> NOTE;
+            case "press" -> PRESS;
+            case "capsule" -> CAPSULE;
+            case "festival" -> FESTIVAL;
             case "gift" -> GIFT;
             case "shoot", "capture" -> SHOOT;
             case "shutter" -> REMOTE;

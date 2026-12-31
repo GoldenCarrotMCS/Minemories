@@ -78,7 +78,18 @@ final class PhotoViewer {
             player.sendMessage("§e此照片只有原地图，没有放大母图。");
             return;
         }
-        byte[] tile = CameraService.muralTile(source, 4, x, y);
+        preview(player, map, CameraService.muralTile(source, 4, x, y));
+    }
+
+    boolean community(Player player, byte[] tile) {
+        var held = player.getInventory().getItemInMainHand();
+        if (held.getType() != Material.FILLED_MAP || !(held.getItemMeta() instanceof org.bukkit.inventory.meta.MapMeta meta)
+                || meta.getMapView() == null || !MapPaletteCodec.valid(tile)) return false;
+        preview(player, meta.getMapView(), tile);
+        return true;
+    }
+
+    private void preview(Player player, MapView map, byte[] tile) {
         UUID id = player.getUniqueId();
         restore(id);
         MapRenderer overlay = new MapRenderer(true) {
@@ -92,7 +103,7 @@ final class PhotoViewer {
         map.addRenderer(overlay);
         previews.put(id, new Preview(map, overlay, Bukkit.getScheduler().runTaskLater(plugin, () -> restore(id), 400L)));
         player.sendMap(map);
-        player.sendMessage("§a正在查看母图局部，20 秒后自动恢复。");
+        player.sendMessage("§a正在临时查看照片，20 秒后自动恢复。");
     }
 
     private void restore(UUID id) {

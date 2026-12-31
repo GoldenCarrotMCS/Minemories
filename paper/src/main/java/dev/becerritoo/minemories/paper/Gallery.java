@@ -7,14 +7,19 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.util.*;
 
-/** 只保存作品标识。开幕时取快照，后台一次只载入当前作品。 */
+/** 私人队列只保存作品标识。巡展使用获准公开的地图快照，后台逐张编码。 */
 final class Gallery {
     static final int LIMIT = 8;
 
-    record Work(UUID id, CameraStore.Exhibit photo) {
+    record Work(UUID id, CameraStore.Exhibit photo, CommunityStore.Photo festival) {
+        Work(UUID id, CameraStore.Exhibit photo) { this(id, photo, null); }
+        static Work festival(CommunityStore.Photo entry) { return new Work(new UUID(0, entry.number()), null, entry); }
         static Work movie(UUID id) { return new Work(id, null); }
         static Work slide(CameraStore.Exhibit photo) { return new Work(photo.id(), photo); }
-        String label() { return (photo == null ? "短片 " : "照片 ") + id.toString().substring(0, 8); }
+        String label() {
+            if (festival != null) return "摄影节 #" + festival.number() + " · " + festival.byline();
+            return (photo == null ? "短片 " : "照片 ") + id.toString().substring(0, 8);
+        }
     }
 
     private final List<Work> works = new ArrayList<>();
@@ -51,6 +56,15 @@ final class Gallery {
     static int next(int index, int size, boolean loop) {
         if (index + 1 < size) return index + 1;
         return loop ? 0 : -1;
+    }
+
+    static VideoLibrary.Copies festivalSlide(CommunityStore.Photo entry, boolean hd) throws IOException {
+        var pixels = entry.pixels();
+        if (!dev.becerritoo.minemories.common.MapPaletteCodec.valid(pixels)) throw new IOException("无效参展画面");
+        var image = new BufferedImage(128, 128, BufferedImage.TYPE_INT_RGB);
+        for (int i = 0; i < pixels.length; i++) image.setRGB(i % 128, i / 128,
+                dev.becerritoo.minemories.common.MapPaletteCodec.rgb(pixels[i]));
+        return slide(image, hd);
     }
 
     static VideoLibrary.Copies slide(BufferedImage source, boolean hd) throws IOException {

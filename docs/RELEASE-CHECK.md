@@ -1,8 +1,12 @@
-# Minemories · dev.68 发布复核
+# Minemories · dev.69 发布复核
 
 > NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
 
 本文核对 3.0 第五、六阶段的开发分支候选包。未创建发行标签，未向平台发布。云端结果以对应提交的 [CI](https://github.com/GoldenCarrotMCS/Minemories/actions/workflows/ci.yml) 为准。自动化结果不能代替真实玩家联机、容量测试和权利人授权。
+
+## dev.67 至 dev.69 的新增数据
+
+客户端另备份 screenshots/minemories/positions 中的历史机位，文件包含地点与画面。dev.69 在 cameras.db 新增 press_articles、capsules、festival_entries 和 festival_votes。回退到 dev.68 后没有这些命令，保留数据表及 clips 原件以便再次升级。实体报纸仍可阅读，点击看图需要 dev.69 插件。上线前检查 UTC 时间、报社编辑及放映权限，在副本核对跨周结算、带地图的无模组看图与墙上巡展。
 
 ## 升级及回退
 

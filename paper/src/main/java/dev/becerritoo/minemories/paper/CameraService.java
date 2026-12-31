@@ -66,6 +66,7 @@ final class CameraService implements Listener, AutoCloseable {
     final Studio studio;
     final PhotoWall wall;
     final PhotoViewer viewer;
+    final CommunityService community;
     final WeeklyChallengeService challenges;
     final PhotoCommissionService commissions;
     CameraItems items() { return items; }
@@ -151,6 +152,7 @@ final class CameraService implements Listener, AutoCloseable {
         restorePrints();
         viewer = new PhotoViewer(plugin, this, store);
         wall = new PhotoWall(plugin, this, store);
+        community = new CommunityService(plugin, this, store);
         try {
             registerRecipes();
             Bukkit.getPluginManager().registerEvents(panel, plugin);
@@ -1891,6 +1893,7 @@ final class CameraService implements Listener, AutoCloseable {
         lastPanel.remove(playerId);
         dialLimits.remove(playerId);
         viewer.quit(playerId);
+        community.quit(playerId);
         invalidateCapture(playerId);
     }
 
@@ -2196,6 +2199,7 @@ final class CameraService implements Listener, AutoCloseable {
         studio.close();
         wall.close();
         viewer.close();
+        community.close();
         Bukkit.removeRecipe(cameraRecipe);
         Bukkit.removeRecipe(cinemaRecipe);
         Bukkit.removeRecipe(rollRecipe);

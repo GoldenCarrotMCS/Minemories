@@ -47,6 +47,22 @@ class AccessTest {
         assertNull(Access.command("not-a-command"));
     }
 
+    @Test void communityRolesDoNotGrantEditingOrProjectionImplicitly() {
+        var reader = user("minemories.use", "minemories.photo.view", "minemories.press", "minemories.capsule", "minemories.festival");
+        assertTrue(CommunityService.actions(Access.command("press"), reader).contains("submit"));
+        assertFalse(CommunityService.actions(Access.PRESS, reader).contains("review"));
+        assertFalse(CommunityService.actions(Access.PRESS, reader).contains("publish"));
+        assertFalse(CommunityService.actions(Access.command("festival"), reader).contains("tour"));
+        assertFalse(CommunityService.actions(Access.command("capsule"), reader).contains("project"));
+        var host = user("minemories.use", "minemories.photo.view", "minemories.capsule", "minemories.video.play", "minemories.festival");
+        assertTrue(CommunityService.actions(Access.FESTIVAL, host).contains("tour"));
+        assertTrue(CommunityService.actions(Access.CAPSULE, host).contains("project"));
+        assertTrue(CommunityService.actions(Access.PRESS, host).isEmpty());
+        var editor = user("minemories.use", "minemories.photo.view", "minemories.press", "minemories.admin.press");
+        assertTrue(CommunityService.actions(Access.PRESS, editor).containsAll(Set.of("pending", "review", "publish", "reject")));
+        assertTrue(CommunityService.actions(Access.PRESS, user("minemories.use", "minemories.press")).isEmpty());
+    }
+
     @Test void declaredDefaultsAndAdminInheritance() throws Exception {
         try (var input = getClass().getResourceAsStream("/plugin.yml")) {
             assertNotNull(input);
