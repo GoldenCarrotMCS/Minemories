@@ -45,18 +45,44 @@ final class Revisit {
         } finally { Files.deleteIfExists(temp); }
     }
 
+    private record Header(Pose pose, int size) {}
+    record Overlay(Pose pose, java.awt.image.BufferedImage image) {}
+
+    private static Header header(DataInputStream in, Path path) throws IOException {
+        if (in.readInt() != 0x4d495201) throw new IOException();
+        Pose pose = new Pose(in.readDouble(), in.readDouble(), in.readDouble(), in.readFloat(), in.readFloat(), in.readInt());
+        int size = in.readInt();
+        if (size < 24 || size > 150_000_000 || size != Files.size(path) - 44) throw new IOException();
+        in.mark(24);
+        if (in.readLong() != 0x89504e470d0a1a0aL || in.readInt() != 13 || in.readInt() != 0x49484452) throw new IOException();
+        int width = in.readInt(), height = in.readInt();
+        if (width < 1 || height < 1 || width > 8192 || height > 8192 || (long) width * height > 34_000_000L)
+            throw new IOException();
+        in.reset();
+        return new Header(pose, size);
+    }
+
     static Reference read(Path path) throws IOException {
         try (var in = new DataInputStream(new BufferedInputStream(Files.newInputStream(path)))) {
-            if (in.readInt() != 0x4d495201) throw new IOException();
-            Pose pose = new Pose(in.readDouble(), in.readDouble(), in.readDouble(), in.readFloat(), in.readFloat(), in.readInt());
-            int size = in.readInt();
-            if (size < 24 || size > 150_000_000 || size != Files.size(path) - 44) throw new IOException();
-            byte[] bytes = in.readNBytes(size);
-            var data = java.nio.ByteBuffer.wrap(bytes);
-            if (bytes.length != size || data.getLong() != 0x89504e470d0a1a0aL || data.getInt(16) < 1
-                    || data.getInt(20) < 1 || data.getInt(16) > 8192 || data.getInt(20) > 8192
-                    || (long) data.getInt(16) * data.getInt(20) > 34_000_000L) throw new IOException();
-            return new Reference(pose, bytes);
+            var header = header(in, path);
+            var bytes = in.readNBytes(header.size);
+            if (bytes.length != header.size) throw new EOFException();
+            return new Reference(header.pose, bytes);
+        }
+    }
+
+    // 取景只解码有界预览。保留磁盘原片，合成时再读全尺寸。
+    static Overlay overlay(Path path) throws IOException {
+        try (var in = new DataInputStream(new BufferedInputStream(Files.newInputStream(path)))) {
+            var header = header(in, path);
+            var reader = ImageIO.getImageReadersByFormatName("png").next();
+            try (var stream = new javax.imageio.stream.MemoryCacheImageInputStream(in)) {
+                reader.setInput(stream, true, true);
+                int sample = Math.ceilDiv(Math.max(reader.getWidth(0), reader.getHeight(0)), 1600);
+                var param = reader.getDefaultReadParam();
+                param.setSourceSubsampling(sample, sample, 0, 0);
+                return new Overlay(header.pose, reader.read(0, param));
+            } finally { reader.dispose(); }
         }
     }
 

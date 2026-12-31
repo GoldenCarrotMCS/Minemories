@@ -245,7 +245,7 @@ final class CommunityService {
             // 临时图用负数编号，避免误命中手持相纸真彩缓存或泄露原地图号。
             player.sendPluginMessage(plugin, Protocol.CHANNEL, Protocol.photoStrip(-1, photo.pixels(), 0));
         } else if (!cameras.viewer.community(player, photo.pixels())) {
-            player.openBook(Book.book(Component.text("摄影作品"), Component.text(photo.byline()), thumbnail(photo)));
+            player.openBook(Book.book(Component.text("摄影作品"), Component.text(photo.byline()), List.of(thumbnail(photo))));
             player.sendMessage("§7主手持一张已填充地图再查看，可临时显示完整相纸 20 秒。");
         }
     }

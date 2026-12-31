@@ -17,6 +17,24 @@ class RevisitTest {
         return out.toByteArray();
     }
 
+    @Test void largeReferenceUsesBoundedOverlayWithoutChangingOriginal(@TempDir Path dir) throws Exception {
+        var pose = new Revisit.Pose(0, 0, 0, 179, 0, 35);
+        for (int w : new int[]{3840, 2160}) {
+            int h = w == 3840 ? 2160 : 3840;
+            var src = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+            src.setRGB(0, 0, 0x27aeb0);
+            var bytes = new ByteArrayOutputStream();
+            ImageIO.write(src, "png", bytes);
+            var mark = new Revisit.Mark(dir.resolve("large.mira"), pose);
+            Revisit.save(mark, bytes.toByteArray());
+            var preview = Revisit.overlay(mark.file());
+            assertEquals(pose, preview.pose());
+            assertEquals(0xff27aeb0, preview.image().getRGB(0, 0));
+            assertEquals(1280, Math.max(preview.image().getWidth(), preview.image().getHeight()));
+            assertArrayEquals(bytes.toByteArray(), Revisit.read(mark.file()).png());
+        }
+    }
+
     @Test void revisitAndBlend(@TempDir Path dir) throws Exception {
         var pose = new Revisit.Pose(1, 2, 3, 179, 0, 35);
         var mark = new Revisit.Mark(dir.resolve("test.mira"), pose);

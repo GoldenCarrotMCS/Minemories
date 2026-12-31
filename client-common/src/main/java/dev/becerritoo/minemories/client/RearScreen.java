@@ -40,6 +40,8 @@ final class RearScreen extends Screen {
     private static final net.minecraft.resources.Identifier GHOST = net.minecraft.resources.Identifier.fromNamespaceAndPath("minemories", "revisit");
     private Revisit.Pose reference;
     private int ghostWidth, ghostHeight, generation;
+    private boolean ghostLoading;
+    private record Ghost(Revisit.Pose pose, com.mojang.blaze3d.platform.NativeImage image) {}
 
     private void clearGhost() {
         generation++;
@@ -51,20 +53,31 @@ final class RearScreen extends Screen {
         if (reference != null) { clearGhost(); return; }
         var here = Revisit.mark(minecraft, CameraAimController.focalLength());
         if (here == null || beforeClip != null) { warn("请连接服务器后在拍照模式加载机位"); return; }
+        if (ghostLoading) { warn("正在读取机位，请稍等"); return; }
+        ghostLoading = true;
         int ticket = ++generation;
         java.util.concurrent.CompletableFuture.supplyAsync(() -> {
-            try { return Revisit.read(here.file()); }
-            catch (java.io.IOException error) { throw new java.io.UncheckedIOException(error); }
-        }, net.minecraft.util.Util.ioPool()).whenComplete((ref, error) -> minecraft.execute(() -> {
-            if (generation != ticket || minecraft.gui.screen() != this) return;
-            if (error != null) { warn("未找到参考图，请先在成片预览记机位"); return; }
             try {
-                var image = com.mojang.blaze3d.platform.NativeImage.read(ref.png());
-                ghostWidth = image.getWidth(); ghostHeight = image.getHeight();
-                minecraft.getTextureManager().register(GHOST, new net.minecraft.client.renderer.texture.DynamicTexture(
-                        () -> "MIRA reference", image));
-                reference = ref.pose();
-            } catch (java.io.IOException e) { warn("参考图读取失败"); }
+                var ref = Revisit.overlay(here.file());
+                var src = ref.image();
+                var image = new com.mojang.blaze3d.platform.NativeImage(src.getWidth(), src.getHeight(), false);
+                try {
+                    for (int y = 0; y < src.getHeight(); y++) for (int x = 0; x < src.getWidth(); x++)
+                        image.setPixel(x, y, src.getRGB(x, y));
+                    return new Ghost(ref.pose(), image);
+                } catch (RuntimeException | Error e) { image.close(); throw e; }
+            } catch (java.io.IOException error) { throw new java.io.UncheckedIOException(error); }
+        }, net.minecraft.util.Util.ioPool()).whenComplete((ref, error) -> minecraft.execute(() -> {
+            ghostLoading = false;
+            if (generation != ticket || minecraft.gui.screen() != this || beforeClip != null) {
+                if (ref != null) ref.image().close();
+                return;
+            }
+            if (error != null) { warn("未找到可用参考图，请先在成片预览记机位"); return; }
+            ghostWidth = ref.image().getWidth(); ghostHeight = ref.image().getHeight();
+            minecraft.getTextureManager().register(GHOST, new net.minecraft.client.renderer.texture.DynamicTexture(
+                    () -> "MIRA reference", ref.image()));
+            reference = ref.pose();
         }));
     }
 
@@ -231,6 +244,8 @@ final class RearScreen extends Screen {
             warn("MIRA C · 快门录像 · F 拍照 · B 遮幅");
         }
     }
+
+    private boolean manualMovie() { return !rig.selected() && drive == CameraPan.Drive.FREE; }
 
     private CameraPan.Drive pacing() {
         return movieMode() && drive != CameraPan.Drive.FREE ? drive : CameraPan.Drive.SMOOTH;
@@ -559,7 +574,7 @@ final class RearScreen extends Screen {
         if (subject != null && CameraAimController.sameCamera(minecraft)) followSubject();
         AbstractWidget.playButtonClickSound(minecraft.getSoundManager());
         if (movieMode()) {
-            if (!rig.selected() && drive == CameraPan.Drive.FREE) toggleClip();
+            if (manualMovie()) toggleClip();
             else motionKey(InputConstants.KEY_N);
             return;
         }
@@ -591,10 +606,15 @@ final class RearScreen extends Screen {
         if (beforeClip != null) { warn("短片固定为 1080p 60 FPS"); return; }
         if (movieMode()) {
             if (button == RearLayout.Button.DRIVE) {
-                drive = drive.step(step);
+                drive = (rig.selected() ? pacing() : drive).step(step);
+                if (drive == CameraPan.Drive.FREE) {
+                    rig.reset();
+                    pan.stationary(false);
+                }
                 warn(drive == CameraPan.Drive.FREE ? "手动录像 · H 防抖"
+                        : rig.selected() ? rig.label() + " · " + drive.title + " · T 时长 · P 预览"
                         : drive.title + "运镜 · J 起点 · K 终点 · P 预览");
-            } else if (drive == CameraPan.Drive.FREE) motionKey(InputConstants.KEY_H);
+            } else if (manualMovie()) motionKey(InputConstants.KEY_H);
             else {
                 pan.cycle(step);
                 warn("整段运镜 " + pan.seconds() + " 秒");
@@ -948,7 +968,7 @@ final class RearScreen extends Screen {
             var target = pan.sample(now);
             if (target == null) return;
             if (rig.selected()) {
-                rig.step(pan.progress(now));
+                rig.step(pan.trackPosition(now));
                 if (pan.finished(now)) stopClip();
                 return;
             }
@@ -1055,7 +1075,7 @@ final class RearScreen extends Screen {
         if (immersive) return;
         button(g, layout.viewSwitch(), layout.full() ? "返回机背" : "全屏 EVF", mx, my, PANEL);
         String label = ClipCapture.preparing() ? "取消录像" : beforeClip != null ? "■  停止" : request.shooting() ? "等待确认…"
-                : movieMode() ? !rig.selected() && drive == CameraPan.Drive.FREE ? interval == 0 ? "● 录像" : "● 延时" : "● 运镜" : maintenance()
+                : movieMode() ? manualMovie() ? interval == 0 ? "● 录像" : "● 延时" : "● 运镜" : maintenance()
                 ? bodyState.body().charge() == 0 ? "请充电" : "请换卡"
                 : state.camera().frames() == 0 ? "请装卷" : "●  快门";
         button(g, layout.shutter(), label, mx, my, 0xffab4333);
@@ -1094,9 +1114,9 @@ final class RearScreen extends Screen {
         button(g, layout.aid(0), displayTitle(), mx, my, PANEL);
         button(g, layout.aid(1), gridTitle(), mx, my, PANEL);
         button(g, layout.aid(2), movieMode() ? matte.title : shot.format().title, mx, my, PANEL);
-        String mode = movieMode() ? drive.title : shot.large() ? "仅单张" : shot.drive().title;
+        String mode = movieMode() ? (manualMovie() ? drive : pacing()).title : shot.large() ? "仅单张" : shot.drive().title;
         String size = safe ? "兼容 HD" : shot.sizeTitle();
-        if (movieMode()) size = drive != CameraPan.Drive.FREE ? pan.seconds() + " 秒"
+        if (movieMode()) size = !manualMovie() ? pan.seconds() + " 秒"
                 : MinemoriesClient.config().rearStabilization ? "防抖开" : "防抖关";
         button(g, layout.drive(), beforeClip != null ? "60 FPS" : mode, mx, my, PANEL);
         button(g, layout.size(), beforeClip != null ? "1080p" : size, mx, my, PANEL);
@@ -1119,7 +1139,7 @@ final class RearScreen extends Screen {
             if (button == RearLayout.Button.FORMAT) info = "左键切画幅 · 右键或 F 切换照片和录像";
             else if (movieMode()) info = switch (button) {
                 case DRIVE -> "手动 / 平滑 / 匀速 / 停靠";
-                case SIZE -> drive == CameraPan.Drive.FREE ? "左键或 H 开关转向防抖" : "运镜时长 3–30 秒";
+                case SIZE -> manualMovie() ? "左键或 H 开关转向防抖" : "运镜时长 3–30 秒";
                 case GEAR -> "R 器材 · 录像不消耗胶卷";
                 default -> drive == CameraPan.Drive.FREE ? "C 录像 · Z 延时 · D 轨道 · Q 追踪" : pan.controls();
             };

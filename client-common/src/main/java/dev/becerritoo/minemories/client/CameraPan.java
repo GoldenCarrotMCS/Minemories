@@ -178,6 +178,10 @@ final class CameraPan {
 
     double progress(long now) { return !active() || arming() ? 0 : position(now) / segments(); }
 
+    double trackPosition(long now) {
+        return active() && stationary ? curve(0, 0, 1, 1, progress(now)) : 0;
+    }
+
     int segment(long now) { return Math.min(segments(), 1 + (int) position(now)); }
 
     Angle sample(long now) {

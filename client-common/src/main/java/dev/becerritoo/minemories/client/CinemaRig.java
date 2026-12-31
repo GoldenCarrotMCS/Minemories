@@ -65,7 +65,7 @@ public final class CinemaRig {
 
     // 从原位起步。短弧以主体为圆心，最大位移限制在 1.5 格以内。
     static Vec3 offset(double yaw, double radius, double progress, boolean arc) {
-        double phase = progress * progress * (3 - 2 * progress);
+        double phase = Math.clamp(progress, 0, 1);
         double angle = phase * Math.min(.85, 1.5 / Math.max(.1, radius));
         double right = arc ? radius * Math.sin(angle) : phase * 1.5;
         double forward = arc ? radius * (1 - Math.cos(angle)) : 0;

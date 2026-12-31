@@ -26,6 +26,23 @@ class CinemaRigTest {
         assertEquals(.3, pan.sample(2_500_000_000L).diopters(), 1e-8);
     }
 
+    @Test void trackRespectsTheSelectedPacingDuringPreviewAndRecording() {
+        var pan = new CameraPan();
+        pan.stationary(true);
+        for (var drive : new CameraPan.Drive[]{CameraPan.Drive.LINEAR, CameraPan.Drive.SMOOTH, CameraPan.Drive.SETTLE}) {
+            pan.begin(true, 0, drive);
+            var early = pan.trackPosition(475_000_000L);
+            if (drive == CameraPan.Drive.LINEAR) assertEquals(.05, early, 1e-8);
+            if (drive == CameraPan.Drive.SETTLE) assertEquals(0, early);
+            if (drive == CameraPan.Drive.SMOOTH) assertTrue(early > 0 && early < .05);
+            pan.stop();
+            pan.begin(false, 0, drive);
+            pan.writerReady(1_000_000_000L);
+            assertEquals(early, pan.trackPosition(1_475_000_000L));
+            pan.stop();
+        }
+    }
+
     @Test void realSecondsMapToIndividualFramesWithoutRoundingEarly() {
         var clock = new ClipTimeline(1800, 0, 10);
         assertTrue(clock.start(0, true));
