@@ -1,8 +1,14 @@
-# Minemories · dev.70 发布复核
+# Minemories · dev.71 发布复核
 
 > NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
 
 本文核对 3.0 第五、六阶段的开发分支候选包。未创建发行标签，未向平台发布。云端结果以对应提交的 [CI](https://github.com/GoldenCarrotMCS/Minemories/actions/workflows/ci.yml) 为准。自动化结果不能代替真实玩家联机、容量测试和权利人授权。
+
+## dev.71 成片与兼容拍摄
+
+- 核对 NaturalFinishTest 和 PhotoCaptureModeTest。云端合成样图 08、09 使用同一场景显示处理前后，10 左侧为 HD 回退放到相同构图，右侧为原生裁切。两侧均使用本版裁切器，底部线对用于比较采样损失。
+- 复核启动器低分辨率提示、各画幅裁切、内存回退、细主体取焦、原生与 Java 两种像素路径的一致性、F2 和 RAW 隔离。协议和上传限制不变，从 dev.70 升级仅需替换 Java 模组。
+- 合成输入不覆盖 FCL、Pojav、MobileGlues 真机驱动或实服相纸显示。实机结果另附同张照片的手持与放置截图。
 
 ## dev.70 数码相机
 

@@ -83,8 +83,11 @@ public final class PreviewScreen extends Screen {
         this.photo = photo;
         if (photo.exposure() != null) {
             var data = photo.exposure();
-            status = Component.literal(photo.width() + "×" + photo.height() + " · " + data.shot().drive().title
-                    + " · " + data.frames() + " 帧 / " + data.millis() + " ms · 滚轮放大");
+            String size = photo.width() + "×" + photo.height();
+            boolean small = (long) photo.width() * photo.height() < 1280 * 720
+                    && MinemoriesClient.config().photoCaptureMode.safe();
+            status = Component.literal(size + (small ? " · 可提高启动器分辨率或换画幅"
+                    : " · " + data.shot().drive().title + " · " + data.frames() + " 帧 / " + data.millis() + " ms · 滚轮放大"));
         }
         this.image = image;
     }

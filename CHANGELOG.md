@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.2.0-review.1.dev.71]
+
+- Keep native crop detail on FCL, Pojav and MobileGlues within the memory budget. Show expected dimensions and use area weighting when reducing the frame.
+- Refine fallback focus sampling. Add optional detail enhancement and scene-dependent tone and color for natural AUTO. Linear DNG, F2 and video remain unchanged.
+- Upgrading from dev.70 only requires the matching Java client mod. Protocol, upload limits and server data are unchanged.
+
 ## [2.2.0-review.1.dev.70]
 
 - Redesigned the MIRA body and rear display with a live LCD, parameter banks, a wheel and a directional pad.

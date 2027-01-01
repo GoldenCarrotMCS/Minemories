@@ -32,6 +32,7 @@ public final class ClientConfig {
         return localFormat;
     }
     public boolean saveLocalCopy = true;
+    public boolean naturalFinish = true;
     CaptureOrientation cameraOrientation = CaptureOrientation.AUTO;
     PhotoCaptureMode photoCaptureMode = PhotoCaptureMode.AUTO;
     boolean rearStabilization;

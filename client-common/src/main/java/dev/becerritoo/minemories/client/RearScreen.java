@@ -201,7 +201,7 @@ final class RearScreen extends Screen {
     @Override protected void init() {
         if (layout == null && safe) {
             shot = Shot.DEFAULT;
-            warn("兼容拍摄 · 单张 · 最高 HD");
+            warn(dimensions());
         } else if (layout == null) {
             int scale = MinemoriesClient.config().rearScale;
             var candidate = new Shot(Shot.Format.WIDE, scale == 0 ? 2 : scale, Shot.Drive.SINGLE, .5, .5, -1);
@@ -596,7 +596,7 @@ final class RearScreen extends Screen {
         var source = minecraft.gameRenderer.mainRenderTarget();
         if (source.width <= 0 || source.height <= 0) return "等待窗口就绪";
         var crop = PhotoCrop.fit(shot.format(), source.width, source.height);
-        return crop.width() + "×" + crop.height();
+        return crop.description();
     }
 
     private boolean applyOutput(Shot next) {
@@ -625,7 +625,7 @@ final class RearScreen extends Screen {
             }
             return;
         }
-        if (safe) { warn("兼容拍摄 · 单张 · " + dimensions()); return; }
+        if (safe) { warn(button == RearLayout.Button.SIZE ? dimensions() : "兼容拍摄 · 仅单张"); return; }
         if (button == RearLayout.Button.DRIVE && shot.large()) {
             warn("4320p 仅限单张，请先将尺寸切回 HD 或 UHD");
             return;
@@ -1127,7 +1127,7 @@ final class RearScreen extends Screen {
         button(g, layout.aid(1), gridTitle(), mx, my, PANEL);
         button(g, layout.aid(2), movieMode() ? matte.title : shot.format().title, mx, my, PANEL);
         String mode = movieMode() ? (manualMovie() ? drive : pacing()).title : shot.large() ? "仅单张" : shot.drive().title;
-        String size = safe ? "兼容 HD" : shot.sizeTitle();
+        String size = safe ? "兼容尺寸" : shot.sizeTitle();
         if (movieMode()) size = !manualMovie() ? pan.seconds() + " 秒"
                 : MinemoriesClient.config().rearStabilization ? "防抖开" : "防抖关";
         button(g, layout.drive(), beforeClip != null ? "60 FPS" : mode, mx, my, PANEL);
@@ -1148,7 +1148,7 @@ final class RearScreen extends Screen {
         String info = ClipCapture.preparing() ? "录像准备中 · C 取消" : pan.active() ? "自动运镜 · C 停止" : beforeClip != null ? steady + " · C 停止"
                 : hover != null ? hover.label + "  左＋ 右－ / 滚轮" : switch (layout.buttonAt(mx, my)) {
             case DRIVE -> safe ? "兼容拍摄 · 仅单张" : shot.large() ? "多帧请先降低尺寸" : "拍摄模式  左＋ 右－ / 滚轮";
-            case SIZE -> safe ? "窗口裁切 · " + dimensions() : shot.drive() == Shot.Drive.SINGLE ? "尺寸  HD / UHD / 4320p" : "多帧尺寸  HD / UHD";
+            case SIZE -> safe ? dimensions() : shot.drive() == Shot.Drive.SINGLE ? "尺寸  HD / UHD / 4320p" : "多帧尺寸  HD / UHD";
             case FILE -> "切换本地格式 · DNG 仅保存在本机";
             case WHEEL, LEFT, RIGHT -> "调整 " + layout.parameter(selected).label + " · 左＋ 右－ / 滚轮";
             case UP, DOWN, OK -> "上下选参数 · 左右调值 · OK 翻页";

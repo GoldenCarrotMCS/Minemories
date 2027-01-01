@@ -163,7 +163,16 @@ final class PhotoLab {
     }
 
     static PhotoData develop(PhotoData source, PhotoProfile profile, FilmProcess process) {
-        if (profile.equals(PhotoProfile.CLEAR)) return source;
+        return render(source, profile, process, false);
+    }
+
+    static PhotoData capture(PhotoData source, boolean enhance) {
+        if (!source.cameraCapture()) return source;
+        return render(source, source.profile(), FilmProcess.NORMAL, enhance);
+    }
+
+    private static PhotoData render(PhotoData source, PhotoProfile profile, FilmProcess process, boolean enhance) {
+        if (!enhance && profile.equals(PhotoProfile.CLEAR)) return source;
         process = process.forStock(profile.stock());
         var raw = linear(source);
         BufferedImage image;
@@ -178,6 +187,7 @@ final class PhotoLab {
             image = profile.developLinear(optics(source, raw, profile), correction, process,
                     profile.optics().sampleCounts(source.exposure().samples(), w, h, w, h));
         }
+        if (enhance) NaturalFinish.apply(image, profile);
         return encode(image, source, null, source.exposure(), process);
     }
 

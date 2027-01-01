@@ -16,9 +16,11 @@
 
 在 Minecraft 里合成 MIRA 数码相机，给冒险拍照或录像。照片可以保存在本机、打印成地图、拼成壁画，也可以分享给朋友。
 
-**2.2.0-review.1.dev.70 · Minecraft Java 26.3 · Java 25 · 协议 6**
+**2.2.0-review.1.dev.71 · Minecraft Java 26.3 · Java 25 · 协议 6**
 
 Java 模组默认将相机本地副本保存为 [RAW+PNG](docs/GUIDE.md#本地-linear-dng)。回放可选「仅保存本地」或「打印相纸」。Linear DNG 仅存本机，单帧源为游戏已渲染的 8 位画面，多帧保留线性合成值。旧存档见[旧片取回](docs/GUIDE.md#旧片取回和打印)。
+
+相机成片默认增强细节，自然 AUTO 会随场景调整明暗。RAW 保留处理前数据。手机端优先保留窗口裁切后的原生像素，点「兼容尺寸」查看预计分辨率。
 
 桌面优先 UHD，FCL、Pojav 和 MobileGlues 默认启用[兼容拍摄](docs/GUIDE.md#手机上的-java-版兼容拍摄)。背屏按 O 调整方向，支持[独立 HD/UHD、单张 4320p、七种画幅和多帧](docs/GUIDE.md#背屏摄影与多帧)。GPU 实时预览曝光、白平衡、滤镜与景深。降噪与光照包围使用首帧对齐和逐帧深度。取景辅助线不进入成片。
 

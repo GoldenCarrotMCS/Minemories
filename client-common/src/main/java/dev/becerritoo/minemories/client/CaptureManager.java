@@ -182,7 +182,7 @@ public final class CaptureManager {
                 projection = run.shot.projection(projection, window.width / (double) window.height);
             }
             // 41×25 的回退射线可用于景深，不足以判断运动遮挡，不能冒充逐帧 GPU 深度。
-            DepthPlane fallback = focus && !align ? FocusPlane.capture(client, projection) : null;
+            DepthPlane fallback = focus && !align ? FocusPlane.capture(client, projection, run == null ? Shot.DEFAULT : run.shot) : null;
             pending = new PendingCapture(client, token, sequence, fallback, run, now, last, focus);
             if (!token.isEmpty() && (run == null || run.count == 0)) {
                 var source = client.gameRenderer.mainRenderTarget();
@@ -313,6 +313,7 @@ public final class CaptureManager {
 
     private static NativeImage crop(NativeImage source, Shot.Format format) {
         var crop = PhotoCrop.fit(format, source.getWidth(), source.getHeight());
+        trace("窗口 " + source.getWidth() + "×" + source.getHeight() + " · " + crop.description());
         if (crop.unchanged(source.getWidth(), source.getHeight())) return source;
         var output = new NativeImage(crop.width(), crop.height(), false);
         try {
@@ -342,9 +343,20 @@ public final class CaptureManager {
             PhotoData photo = new PhotoData(bytes, image.getWidth(), image.getHeight(),
                     System.currentTimeMillis(), token, plane, data);
             // 实体相机在后台生成成片，原始数据独立保留给 Linear DNG。
-            PhotoData rendered = PhotoLab.develop(photo, photo.profile());
-            NativeImage preview = rendered == photo ? image : NativeImage.read(rendered.pngBytes());
-            if (preview != image) image.close();
+            boolean enhance = MinemoriesClient.config().naturalFinish;
+            PhotoData rendered;
+            NativeImage preview;
+            if (enhance && photo.cameraCapture() && photo.profile().equals(PhotoProfile.CLEAR)) {
+                NaturalFinish.applyRgba(image.getPixelBytes(), photo.width(), photo.height());
+                image.writeToFile(temporary);
+                rendered = new PhotoData(Files.readAllBytes(temporary), photo.width(), photo.height(),
+                        photo.capturedAtEpochMillis(), token, null, data);
+                preview = image;
+            } else {
+                rendered = PhotoLab.capture(photo, enhance);
+                preview = rendered == photo ? image : NativeImage.read(rendered.pngBytes());
+                if (preview != image) image.close();
+            }
             client.execute(() -> {
                 if (sequence != captureSequence) {
                     preview.close();

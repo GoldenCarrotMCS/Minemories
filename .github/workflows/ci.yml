@@ -196,7 +196,7 @@ jobs:
                           inventory.append(f"{path.name}\t{entry}\t{digest}")
           (output / "assets.tsv").write_text("package\tentry\tsha256\n" + "\n".join(inventory) + "\n")
           results = []
-          required = {"PlaybackLinkTest", "AdaptiveProjectionTest", "AdaptivePlaybackTest", "GalleryTest", "HdProjectionTest", "ProjectionQualityTest", "WideProjectionTest", "UploadPacerTest", "ProjectionCopyTest", "CameraPanTest", "CameraBodyTest", "CameraServiceTest", "PayoutLedgerTest", "ProjectionLoadTest", "CareerTest", "UpgradeRollbackTest", "ProjectionTest", "ClipWriterTest", "AccessTest"}
+          required = {"NaturalFinishTest", "PhotoCaptureModeTest", "PlaybackLinkTest", "AdaptiveProjectionTest", "AdaptivePlaybackTest", "GalleryTest", "HdProjectionTest", "ProjectionQualityTest", "WideProjectionTest", "UploadPacerTest", "ProjectionCopyTest", "CameraPanTest", "CameraBodyTest", "CameraServiceTest", "PayoutLedgerTest", "ProjectionLoadTest", "CareerTest", "UpgradeRollbackTest", "ProjectionTest", "ClipWriterTest", "AccessTest"}
           for report in sorted(Path(".").glob("*/build/test-results/test/TEST-*.xml")):
               suite = ET.parse(report).getroot()
               name = suite.attrib["name"].split(".")[-1]
@@ -254,7 +254,7 @@ jobs:
 
       - name: 核对合成成像样图
         run: |
-          for file in 01-source.png 02-proof.png 03-export.png 04-upload.jpg 05-map.png; do
+          for file in 01-source.png 02-proof.png 03-export.png 04-upload.jpg 05-map.png 08-before.png 09-after.png 10-mobile.png; do
             test -s "fabric/build/verification/photos/$file"
           done
           for file in 06-print.jpg 07-wall.jpg; do

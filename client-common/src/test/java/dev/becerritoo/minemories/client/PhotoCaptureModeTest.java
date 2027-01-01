@@ -65,10 +65,10 @@ class PhotoCaptureModeTest {
             var shot = new Shot(format, 1, Shot.Drive.SINGLE, .5, .5, -1);
             for (var size : new int[][]{{2400,1080}, {720,1280}, {853,479}, {3840,2160}, {1,1}}) {
                 int w = size[0], h = size[1];
-                var crop = PhotoCrop.fit(format, w, h);
+                var crop = PhotoCrop.fit(format, w, h, 1L << 30);
                 assertTrue(crop.x() >= 0 && crop.y() >= 0);
-                assertTrue(crop.width() > 0 && crop.width() <= Math.min(crop.w(), shot.width()));
-                assertTrue(crop.height() > 0 && crop.height() <= Math.min(crop.h(), shot.height()));
+                assertTrue(crop.width() > 0 && crop.width() == crop.w());
+                assertTrue(crop.height() > 0 && crop.height() == crop.h());
                 assertEquals(w * shot.spanX(w / (double) h), crop.w(), .5);
                 assertEquals(h * shot.spanY(w / (double) h), crop.h(), .5);
                 assertEquals(w, 2 * crop.x() + crop.w(), 1);
@@ -89,6 +89,44 @@ class PhotoCaptureModeTest {
         new PhotoCrop(0, 0, 4, 2, 2, 1).copy(src, 4, out);
         assertEquals(0x324080ff, out.getInt(0));
         assertEquals(0x5a4080ff, out.getInt(4));
+    }
+
+    @Test void highResolutionAndroidFramesKeepNativeDetailWithinBudget() {
+        long heap = 1L << 30;
+        assertEquals(new PhotoCrop(320, 0, 2560, 1440, 2560, 1440),
+                PhotoCrop.fit(Shot.Format.WIDE, 3200, 1440, heap));
+        assertEquals("1440×1440", PhotoCrop.fit(Shot.Format.SQUARE, 3200, 1440, heap).dimensions());
+        assertEquals("810×1440", PhotoCrop.fit(Shot.Format.TALL, 3200, 1440, heap).dimensions());
+        var limited = PhotoCrop.fit(Shot.Format.WIDE, 3840, 2160, 170L << 20);
+        assertTrue(limited.reduced());
+        assertEquals("1920×1080", limited.dimensions());
+        assertEquals("2560×1440", PhotoCrop.fit(Shot.Format.WIDE, 3840, 2160, 320L << 20).dimensions());
+        assertEquals("2560×1440", PhotoCrop.fit(Shot.Format.WIDE, 3840, 2160, 330L << 20).dimensions());
+        assertEquals("3840×2160", PhotoCrop.fit(Shot.Format.WIDE, 7680, 4320, heap).dimensions());
+        assertTrue(PhotoCrop.fit(Shot.Format.WIDE, 960, 540, heap).description().contains("启动器"));
+    }
+
+    @Test void fractionalReductionSharesThinLinesEquallyBetweenNeighbors() {
+        var source = ByteBuffer.allocate(3 * 3 * 4);
+        source.putInt(16, 0xffffffff);
+        var output = ByteBuffer.allocate(16);
+        new PhotoCrop(0, 0, 3, 3, 2, 2).copy(source, 3, output);
+        for (int i = 0; i < 4; i++) assertEquals(0x1c1c1cff, output.getInt(i * 4));
+    }
+
+    @Test void focusRayFindsThinSubjectsMissedByCoarseGridIncludingEdges() {
+        for (double u : new double[]{0, .247, .774, 1}) {
+            var plane = new FocusPlane(u, .34, (x, y) -> {
+                assertTrue(x >= 0 && x <= 1 && y >= 0 && y <= 1);
+                return Math.abs(x - u) < .001 && Math.abs(y - .34) < .001 ? 2 : 40;
+            });
+            int w = 800, h = 500, cx = Math.min(w - 1, (int) (u * w)), cy = 170;
+            var field = plane.field(w, h);
+            for (int y = cy - 2; y <= cy + 2; y++)
+                for (int x = Math.max(0, cx - 2); x <= Math.min(w - 1, cx + 2); x++)
+                    assertEquals(2, field[y * w + x]);
+            assertEquals(40, field[(cy + 10) * w + cx]);
+        }
     }
 
     @Test void rotationProbeSamplesTheActualSmallImage() {

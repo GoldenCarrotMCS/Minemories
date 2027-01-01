@@ -13,7 +13,23 @@ final class FocusPlane implements DepthPlane {
     private static final int W = 41, H = 25;
     private final double[] depth = new double[W * H];
 
-    private FocusPlane() { }
+    // 在选焦位置额外取 9×9 条射线。小主体不能由旁边粗网格的背景代替。
+    private static final int R = 4;
+    private final double[] detail = new double[(2 * R + 1) * (2 * R + 1)];
+    private final double u, v;
+
+    @FunctionalInterface
+    interface Probe { double depth(double u, double v); }
+
+    FocusPlane(double u, double v, Probe sample) {
+        this.u = u;
+        this.v = v;
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++)
+            depth[y * W + x] = sample.depth((x + .5) / W, (y + .5) / H);
+        for (int y = -R, i = 0; y <= R; y++) for (int x = -R; x <= R; x++)
+            detail[i++] = sample.depth(Math.clamp(u + x / (double) (R * W), 0, 1),
+                    Math.clamp(v + y / (double) (R * H), 0, 1));
+    }
 
     record Reading(double distance, LivingEntity subject) { }
 
@@ -73,7 +89,7 @@ final class FocusPlane implements DepthPlane {
                 && trace(client, eye, delta.normalize()).subject() == subject;
     }
 
-    static FocusPlane capture(Minecraft client, org.joml.Matrix4f projection) {
+    static FocusPlane capture(Minecraft client, org.joml.Matrix4f projection, Shot shot) {
         var camera = client.gameRenderer.mainCamera();
         Vec3 eye = camera.position(), forward = new Vec3(camera.forwardVector());
         double vertical = 1.0 / Math.abs(projection.m11());
@@ -83,9 +99,8 @@ final class FocusPlane implements DepthPlane {
         var boxes = client.level.getEntities(player, player.getBoundingBox().inflate(64),
                 e -> e.canBeHitByProjectile() && !e.isInvisibleTo(player)).stream()
                 .map(e -> e.getBoundingBox()).toList();
-        FocusPlane plane = new FocusPlane();
-        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
-            Vec3 ray = forward.add(up.scale(1 - (2.0 * y + 1) / H)).add(left.scale(1 - (2.0 * x + 1) / W));
+        return new FocusPlane(shot.u(), shot.v(), (u, v) -> {
+            Vec3 ray = forward.add(up.scale(1 - 2 * v)).add(left.scale(1 - 2 * u));
             Vec3 end = eye.add(ray.normalize().scale(64));
             var hit = client.level.clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
             double range = hit.getType() == HitResult.Type.MISS ? Double.POSITIVE_INFINITY : eye.distanceTo(hit.getLocation());
@@ -93,9 +108,8 @@ final class FocusPlane implements DepthPlane {
                 Vec3 point = box.clip(eye, end).orElse(null);
                 if (point != null) range = Math.min(range, eye.distanceTo(point));
             }
-            plane.depth[y * W + x] = Optics.viewDistance(range, 1 / ray.length());
-        }
-        return plane;
+            return Optics.viewDistance(range, 1 / ray.length());
+        });
     }
 
     @Override
@@ -104,6 +118,19 @@ final class FocusPlane implements DepthPlane {
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
             field[y * w + x] = depth[(y * H / h) * W + x * W / w];
         }
+        // 只细化焦点附近，不跨越前景与背景线性混合深度。与 Optics 的 5×5 取焦窗口对齐。
+        int cx = Math.min(w - 1, (int) (u * w)), cy = Math.min(h - 1, (int) (v * h));
+        double dx = w / (double) (R * W), dy = h / (double) (R * H);
+        for (int y = Math.max(0, cy - (int) (R * dy)); y <= Math.min(h - 1, cy + R * dy); y++) {
+            int row = R + (int) Math.round((y - cy) / dy);
+            for (int x = Math.max(0, cx - (int) (R * dx)); x <= Math.min(w - 1, cx + R * dx); x++) {
+                int col = R + (int) Math.round((x - cx) / dx);
+                field[y * w + x] = detail[row * (2 * R + 1) + col];
+            }
+        }
+        // 小窗口的单个细网格可能不足五像素，固定选点中值以避免跳焦。
+        for (int y = Math.max(0, cy - 2); y <= Math.min(h - 1, cy + 2); y++)
+            java.util.Arrays.fill(field, y * w + Math.max(0, cx - 2), y * w + Math.min(w, cx + 3), detail[detail.length / 2]);
         return field;
     }
 }
