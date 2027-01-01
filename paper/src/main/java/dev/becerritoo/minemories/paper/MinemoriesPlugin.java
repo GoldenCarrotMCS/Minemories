@@ -215,6 +215,13 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
             if (projections != null) projections.receive(player, payload);
         } else if (opcode == Protocol.WALL_REQUEST || opcode == Protocol.PRINT_REQUEST) {
             if (cameras != null && assets != null) cameras.wall.transfers.request(player, payload, assets);
+        } else if (opcode == Protocol.LOCAL_SAVE) {
+            if (cameras == null) return;
+            try {
+                var shot = cameras.authorize(player, Protocol.decodeLocalSave(payload))
+                        .flatMap(session -> cameras.reserveDirect(player, session.cameraId(), session.cameraRevision()));
+                if (shot.isEmpty()) player.sendMessage("§e本地文件已保存，拍摄会话失效，未登记卡位。");
+            } catch (Protocol.ProtocolException ignored) { }
         } else if (opcode == Protocol.REQUEST_TICKET) {
             Protocol.TicketRequest request;
             try {
@@ -293,7 +300,7 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
             capture = authorized.get();
         } else if (settings.requireCameraForServer()) {
             return Protocol.TicketResponse.denied(requestId,
-                    "请使用已装卷的 Minemories 相机拍摄。");
+                    "请使用已登记的 Minemories 相机拍摄。");
         }
         TicketService.IssuedTicket issued = tickets.issue(player, settings.ticketLifetimeSeconds(), discordId,
                 request.publishToDiscord(), capture);

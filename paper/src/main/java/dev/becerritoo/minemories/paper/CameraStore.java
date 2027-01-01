@@ -396,6 +396,15 @@ final class CameraStore implements AutoCloseable {
 
     /** 同一事务校验修订号，结算胶卷、磨损和可选的机身消耗。 */
     synchronized ShotResult reserveShot(UUID cameraId, long expectedRevision, boolean consumeDurability, boolean resources) {
+        return reserve(cameraId, expectedRevision, consumeDurability, resources, false);
+    }
+
+    synchronized ShotResult reserveDigital(UUID cameraId, long revision, boolean wear, boolean resources) {
+        return reserve(cameraId, revision, wear, resources, true);
+    }
+
+    private ShotResult reserve(UUID cameraId, long expectedRevision, boolean consumeDurability,
+                               boolean resources, boolean digital) {
         try (Connection connection = connect()) {
             connection.setAutoCommit(false);
             try {
@@ -414,8 +423,8 @@ final class CameraStore implements AutoCloseable {
                     return rollback(connection, ShotResult.failure(camera.body().charge() == 0
                             ? ShotStatus.EMPTY : ShotStatus.FULL, camera.body().problem(1)));
                 }
-                RollRecord roll = firstAvailableRoll(connection, cameraId);
-                if (roll == null) {
+                RollRecord roll = digital ? null : firstAvailableRoll(connection, cameraId);
+                if (!digital && roll == null) {
                     return rollback(connection, ShotResult.failure(ShotStatus.NO_FILM,
                             "没有可用的胶卷，请先装卷。"));
                 }
@@ -429,12 +438,12 @@ final class CameraStore implements AutoCloseable {
                         card.setString(1, cameraId.toString());
                         card.setInt(2, camera.body().used() + 1);
                         card.setString(3, photoId.toString());
-                        card.setString(4, roll.stock().name());
+                        card.setString(4, (digital ? FilmStock.INSTANT : roll.stock()).name());
                         requireOne(card.executeUpdate());
                     }
                 }
-                int usedExposures = roll.exposures() + 1;
-                boolean rollConsumed = usedExposures >= roll.capacity();
+                int usedExposures = digital ? 0 : roll.exposures() + 1;
+                boolean rollConsumed = !digital && usedExposures >= roll.capacity();
                 try (PreparedStatement statement = connection.prepareStatement(
                         "UPDATE cameras SET revision=revision+1,state=?,damage=?,shutter_count=shutter_count+1,updated_at=?,charge=charge-? "
                                 + "WHERE id=? AND revision=?")) {
@@ -446,7 +455,7 @@ final class CameraStore implements AutoCloseable {
                     statement.setLong(6, expectedRevision);
                     requireOne(statement.executeUpdate());
                 }
-                try (PreparedStatement statement = connection.prepareStatement(
+                if (!digital) try (PreparedStatement statement = connection.prepareStatement(
                         "UPDATE rolls SET revision=revision+1,exposures=exposures+1,updated_at=? "
                                 + "WHERE id=? AND revision=? AND exposures<capacity")) {
                     statement.setLong(1, now);
@@ -464,7 +473,7 @@ final class CameraStore implements AutoCloseable {
                 }
                 CameraRecord updatedCamera = readCamera(connection, cameraId);
                 connection.commit();
-                RollRecord updatedRoll = new RollRecord(roll.id(), roll.revision() + 1, roll.state(),
+                RollRecord updatedRoll = digital ? null : new RollRecord(roll.id(), roll.revision() + 1, roll.state(),
                         usedExposures, roll.capacity(), roll.cameraId(), roll.position(), roll.stock());
                 return ShotResult.success(photoId, updatedCamera, updatedRoll, rollConsumed);
             } catch (SQLException | RuntimeException exception) {

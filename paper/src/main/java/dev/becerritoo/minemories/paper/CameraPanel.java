@@ -33,7 +33,7 @@ import java.util.UUID;
 
 /** 不托管玩家装备。面板内只有展示副本，开拍时重新检查背包和相机。 */
 final class CameraPanel implements Listener {
-    enum Action { LOAD, UNLOAD, SHOOT, GROUP }
+    enum Action { SHOOT, GROUP }
     private final MinemoriesPlugin plugin;
     private final Map<UUID, Dials> settings = new HashMap<>();
 
@@ -149,18 +149,14 @@ final class CameraPanel implements Listener {
         int light = player.getEyeLocation().getBlock().getLightLevel();
         var bodyIcon = cameraIcon(items, camera);
         panel.menu.setItem(2, icon(bodyIcon, "机身 · " + camera.body().model().title,
-                "余片 " + exposures + " 张 · 耐久 " + (camera.maxDamage() - camera.damage()),
+                "可拍 " + exposures + " 张 · 耐久 " + (camera.maxDamage() - camera.damage()),
                 plugin.settings().bodyResources() ? camera.body().summary() : "机身消耗关闭",
                 "点击查看存储卡与维护机身"));
         panel.menu.setItem(4, icon(items.gear(Gear.BACK), "器材管理", "单击切换，设置保留至离线", "镜头与滤镜只需随身携带"));
         panel.menu.setItem(6, icon(Material.DAYLIGHT_DETECTOR, "环境亮度 · " + light + "/15",
                 light < 6 ? "弱光 · 尝试 +1 EV" : light > 13 ? "强光 · 尝试 -0.5 EV" : "柔光 · 尝试 0 EV"));
-        panel.menu.setItem(31, exposures == 0 ? icon(Material.PAPER, "尚未装卷")
-                : icon(items.film(stock), "下一张 · " + stock.label(), !plugin.settings().serverRendererGiveMap()
-                ? "服务器未启用实体照片交付" : stock == FilmStock.INSTANT
-                ? "交付即时相纸，约 8 秒完成显影" : "每张交付一张底片，请前往暗房冲洗"));
-        panel.menu.setItem(36, icon(Material.PAPER, "装卷", "选择背包中的胶卷"));
-        panel.menu.setItem(37, icon(Material.HOPPER, "退卷", "取出最后装入的胶卷"));
+        panel.menu.setItem(31, icon(Material.MAP, "数码拍摄 · " + exposures + " 张可用",
+                "模组端拍后回放，可保存本地或打印", "点机身可充电或更换存储卡"));
         panel.menu.setItem(38, icon(items.remote(), "无线快门", "触发已配对的三脚架 · 仅游戏内交付", "合影前请在工作室邀请好友"));
         panel.menu.setItem(39, icon(Material.REDSTONE, "重置参数"));
         panel.menu.setItem(40, icon(Material.LIME_DYE, "返回取景"));
@@ -181,10 +177,10 @@ final class CameraPanel implements Listener {
                 "快门 " + camera.shutterCount() + " 次 · 最近五次曝光见下方"));
         int slot = 11;
         for (var entry : entries) {
-            String label = entry.negative() ? "底片 · 待冲洗"
+            String label = entry.negative() ? "旧片 · 前往摄影中心取回"
                     : entry.mapId() == null ? "未登记或原图已消耗" : "原图地图 #" + entry.mapId();
             menu.inventory.setItem(slot++, icon(entry.negative() ? Material.PAPER : Material.MAP,
-                    "第 " + entry.slot() + " 张 · " + entry.stock().title, label));
+                    "第 " + entry.slot() + " 张 · " + (entry.negative() ? "旧片" : "MIRA"), label));
         }
         if (entries.isEmpty()) menu.inventory.setItem(13, icon(Material.MAP, "存储卡为空"));
         if (enabled) {
@@ -192,12 +188,12 @@ final class CameraPanel implements Listener {
                 menu.button(20, icon(Material.COPPER_INGOT, "充满电 · 1 铜锭", "不修复机身耐久"),
                         () -> owner.serviceBody(player, camera, CameraBody.Service.CHARGE, rearSession));
             if (body.used() > 0)
-                menu.button(22, icon(Material.PAPER, "更换存储卡 · 1 纸", "清空卡内索引，保留照片、底片和档案"),
+                menu.button(22, icon(Material.PAPER, "更换存储卡 · 1 纸", "清空卡内索引，保留照片和历史档案"),
                         () -> owner.serviceBody(player, camera, CameraBody.Service.CARD, rearSession));
         }
         if (body.model() == CameraBody.Model.MIRA_01)
             menu.button(24, icon(Material.DIAMOND, "升级 MIRA 02 · 1 钻石", "增加 48 张电量 · 存储扩至 64 张",
-                            "保留胶卷、历史和耐久 · 点击确认升级"),
+                            "保留照片、历史和耐久 · 点击确认升级"),
                     () -> owner.serviceBody(player, camera, CameraBody.Service.UPGRADE, rearSession));
         menu.button(26, icon(Material.ARROW, "返回相机面板"), () -> owner.openPanel(player, rearSession));
         player.openInventory(menu.inventory);
@@ -216,7 +212,7 @@ final class CameraPanel implements Listener {
         menu.setItem(12, icon(Material.COMPASS, "模式 · " + d.mode, "AUTO 自动 / A 光圈优先", "S 快门优先 / M 手动"));
         menu.setItem(13, icon(Material.ENDER_PEARL, "光圈 · " + o.fNumber(), "轻触切换为光圈优先或手动调节"));
         menu.setItem(14, icon(Material.REPEATER, "快门 · " + o.speed() + " 秒", "模拟曝光，不产生运动拖影"));
-        menu.setItem(15, icon(Material.GLOWSTONE_DUST, o.sensitivity(), panel.stock == FilmStock.INSTANT ? "提高感光度会增加噪点" : "感光度由胶卷决定，无法单独调整"));
+        menu.setItem(15, icon(Material.GLOWSTONE_DUST, o.sensitivity(), "提高感光度会增加噪点"));
         menu.setItem(16, icon(Material.CLOCK, "定时 · " + d.delay + " 秒", "0 → 3 → 10 · 潜行取消"));
         menu.setItem(19, icon(Material.PAINTING, "场景 · " + d.scene.label, "自动 / 风景 / 人像 / 运动 / 夜景",
                 "一键设置曝光、测光、对焦和白平衡", "不更换器材、滤镜、定时或胶卷"));
@@ -287,7 +283,7 @@ final class CameraPanel implements Listener {
         int step = event.isRightClick() ? -1 : 1;
         int slot = event.getRawSlot();
         switch (slot) {
-            case 2, 4, 36, 37, 38, 40, 41, 42, 44 -> {
+            case 2, 4, 38, 40, 41, 42, 44 -> {
                 panel.pending = true;
                 CameraService owner = plugin.cameras();
                 Bukkit.getScheduler().runTask(plugin, () -> {
@@ -302,8 +298,6 @@ final class CameraPanel implements Listener {
                     } else if (slot == 41) owner.studio.workshop(player);
                     else if (slot == 38) owner.studio.shutter(player);
                     else owner.panelAction(player, panel.camera, switch (slot) {
-                        case 36 -> Action.LOAD;
-                        case 37 -> Action.UNLOAD;
                         case 42 -> Action.SHOOT;
                         default -> Action.GROUP;
                     });
@@ -360,10 +354,6 @@ final class CameraPanel implements Listener {
                 if (d.mode != Optics.Mode.M) d.mode = Optics.Mode.S;
             }
             case 15 -> {
-                if (stock != FilmStock.INSTANT) {
-                    notice(player, rearSession, RearHint.FIXED_ISO);
-                    return false;
-                }
                 if (d.mode == Optics.Mode.AUTO) {
                     d.mode = Optics.Mode.M;
                     d.aperture = d.shutter = 2;

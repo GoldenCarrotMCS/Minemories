@@ -44,6 +44,7 @@ public final class PreviewScreen extends Screen {
     private Component status = Component.literal("请检查照片和发布选项。");
     private boolean textureRegistered;
     private boolean saved;
+    private boolean saving;
     private boolean uploading;
     private final Revisit.Mark mark = CaptureManager.captureMark;
     private boolean confirmMark;
@@ -123,10 +124,10 @@ public final class PreviewScreen extends Screen {
                 .bounds(panelLeft + panelWidth - 25, panelTop + 4, 20, 20).build());
 
         if (photo.cameraCapture()) {
-            addRenderableWidget(Button.builder(Component.literal("暗房"), button -> {
-                if (uploading) return;
-                minecraft.gui.setScreen(new DarkroomScreen(negative, profile, photo, caption.getValue()));
-            }).bounds(panelLeft + 119, panelTop + 4, panelWidth - 246, 20).build());
+            var settings = MinemoriesClient.config();
+            addRenderableWidget(Button.builder(Component.literal(settings.localFormat.label), button -> {
+                if (!uploading && !saving) button.setMessage(Component.literal(settings.cycleFormat().label));
+            }).bounds(panelLeft + 87, panelTop + 4, panelWidth - 196, 20).build());
             previewModeButton = addRenderableWidget(Button.builder(previewModeText(), button -> {
                 showInstax = !showInstax;
                 button.setMessage(previewModeText());
@@ -134,10 +135,10 @@ public final class PreviewScreen extends Screen {
                         || !MinemoriesClient.config().instaxSettings().equals(renderedInstaxSettings))) {
                     requestInstaxPreview();
                 }
-            }).bounds(panelLeft + 5, panelTop + 4, 112, 20).build());
+            }).bounds(panelLeft + 5, panelTop + 4, 80, 20).build());
 
             addRenderableWidget(Button.builder(Component.literal("相纸设置"), button -> openInstaxEditor())
-                    .bounds(panelLeft + panelWidth - 125, panelTop + 4, 96, 20).build());
+                    .bounds(panelLeft + panelWidth - 107, panelTop + 4, 80, 20).build());
         }
 
         ClientConfig config = MinemoriesClient.config();
@@ -151,6 +152,14 @@ public final class PreviewScreen extends Screen {
                 .pos(contentLeft, controlsTop + 63).selected(config.cleanHud)
                 .onValueChange((widget, checked) -> config.cleanHud = checked).build());
 
+        if (photo.cameraCapture()) {
+            cleanHud.visible = false;
+            addRenderableWidget(Button.builder(Component.literal("仅保存本地"), button -> {
+                if (uploading || saving || composing) return;
+                savePreferences();
+                saveInBackground(true);
+            }).bounds(contentLeft, controlsTop + 62, contentWidth / 2 - 4, 19).build());
+        }
         if (photo.cameraCapture() && mark != null) {
             String[] titles = {"记机位", "今昔", "双曝"};
             int size = Math.min(62, (contentWidth / 2 - 4) / 3);
@@ -169,7 +178,7 @@ public final class PreviewScreen extends Screen {
         sendButton = addRenderableWidget(Button.builder(Component.literal("发布至 Discord"), button -> publish())
                 .bounds(contentLeft, buttonY, sendWidth, 20).build());
         addRenderableWidget(Button.builder(Component.literal(!photo.cameraCapture() ? "仅保存" :
-                profile.stock() == dev.becerritoo.minemories.common.FilmStock.INSTANT ? "冲印照片" : "提交底片"),
+                "打印相纸"),
                         button -> saveOnly())
                 .bounds(contentLeft + sendWidth + gap, buttonY, saveWidth, 20).build());
         addRenderableWidget(Button.builder(Component.literal("取消"), button -> onClose())
@@ -178,7 +187,7 @@ public final class PreviewScreen extends Screen {
     }
 
     private void revisit(int action) {
-        if (uploading || composing || mark == null) return;
+        if (uploading || saving || composing || mark == null) return;
         if (action == 0 && !confirmMark) {
             confirmMark = true;
             status = Component.literal("再按一次记机位，将替换本服当前维度的本地参考图");
@@ -199,15 +208,15 @@ public final class PreviewScreen extends Screen {
             if (result == null) { status = Component.literal("已记机位 · 再次打开背屏按 A 叠影"); return; }
             try {
                 var next = new PreviewScreen(result, NativeImage.read(result.pngBytes()), negative, profile, caption.getValue());
-                next.status = Component.literal((action == 1 ? "左为过去，右为现在" : "双重曝光") + " · 回暗房可从原底片重做");
+                next.status = Component.literal((action == 1 ? "左为过去，右为现在" : "双重曝光") + " · 合成仅写入 PNG，DNG 保留本次原图");
                 minecraft.gui.setScreen(next);
             } catch (java.io.IOException e) { status = Component.literal("无法打开合成图"); }
         }));
     }
 
     private void publish() {
-        if (composing) return;
-        if (uploading) {
+        if (composing || saving) return;
+        if (uploading || saving) {
             return;
         }
         if (!NetworkBridge.hasAvailableDestination()) {
@@ -254,13 +263,13 @@ public final class PreviewScreen extends Screen {
     }
 
     private void saveOnly() {
-        if (composing) return;
+        if (composing || saving) return;
         savePreferences();
         if (!photo.cameraCapture()) {
             saveInBackground(true);
             return;
         }
-        if (uploading) {
+        if (uploading || saving) {
             return;
         }
         uploading = true;
@@ -305,16 +314,23 @@ public final class PreviewScreen extends Screen {
             }
             return;
         }
+        saving = true;
+        var connection = minecraft.getConnection();
         status = Component.literal("§e正在保存照片…");
         PhotoStorage.save(photo, negative, profile).whenComplete((path, error) -> minecraft.execute(() -> {
+            saving = false;
             if (error != null) {
                 status = Component.literal("§c无法保存照片，请检查存储空间及目录权限。");
+                if (minecraft.player != null && minecraft.gui.screen() != this) minecraft.player.sendSystemMessage(status);
                 return;
             }
             saved = true;
             status = Component.literal("§a已保存至 " + relative(path));
             if (closeAfter) {
-                onClose();
+                if (photo.cameraCapture() && connection != null && minecraft.getConnection() == connection)
+                    NetworkBridge.cameraControl(dev.becerritoo.minemories.common.Protocol.encodeLocalSave(photo.cameraCaptureToken()));
+                if (minecraft.player != null) minecraft.player.sendSystemMessage(status);
+                if (minecraft.gui.screen() == this) onClose();
             }
         }));
     }
@@ -335,7 +351,7 @@ public final class PreviewScreen extends Screen {
     }
 
     private void openSettings() {
-        if (uploading) {
+        if (uploading || saving) {
             return;
         }
         savePreferences();
@@ -344,7 +360,7 @@ public final class PreviewScreen extends Screen {
     }
 
     private void openInstaxEditor() {
-        if (uploading || !photo.cameraCapture()) {
+        if (uploading || saving || !photo.cameraCapture()) {
             return;
         }
         showInstax = true;

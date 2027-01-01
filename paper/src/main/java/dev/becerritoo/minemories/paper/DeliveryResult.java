@@ -13,7 +13,7 @@ record DeliveryResult(boolean success, String message) {
         String message = "";
         if (printRequested) {
             if (!printed) message = "未能交付摄影作品。";
-            else message = stock == FilmStock.INSTANT ? "已交付即时相纸，正在显影。" : "已交付底片，请前往暗房冲洗。";
+            else message = "已交付打印照片。";
         }
         if (publish) {
             message += (message.isEmpty() ? "" : " ") + (discord.success()

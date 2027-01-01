@@ -23,25 +23,59 @@ final class PhotoStorage {
     private PhotoStorage() { }
 
     static CompletableFuture<Path> save(PhotoData photo, PhotoData negative, PhotoProfile selected) {
+        var format = photo.cameraCapture() ? MinemoriesClient.config().localFormat : ClientConfig.LocalFormat.PNG;
         return CompletableFuture.supplyAsync(() -> {
             Path directory = Minecraft.getInstance().gameDirectory.toPath().resolve("screenshots").resolve("minemories");
             try {
                 Files.createDirectories(directory);
                 String base = NAME.format(Instant.ofEpochMilli(photo.capturedAtEpochMillis()));
-                Path image = writeUnique(directory, base, photo.pngBytes());
-                String stem = image.getFileName().toString().replaceFirst("\\.png$", "");
-                if (negative != photo && negative.cameraCapture()) writeUnique(directory, stem + "-original", negative.pngBytes());
-                if (negative.exposure() != null && negative.exposure().linear() != null) {
-                    LinearNegative.save(directory, stem, negative.width(), negative.height(), negative.exposure());
-                }
-                Path metadata = image.resolveSibling(image.getFileName().toString().replaceFirst("\\.png$", ".json"));
-                Files.writeString(metadata, metadataJson(photo, selected), StandardCharsets.UTF_8,
-                        StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
-                return image;
+                return export(directory, base, photo, negative, selected, format);
             } catch (IOException exception) {
                 throw new IllegalStateException(exception.getMessage(), exception);
             }
         }, Util.ioPool());
+    }
+
+    // 同组文件共用一个名字。先写临时文件，发生重名时只撤回本次创建的文件。
+    static synchronized Path export(Path dir, String base, PhotoData photo, PhotoData source,
+                                    PhotoProfile selected, ClientConfig.LocalFormat format) throws IOException {
+        if (!photo.cameraCapture()) format = ClientConfig.LocalFormat.PNG;
+        var staged = new java.util.LinkedHashMap<String, Path>();
+        try {
+            if (format != ClientConfig.LocalFormat.PNG) {
+                var raw = Files.createTempFile(dir, ".mira-", ".tmp");
+                staged.put(".dng", raw);
+                try (var out = new java.io.BufferedOutputStream(Files.newOutputStream(raw))) {
+                    LinearDng.write(out, source);
+                }
+            }
+            if (format != ClientConfig.LocalFormat.DNG) {
+                var png = Files.createTempFile(dir, ".mira-", ".tmp");
+                staged.put(".png", png);
+                Files.write(png, photo.pngBytes());
+            }
+            var json = Files.createTempFile(dir, ".mira-", ".tmp");
+            staged.put(".json", json);
+            Files.writeString(json, metadataJson(photo, selected, format), StandardCharsets.UTF_8);
+            for (int suffix = 1; ; suffix++) {
+                String name = base + (suffix == 1 ? "" : "_" + suffix);
+                var targets = staged.keySet().stream().map(ext -> dir.resolve(name + ext)).toList();
+                if (targets.stream().anyMatch(Files::exists)) continue;
+                int moved = 0;
+                try {
+                    for (var temp : staged.values()) {
+                        Files.move(temp, targets.get(moved));
+                        moved++;
+                    }
+                    return targets.get(0);
+                } catch (IOException failure) {
+                    for (int i = 0; i < moved; i++) Files.deleteIfExists(targets.get(i));
+                    throw failure;
+                }
+            }
+        } finally {
+            for (var temp : staged.values()) Files.deleteIfExists(temp);
+        }
     }
 
     static Path writeUnique(Path directory, String base, byte[] bytes) throws IOException {
@@ -53,8 +87,12 @@ final class PhotoStorage {
     }
 
     static String metadataJson(PhotoData photo, PhotoProfile selected) {
+        return metadataJson(photo, selected, ClientConfig.LocalFormat.PNG);
+    }
+
+    private static String metadataJson(PhotoData photo, PhotoProfile selected, ClientConfig.LocalFormat format) {
         return "{\n"
-                + "  \"format\": \"PNG\",\n"
+                + "  \"format\": \"" + format.label + "\",\n"
                 + "  \"width\": " + photo.width() + ",\n"
                 + "  \"height\": " + photo.height() + ",\n"
                 + "  \"capturedAtEpochMillis\": " + photo.capturedAtEpochMillis() + ",\n"

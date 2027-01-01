@@ -18,6 +18,26 @@ class CameraStoreTest {
     @TempDir
     Path temporary;
 
+    @Test void digitalCaptureNeedsNoRollAndNeverSpendsTwice() {
+        try (var store = new CameraStore(temporary.toFile())) {
+            var camera = store.createCamera(128);
+            for (int i = 0; i < 24; i++) {
+                var shot = store.reserveDigital(camera.id(), camera.revision(), true, true);
+                assertTrue(shot.success());
+                assertFalse(store.reserveDigital(camera.id(), camera.revision(), true, true).success());
+                camera = shot.camera();
+                assertEquals(i + 1, camera.body().used());
+                assertEquals(47 - i, camera.body().charge());
+                assertEquals(i + 1, camera.damage());
+            }
+            assertEquals(CameraStore.ShotStatus.FULL, store.reserveDigital(camera.id(), camera.revision(), true, true).status());
+            camera = store.service(camera.id(), camera.revision(), CameraBody.Service.CARD).orElseThrow();
+            assertTrue(store.recent(camera.id()).isEmpty());
+            assertEquals(24, camera.body().charge());
+            assertTrue(store.reserveDigital(camera.id(), camera.revision(), false, true).success());
+        }
+    }
+
     @Test
     void migratesExistingCameraWithoutChangingItsRevision() throws Exception {
         UUID id = UUID.randomUUID(), roll = UUID.randomUUID();

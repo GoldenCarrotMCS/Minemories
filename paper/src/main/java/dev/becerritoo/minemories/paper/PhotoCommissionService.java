@@ -173,7 +173,7 @@ final class PhotoCommissionService {
                     .map(missing -> missing.isEmpty() ? "当前参数已达标" : "还需调整 " + missing)
                     .orElse("主手持已登记的相机再来检查");
             menu.button(20, icon(Material.COMPASS, "拍前检查 · 打开相机面板", check,
-                    "只检查参数，不消耗胶片"), () -> cameras.openPanel(player));
+                    "只检查参数，不消耗电量或卡位"), () -> cameras.openPanel(player));
         }
         if (!state.accepted()) {
             menu.button(15, icon(Material.PAPER, "领取委托", "接受后拍摄一张符合要求的照片"),

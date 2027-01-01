@@ -214,26 +214,6 @@ final class CameraService implements Listener, AutoCloseable {
         cinema.setCategory(CraftingBookCategory.EQUIPMENT);
         Bukkit.addRecipe(cinema);
 
-        ShapedRecipe roll = new ShapedRecipe(rollRecipe, rollTemplate());
-        roll.shape("MPM", "IGI", "MRM");
-        roll.setIngredient('M', Material.MAP);
-        roll.setIngredient('P', Material.PAPER);
-        roll.setIngredient('I', Material.INK_SAC);
-        roll.setIngredient('G', Material.GLOWSTONE_DUST);
-        roll.setIngredient('R', Material.REDSTONE);
-        roll.setGroup("minemories_roll");
-        roll.setCategory(CraftingBookCategory.MISC);
-        Bukkit.addRecipe(roll);
-        EMULSIONS.forEach((stock, ingredient) -> {
-            ShapedRecipe film = new ShapedRecipe(key(stock.id), items.film(stock).clone());
-            film.shape("MPM", "IGI", "MRM");
-            film.setIngredient('M', Material.MAP);
-            film.setIngredient('P', ingredient);
-            film.setIngredient('I', Material.INK_SAC);
-            film.setIngredient('G', Material.GLOWSTONE_DUST);
-            film.setIngredient('R', Material.REDSTONE);
-            Bukkit.addRecipe(film);
-        });
         ShapedRecipe album = new ShapedRecipe(key("studio_album"), items.album().clone());
         album.shape("LSL", "PBP", "LSL");
         album.setIngredient('L', Material.LEATHER);
@@ -241,15 +221,6 @@ final class CameraService implements Listener, AutoCloseable {
         album.setIngredient('P', Material.PAPER);
         album.setIngredient('B', Material.BOOK);
         Bukkit.addRecipe(album);
-        ShapedRecipe room = new ShapedRecipe(key("studio_darkroom"), items.darkroom().clone());
-        room.shape("TRT", "ISI", "CBC");
-        room.setIngredient('T', Material.TINTED_GLASS);
-        room.setIngredient('R', Material.REDSTONE_TORCH);
-        room.setIngredient('I', Material.IRON_INGOT);
-        room.setIngredient('S', Material.SPYGLASS);
-        room.setIngredient('C', Material.COPPER_INGOT);
-        room.setIngredient('B', Material.CAULDRON);
-        Bukkit.addRecipe(room);
         ShapedRecipe remote = new ShapedRecipe(key("studio_remote"), items.remote().clone());
         remote.shape(" B ", "CRC", " I ");
         remote.setIngredient('B', Material.STONE_BUTTON);
@@ -299,9 +270,8 @@ final class CameraService implements Listener, AutoCloseable {
     }
 
     private void discoverRecipes(Player player) {
-        player.discoverRecipes(List.of(cameraRecipe, cinemaRecipe, rollRecipe, key("tripod")));
-        player.discoverRecipes(EMULSIONS.keySet().stream().map(stock -> key(stock.id)).toList());
-        player.discoverRecipes(STUDIO_RECIPES.stream().map(this::key).toList());
+        player.discoverRecipes(List.of(cameraRecipe, cinemaRecipe, key("tripod")));
+        player.discoverRecipes(STUDIO_RECIPES.stream().filter(name -> !name.equals("studio_darkroom")).map(this::key).toList());
         player.discoverRecipes(GLASS.keySet().stream().map(mm -> key("prime_" + mm)).toList());
         player.discoverRecipes(TINTS.keySet().stream().map(this::lensKey).toList());
     }
@@ -325,22 +295,8 @@ final class CameraService implements Listener, AutoCloseable {
         return item;
     }
 
-    private ItemStack rollTemplate() {
-        ItemStack item = items.film().clone();
-        ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName("§e即时相纸");
-        meta.setLore(List.of("§7即时相纸 · 合成预览", "§8合成时自动登记"));
-        meta.setMaxStackSize(1);
-        item.setItemMeta(meta);
-        return item;
-    }
-
     private ItemStack createCameraItem(CameraBody.Model model) {
         return cameraItem(store.createCamera(plugin.settings().cameraDurability(), model), null);
-    }
-
-    ItemStack createRollItem() {
-        return rollItem(store.createRoll(plugin.settings().rollCapacity()), null);
     }
 
     private ItemStack cameraBase(CameraStore.CameraRecord record) {
@@ -456,7 +412,7 @@ final class CameraService implements Listener, AutoCloseable {
                 ? "§6已曝光胶卷" : "§e" + record.stock().label());
         meta.setLore(List.of(
                 "§7已曝光：§f" + record.exposures() + "§7/§f" + record.capacity(),
-                record.exposures() >= record.capacity() ? "§6已用尽" : record.stock() == FilmStock.INSTANT ? "§7拍摄后自动显影" : "§7底片需在暗房冲洗"
+                record.exposures() >= record.capacity() ? "§6已用尽" : "§7旧版纪念物 · 数码机身无需装填"
         ));
         meta.setMaxStackSize(1);
         PersistentDataContainer data = meta.getPersistentDataContainer();
@@ -489,10 +445,7 @@ final class CameraService implements Listener, AutoCloseable {
         }
         boolean cinema = recipe.getKey().equals(cinemaRecipe);
         boolean camera = cinema || recipe.getKey().equals(cameraRecipe);
-        boolean roll = recipe.getKey().equals(rollRecipe);
-        FilmStock selected = EMULSIONS.keySet().stream().filter(stock -> recipe.getKey().equals(key(stock.id)))
-                .findFirst().orElse(null);
-        if (!camera && !roll && selected == null) {
+        if (!camera) {
             return;
         }
         if (!canUse(player) || !Access.CRAFT.require(player)) {
@@ -512,12 +465,10 @@ final class CameraService implements Listener, AutoCloseable {
         if (!(event.getClick() == org.bukkit.event.inventory.ClickType.LEFT
                 || event.getClick() == org.bukkit.event.inventory.ClickType.RIGHT) || !event.getCursor().getType().isAir()) {
             event.setCancelled(true);
-            player.sendMessage("§e请逐件合成相机和胶卷，以完成物品登记。");
+            player.sendMessage("§e请逐件合成相机，以完成物品登记。");
             return;
         }
-        event.setCurrentItem(camera ? createCameraItem(cinema ? CameraBody.Model.MIRA_C : CameraBody.Model.MIRA_01)
-                : roll ? createRollItem()
-                : rollItem(store.createRoll(selected.frames, selected), null));
+        event.setCurrentItem(createCameraItem(cinema ? CameraBody.Model.MIRA_C : CameraBody.Model.MIRA_01));
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
@@ -759,19 +710,9 @@ final class CameraService implements Listener, AutoCloseable {
             if (player.isSneaking()) cancelTimer(player.getUniqueId());
             return;
         }
-        if (player.isSneaking() && (action == Action.LEFT_CLICK_AIR || action == Action.LEFT_CLICK_BLOCK)) {
-            cancelInteraction(event);
-            detachRoll(player, item, validation.record());
-            return;
-        }
         if (player.isSneaking()) {
             cancelInteraction(event);
-            ItemStack offhand = player.getInventory().getItemInOffHand();
-            if (KIND_ROLL.equals(kind(offhand))) {
-                attachRoll(player, item, validation.record(), offhand, 40);
-            } else {
-                openPanel(player);
-            }
+            openPanel(player);
             return;
         }
         if (action == Action.RIGHT_CLICK_AIR || action == Action.RIGHT_CLICK_BLOCK) {
@@ -800,8 +741,8 @@ final class CameraService implements Listener, AutoCloseable {
             event.setUseInteractedBlock(org.bukkit.event.Event.Result.DENY);
             event.setUseItemInHand(org.bukkit.event.Event.Result.ALLOW);
             var camera = validation.record();
-            PhotoProfile look = focus(player, panel.profile(player, items, store.nextStock(camera.id())), player.getEyeLocation(), -1);
-            int frames = store.remainingExposures(camera.id());
+            PhotoProfile look = focus(player, panel.profile(player, items, FilmStock.INSTANT), player.getEyeLocation(), -1);
+            int frames = availableShots(camera);
             int life = camera.maxDamage() - camera.damage();
             if (clientProtocolAvailable(player)) {
                 player.sendPluginMessage(plugin, Protocol.CHANNEL, Protocol.viewfinder(look.optics().mm()));
@@ -809,7 +750,7 @@ final class CameraService implements Listener, AutoCloseable {
             } else {
                 player.sendActionBar(net.kyori.adventure.text.Component.text(look.optics().summary() + " / "
                         + look.settings().focusLabel() + " " + look.settings().kelvin() + "K " + look.exposure()
-                        + " / " + look.stock().title + " · " + look.lens().title + "  " + frames + " 张 · 耐久 " + life
+                        + " / " + look.lens().title + "  " + frames + " 张 · 耐久 " + life
                         + " · 再点一次拍摄"));
             }
             rear.remove(player.getUniqueId());
@@ -912,12 +853,12 @@ final class CameraService implements Listener, AutoCloseable {
         var look = adjustProfile(player, camera, aim, request, null);
         if (look == null) return;
         aiming.put(id, new AimSession(camera.id(), camera.revision(), aim.startedAt(), look.settings().distance(), true));
-        sendStatus(player, camera, look, store.remainingExposures(camera.id()));
+        sendStatus(player, camera, look, availableShots(camera));
     }
 
     private PhotoProfile adjustProfile(Player player, CameraStore.CameraRecord camera, AimSession aim,
                                        Protocol.DialStep request, Integer rearSession) {
-        var stock = store.nextStock(camera.id());
+        var stock = FilmStock.INSTANT;
         var before = panel.profile(player, items, stock);
         if (!panel.turn(player, items, stock, request.dial().id, request.step(), rearSession)) return null;
         int locked = before.settings().focus() == CaptureSettings.Focus.AFS ? aim.distance() : -1;
@@ -944,7 +885,7 @@ final class CameraService implements Listener, AutoCloseable {
             if (terminal || opening) panel.notice(player, request.session(), Protocol.RearHint.UNAVAILABLE);
             return;
         }
-        // 续期不占拨盘限频；装卷与快门各消费一次会话，不能被前一次调参拦下。
+        // 续期不占拨盘限频；器材与快门各消费一次会话，不能被前一次调参拦下。
         boolean refresh = action == Protocol.RearAction.REFRESH;
         if (refresh && System.currentTimeMillis() - session.aim().startedAt() < 10_000L) return;
         if (opening && !controlReady(lastControl, player, 150)) {
@@ -990,7 +931,7 @@ final class CameraService implements Listener, AutoCloseable {
             aiming.remove(id);
             look = studioProfile(player, camera.id());
         } else if (refresh) {
-            var profile = panel.profile(player, items, store.nextStock(camera.id()));
+            var profile = panel.profile(player, items, FilmStock.INSTANT);
             look = focus(player, profile, player.getEyeLocation(), session.aim().distance());
         } else {
             look = adjustProfile(player, camera, session.aim(), request.change(), request.session());
@@ -998,7 +939,7 @@ final class CameraService implements Listener, AutoCloseable {
         }
         var aim = new AimSession(camera.id(), camera.revision(), System.currentTimeMillis(), look.settings().distance(), true);
         rear.put(id, new RearSession(request.session(), request.slot(), aim));
-        var status = new Protocol.CameraStatus(look, store.remainingExposures(camera.id()),
+        var status = new Protocol.CameraStatus(look, availableShots(camera),
                 camera.maxDamage() - camera.damage(), camera.maxDamage());
         player.sendPluginMessage(plugin, Protocol.CHANNEL, new Protocol.RearState(request.session(), status, panel.state(player)).encode());
         if (opening) {
@@ -1029,7 +970,7 @@ final class CameraService implements Listener, AutoCloseable {
     }
 
     private void showPanel(Player player, CameraStore.CameraRecord camera, Integer rearSession) {
-        panel.open(player, items, camera, store.remainingExposures(camera.id()), store.nextStock(camera.id()), rearSession);
+        panel.open(player, items, camera, availableShots(camera), FilmStock.INSTANT, rearSession);
     }
 
     boolean usingRear(Player player) {
@@ -1135,8 +1076,6 @@ final class CameraService implements Listener, AutoCloseable {
             return;
         }
         switch (action) {
-            case LOAD -> studio.selectRoll(player, expected);
-            case UNLOAD -> detachRoll(player, held, expected);
             case SHOOT, GROUP -> {
                 if (!cameraReady(player, expected)) return;
                 boolean group = action == CameraPanel.Action.GROUP;
@@ -1169,27 +1108,14 @@ final class CameraService implements Listener, AutoCloseable {
         startTimer(player, check.record(), false, null, true, locked);
     }
 
-    void loadFromSlot(Player player, CameraStore.CameraRecord expected, int slot) {
-        ItemStack held = player.getInventory().getItemInMainHand();
-        var check = validateCamera(held);
-        ItemStack roll = player.getInventory().getItem(slot);
-        if (!check.valid() || !check.record().equals(expected) || !isRoll(roll)) {
-            player.sendMessage("§e相机或胶卷已变更，请重新选择。");
-            return;
-        }
-        attachRoll(player, held, expected, roll, slot);
-    }
-
-    boolean isRoll(ItemStack item) { return KIND_ROLL.equals(kind(item)); }
-
     Optional<PhotoProfile> heldSettings(Player player) {
         var check = validateCamera(player.getInventory().getItemInMainHand());
         if (!check.valid()) return Optional.empty();
-        return Optional.of(panel.profile(player, items, store.nextStock(check.record().id())));
+        return Optional.of(panel.profile(player, items, FilmStock.INSTANT));
     }
 
     PhotoProfile studioProfile(Player player, UUID camera) {
-        return focus(player, panel.profile(player, items, store.nextStock(camera)), player.getEyeLocation(), -1);
+        return focus(player, panel.profile(player, items, FilmStock.INSTANT), player.getEyeLocation(), -1);
     }
 
     boolean equipped(Player player, PhotoProfile profile) {
@@ -1208,8 +1134,8 @@ final class CameraService implements Listener, AutoCloseable {
         }
         var camera = check.record();
         if (!cameraReady(player, camera, mode.prints())) return;
-        if (store.remainingExposures(camera.id()) < mode.prints() || camera.maxDamage() - camera.damage() < mode.prints()) {
-            player.sendMessage("§e余片或耐久不足，需要至少 " + mode.prints() + " 张与对应耐久。");
+        if (availableShots(camera) < mode.prints() || camera.maxDamage() - camera.damage() < mode.prints()) {
+            player.sendMessage("§e电量、卡位或耐久不足，需要至少 " + mode.prints() + " 张与对应耐久。");
             return;
         }
         aiming.remove(player.getUniqueId());
@@ -1226,7 +1152,7 @@ final class CameraService implements Listener, AutoCloseable {
         if (!cameraReady(player, check.record())) return;
         aiming.remove(player.getUniqueId());
         plugin.requestServerCapture(player, check.record(), focus(player, panel.profile(player, items,
-                store.nextStock(check.record().id())), anchor, -1), anchor, stand);
+                FilmStock.INSTANT), anchor, -1), anchor, stand);
     }
 
     private boolean groupEnabled() {
@@ -1264,62 +1190,12 @@ final class CameraService implements Listener, AutoCloseable {
             player.sendMessage("§e" + problem + " · /minemories camera");
             return false;
         }
-        if (store.remainingExposures(camera.id()) < 1) {
-            player.sendMessage("§e请先装卷 · 潜行使用相机打开机背，或用模组 R 键。");
-            return false;
-        }
         return true;
     }
 
-    private void attachRoll(Player player, ItemStack cameraItem, CameraStore.CameraRecord camera,
-                            ItemStack rollItem, int slot) {
-        if (!Access.FILM.require(player)) return;
-        if (rollItem.getAmount() != 1) {
-            player.sendMessage("§e请勿堆叠胶卷。");
-            return;
-        }
-        RollValidation roll = validateRoll(rollItem);
-        if (!roll.valid()) {
-            if (roll.unavailable()) player.sendMessage(roll.message());
-            else invalidateRoll(player, rollItem, roll.duplicate(), roll.message(), slot);
-            return;
-        }
-        if (roll.record().exposures() >= roll.record().capacity()) {
-            if (store.destroyRoll(roll.record().id(), roll.record().revision())) {
-                player.getInventory().setItem(slot, null);
-                player.getWorld().playSound(player.getLocation(), Sound.ENTITY_ITEM_BREAK, 0.9f, 0.9f);
-                player.sendMessage("§e已移除用尽的胶卷。");
-            } else {
-                player.sendMessage("§c暂时无法移除用尽的胶卷。");
-            }
-            return;
-        }
-        CameraStore.Attachment attachment = store.attach(camera.id(), camera.revision(),
-                roll.record().id(), roll.record().revision(), plugin.settings().cameraRollSlots());
-        if (!attachment.success()) {
-            player.sendMessage("§c" + attachment.message());
-            return;
-        }
-        player.getInventory().setItem(slot, null);
-        player.getInventory().setItemInMainHand(cameraItem(attachment.camera(), cameraItem));
-        player.playSound(player.getLocation(), Sound.BLOCK_BARREL_CLOSE, 0.8f, 1.4f);
-        player.sendMessage("§a装卷完成 · " + attachment.roll().exposures() + "/"
-                + attachment.roll().capacity() + " 张已曝光。");
-    }
-
-    private void detachRoll(Player player, ItemStack cameraItem, CameraStore.CameraRecord camera) {
-        if (!Access.FILM.require(player)) return;
-        CameraStore.Attachment attachment = store.detach(camera.id(), camera.revision());
-        if (!attachment.success()) {
-            player.sendMessage("§e" + attachment.message());
-            return;
-        }
-        player.getInventory().setItemInMainHand(cameraItem(attachment.camera(), cameraItem));
-        ItemStack roll = rollItem(attachment.roll(), null);
-        Map<Integer, ItemStack> remaining = player.getInventory().addItem(roll);
-        remaining.values().forEach(value -> player.getWorld().dropItemNaturally(player.getLocation(), value));
-        player.playSound(player.getLocation(), Sound.BLOCK_BARREL_OPEN, 0.8f, 1.4f);
-        player.sendMessage("§a胶卷已取出。");
+    private int availableShots(CameraStore.CameraRecord camera) {
+        int life = Math.max(0, camera.maxDamage() - camera.damage());
+        return plugin.settings().bodyResources() ? Math.min(life, Math.min(camera.body().charge(), camera.body().free())) : life;
     }
 
     void fireShutter(Player player) {
@@ -1435,7 +1311,7 @@ final class CameraService implements Listener, AutoCloseable {
                             && check.record().revision() == camera.revision()) {
                         if (anchor == null) expose(player, check.record(), clientShutter, locked, rearId);
                         else plugin.requestServerCapture(player, check.record(), focus(player, panel.profile(player, items,
-                                store.nextStock(camera.id())), anchor, -1), anchor, null);
+                                FilmStock.INSTANT), anchor, -1), anchor, null);
                     } else player.sendMessage("§e相机已更换，倒计时取消。");
                     return;
                 }
@@ -1454,11 +1330,11 @@ final class CameraService implements Listener, AutoCloseable {
 
     /** 依照拍摄模式和客户端监听的通道，在代拍与客户端取景之间选择。 */
     private void expose(Player player, CameraStore.CameraRecord camera, boolean clientShutter, int locked, int rearId) {
-        PhotoProfile profile = focus(player, panel.profile(player, items, store.nextStock(camera.id())), player.getEyeLocation(), locked);
+        PhotoProfile profile = focus(player, panel.profile(player, items, FilmStock.INSTANT), player.getEyeLocation(), locked);
         if (!cameraReady(player, camera)) {
             return;
         }
-        int remainingExposures = store.remainingExposures(camera.id());
+        int remainingExposures = availableShots(camera);
         // 有效的协议 6 快门本身就说明客户端支持该载荷；松手时仍按监听通道回退。
         boolean clientAvailable = clientShutter || clientProtocolAvailable(player);
         if (plugin.settings().forceServerRenderer()
@@ -1529,7 +1405,7 @@ final class CameraService implements Listener, AutoCloseable {
         if (!canUse(player) || !Access.CAMERA.require(player) || !Access.SHOOT.require(player)) return Optional.empty();
         int unbreaking = held.getEnchantmentLevel(Enchantment.UNBREAKING);
         boolean consumeDurability = unbreaking < 1 || ThreadLocalRandom.current().nextInt(unbreaking + 1) == 0;
-        CameraStore.ShotResult shot = store.reserveShot(cameraId, cameraRevision, consumeDurability, plugin.settings().bodyResources());
+        CameraStore.ShotResult shot = store.reserveDigital(cameraId, cameraRevision, consumeDurability, plugin.settings().bodyResources());
         if (!shot.success()) {
             player.sendMessage("§c" + shot.message());
             return Optional.empty();
@@ -1539,12 +1415,8 @@ final class CameraService implements Listener, AutoCloseable {
             var body = shot.camera().body();
             if (body.free() <= 2 || body.charge() <= 2) player.sendMessage("§e" + body.summary() + " · 器材面板 → 机身");
         }
-        if (shot.rollConsumed()) {
-            player.getWorld().playSound(player.getLocation(), Sound.ENTITY_ITEM_BREAK, 0.9f, 1.15f);
-            player.sendMessage("§6当前胶卷已用尽。");
-        }
         challenges.record(player, player.getLocation(), shot.photoId());
-        return Optional.of(new CaptureReservation(shot.photoId(), shot.camera().id(), shot.roll().id(), shot.roll().stock()));
+        return Optional.of(new CaptureReservation(shot.photoId(), shot.camera().id(), FilmStock.INSTANT));
     }
 
     CameraStore.ShotInfo shotInfo(Player player, Location origin, PhotoProfile profile, boolean server) {
@@ -1564,12 +1436,7 @@ final class CameraService implements Listener, AutoCloseable {
             return false;
         }
         try {
-            ItemStack print;
-            if (stock == FilmStock.INSTANT) {
-                print = createPrint(world, photoId, pixels, playerName, caption, false, info);
-            } else {
-                print = studio.negative(new CameraStore.Negative(photoId, pixels, playerName, itemTitle(caption), stock), info);
-            }
+            ItemStack print = createPrint(world, photoId, pixels, playerName, caption, false, info);
             if (!online) return world.dropItemNaturally(origin, print).isValid();
             for (ItemStack extra : player.getInventory().addItem(print).values()) {
                 if (!player.getWorld().dropItemNaturally(player.getLocation(), extra).isValid()) return false;
@@ -1608,16 +1475,16 @@ final class CameraService implements Listener, AutoCloseable {
     ItemStack createPrint(org.bukkit.World world, UUID photoId, byte[] pixels, String playerName,
                           String caption, boolean fromNegative, CameraStore.ShotInfo info) {
         MapView map = Bukkit.createMap(world);
-        installRenderer(map, pixels, true);
+        installRenderer(map, pixels, false);
         ItemStack item = new ItemStack(Material.FILLED_MAP);
         MapMeta meta = (MapMeta) item.getItemMeta();
         meta.setMapView(map);
         meta.setDisplayName("§f" + itemTitle(caption));
         meta.setLore(List.of("§6" + plugin.settings().serverName(), "§7摄影 · §f" + playerName,
-                "§8可用制图台和空地图加印赠友", "§7显影时也能用 /minemories gift 玩家名 赠送"));
+                "§8可用制图台和空地图加印赠友", "§7可用 /minemories gift 玩家名 赠送"));
         item.setItemMeta(meta);
         if (fromNegative) {
-            if (!store.develop(photoId, map.getId())) throw new IllegalStateException("底片已冲洗");
+            if (!store.develop(photoId, map.getId())) throw new IllegalStateException("旧片已取回");
         } else store.savePrint(photoId, map.getId(), pixels, 1, 0, 0, info);
         return item;
     }
@@ -2080,7 +1947,7 @@ final class CameraService implements Listener, AutoCloseable {
         ItemMeta meta = CameraItems.apply(items.broken(), item).getItemMeta();
         meta.setDisplayName(duplicate ? "§4重复的相机" : "§4异常相机");
         meta.setLore(List.of("§c物品已永久锁定", "§7" + reason,
-                "§8无法修复或使用胶卷"));
+                "§8无法修复或拍照"));
         meta.getPersistentDataContainer().set(kindKey, PersistentDataType.STRING, KIND_BROKEN_CAMERA);
         meta.getPersistentDataContainer().remove(signatureKey);
         if (meta instanceof Damageable damageable) {
@@ -2178,7 +2045,7 @@ final class CameraService implements Listener, AutoCloseable {
 
     void give(Player player, CameraBody.Model model, int amount) {
         for (int index = 0; index < amount; index++) {
-            ItemStack item = model == null ? createRollItem() : createCameraItem(model);
+            ItemStack item = createCameraItem(model);
             Map<Integer, ItemStack> remaining = player.getInventory().addItem(item);
             remaining.values().forEach(value -> player.getWorld().dropItemNaturally(player.getLocation(), value));
         }
@@ -2213,7 +2080,7 @@ final class CameraService implements Listener, AutoCloseable {
     }
 
     /** 关联本次曝光和物品身份；与稍后创建的 Minecraft 地图编号不同。 */
-    record CaptureReservation(UUID photoId, UUID cameraId, UUID rollId, FilmStock stock) {
+    record CaptureReservation(UUID photoId, UUID cameraId, FilmStock stock) {
     }
 
     record CaptureSession(UUID playerId, UUID cameraId, long cameraRevision, long expiresAt, CameraStore.ShotInfo info) {

@@ -184,7 +184,7 @@ public final class CameraAimController {
         trackCamera(client);
         boolean sneaking = client.player.isShiftKeyDown() || client.options.keyShift.isDown();
         if (CaptureManager.busy() || opening.use(NetworkBridge.serverAvailable(), sneaking)) return true;
-        // 先潜行再右键才交给 Paper 装卷、打开器材或取消倒计时。
+        // 先潜行再右键才交给 Paper 打开器材或取消倒计时。
         cancelOpening();
         return false;
     }

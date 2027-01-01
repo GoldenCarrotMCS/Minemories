@@ -118,10 +118,9 @@ final class Studio implements Listener {
         menu.button(4, icon(Material.MAP, "分区放大", "无需模组 · 选择母图局部"), () -> cameras.viewer.view(player, true));
         menu.button(6, icon(Material.PAINTING, "墙贴尺寸", "无需展示框 · 潜行右键实墙", "空手潜行右键取回"),
                 () -> cameras.wall.configure(player, new String[]{"size"}));
-        menu.button(10, icon(items.camera(), "相机面板", "主手持相机，选择胶卷与拍摄参数"), () -> cameras.openPanel(player));
+        menu.button(10, icon(items.camera(), "相机面板", "主手持相机，管理电池、存储卡和拍摄参数"), () -> cameras.openPanel(player));
         menu.button(12, icon(items.album(), "摄影相册", "主手持相册，收藏或取出照片"), () -> album(player));
-        menu.button(14, icon(items.darkroom(), "暗房指南", "放置暗房工作台后，与设备交互", "冲洗底片或将照片放大为壁画"),
-                () -> player.sendMessage("§7在暗房工作台选择底片，消耗 1 张普通纸冲洗。放大照片需消耗原片与 4、9 或 16 张普通纸。"));
+        menu.button(14, icon(Material.PAPER, "照片打印", "放大照片或取回旧版照片"), () -> prints(player));
         menu.button(16, icon(items.remote(), "无线快门", "先与已放置的三脚架配对", "携带快门，主手持相机，仅在游戏内交付"), () -> shutter(player));
         menu.button(18, icon(Material.EMERALD, "每周主题", "完成环境主题拍摄领取奖励", "查看进度与领取绿宝石"),
                 () -> cameras.challenges.open(player));
@@ -162,7 +161,7 @@ final class Studio implements Listener {
                     type + " · 原片 #" + data.originalMap()));
             menu.inventory.setItem(14, icon(cameras.items().camera(), "快门参数", p.optics().summary(),
                     p.settings().focusLabel() + " · 测光：" + p.settings().meter().label, p.exposure() + " · " + p.settings().kelvin() + " K"));
-            menu.inventory.setItem(16, icon(cameras.items().film(p.stock()), p.stock().label(), "滤镜 · " + p.lens().title,
+            menu.inventory.setItem(16, icon(Material.DAYLIGHT_DETECTOR, "成像参数", "滤镜 · " + p.lens().title,
                     "快门记录不包含拍后调整"));
             var lens = p.optics();
             var range = lens.depthRange(p.settings().meters());
@@ -202,11 +201,6 @@ final class Studio implements Listener {
         if (index == 0) menu.inventory.setItem(13, icon(Material.BARRIER, "背包内没有符合条件的单件物品"));
         menu.button(40, icon(Material.ARROW, "返回摄影中心"), () -> home(player));
         player.openInventory(menu.inventory);
-    }
-
-    void selectRoll(Player player, CameraStore.CameraRecord camera) {
-        if (!Access.FILM.require(player)) return;
-        select(player, Access.FILM, "装卷 · 选择胶卷", cameras::isRoll, slot -> cameras.loadFromSlot(player, camera, slot));
     }
 
     private static UUID id(ItemStack item, NamespacedKey key) {
@@ -299,14 +293,6 @@ final class Studio implements Listener {
         return cameras.print(item).filter(print -> print.gridSize() == 1).isPresent();
     }
 
-    ItemStack negative(CameraStore.Negative film, CameraStore.ShotInfo info) {
-        ItemStack item = icon(cameras.items().negative(), "待冲洗底片 · " + film.stock().title,
-                "§f" + film.caption(), "§7摄影：" + film.author(), "§7在暗房工作台使用 1 张普通纸冲洗");
-        item.editMeta(meta -> meta.getPersistentDataContainer().set(negativeKey, PersistentDataType.STRING, film.id().toString()));
-        store.saveNegative(film, info);
-        return item;
-    }
-
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void interact(FurnitureInteractEvent event) {
         if (event.hand() != InteractionHand.MAIN_HAND) return;
@@ -320,7 +306,7 @@ final class Studio implements Listener {
         if (type.equals("minemories:tripod")) tripod(player, furniture);
         else if (lamp(type) != null) lighting(player, furniture, lamp(type));
         else if (type.equals("minemories:studio_wall")) wall(player, furniture);
-        else darkroom(player, furniture);
+        else prints(player);
     }
 
     private boolean near(Player player, BukkitFurniture device) {
@@ -330,25 +316,25 @@ final class Studio implements Listener {
         return false;
     }
 
-    private void darkroom(Player player, BukkitFurniture device) {
-        Menu menu = new Menu(27, "暗房 · 冲洗与放大");
-        menu.button(10, icon(cameras.items().negative(), "冲洗底片", "消耗所选底片与 1 张普通纸"), () -> {
-            if (near(player, device)) select(player, Access.DEVELOP, "冲洗 · 选择底片",
+    private void prints(Player player) {
+        Menu menu = new Menu(27, "照片打印");
+        menu.button(10, icon(Material.CHEST, "旧片取回", "将背包里的旧片一次性转为照片，免费"), () -> {
+            select(player, Access.DEVELOP, "取回 · 选择旧片",
                     item -> CameraItems.matches(item, cameras.items().negative()) && id(item, negativeKey) != null,
-                    slot -> process(player, device, slot, 1));
+                    slot -> process(player, slot, 1));
         });
         for (int size : List.of(2, 3, 4)) {
             menu.button(11 + size, icon(Material.ITEM_FRAME, "放大 · " + size + " × " + size,
                     "消耗所选照片与 " + size * size + " 张普通纸", "原片不退还，建议先加印"), () -> {
-                if (near(player, device)) select(player, Access.ENLARGE, "放大 · 选择将被消耗的照片", this::original, slot -> {
+                select(player, Access.ENLARGE, "放大 · 选择将被消耗的照片", this::original, slot -> {
                     ItemStack source = player.getInventory().getItem(slot).clone();
                     Menu confirm = new Menu(Access.ENLARGE, 27, "确认放大 · " + size + " × " + size);
                     confirm.inventory.setItem(13, source.clone());
                     confirm.button(11, icon(Material.RED_DYE, "取消"), () -> {
-                        if (near(player, device)) darkroom(player, device);
+                        prints(player);
                     });
                     confirm.button(15, icon(Material.LIME_DYE, "确认消耗原片", "同时消耗 " + size * size + " 张普通纸"), () -> {
-                        if (source.equals(player.getInventory().getItem(slot))) process(player, device, slot, size);
+                        if (source.equals(player.getInventory().getItem(slot))) process(player, slot, size);
                         else player.sendMessage("§e所选照片已变更，请重新选择。");
                     });
                     player.openInventory(confirm.inventory);
@@ -358,12 +344,11 @@ final class Studio implements Listener {
         player.openInventory(menu.inventory);
     }
 
-    private void process(Player player, BukkitFurniture device, int slot, int size) {
+    private void process(Player player, int slot, int size) {
         if (!(size == 1 ? Access.DEVELOP : Access.ENLARGE).require(player)) return;
-        if (!near(player, device)) return;
         var inv = player.getInventory();
         ItemStack source = inv.getItem(slot);
-        int cost = size * size;
+        int cost = size == 1 ? 0 : size * size;
         Map<Integer, ItemStack> changes = new HashMap<>();
         ItemStack[] storage = inv.getStorageContents();
         for (int i = 0; i < storage.length && cost > 0; i++) {
@@ -383,14 +368,14 @@ final class Studio implements Listener {
             UUID key = id(source, negativeKey);
             var film = key == null ? null : store.negative(key).orElse(null);
             if (film == null) {
-                player.sendMessage("§e底片不存在或已冲洗。");
+                player.sendMessage("§e旧片不存在或已取回。");
                 return;
             }
             ItemStack photo = cameras.createPrint(player.getWorld(), key, film.pixels(), film.author(), film.caption(), true, null);
             inv.setItem(slot, photo);
             changes.forEach(inv::setItem);
-            player.playSound(player.getLocation(), Sound.BLOCK_BREWING_STAND_BREW, 0.6f, 1.1f);
-            player.sendMessage("§a冲洗完成。照片已放回底片原位，正在显影。");
+            player.playSound(player.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, 0.6f, 1.1f);
+            player.sendMessage("§a已取回旧片，照片放在原物品栏位。");
         } else {
             cameras.enlarge(player, source, size, () -> {
                 inv.setItem(slot, null);
@@ -422,7 +407,7 @@ final class Studio implements Listener {
                 case HDR -> "−2 / 0 / +2 EV · 请保持画面稳定";
             };
             menu.button(11 + mode.ordinal(), icon(items.gear(Gear.DRIVE), mode.label, hint,
-                    mode.frames + " 帧 · 消耗 " + mode.prints() + " 张 · 输出 " + mode.prints() + " 张相纸或底片"),
+                    mode.frames + " 帧 · 消耗 " + mode.prints() + " 张 · 输出 " + mode.prints() + " 张照片"),
                     () -> cameras.fireStudio(player, mode, power));
         }
         long wait = recharge.getOrDefault(id, 0L) - System.currentTimeMillis();

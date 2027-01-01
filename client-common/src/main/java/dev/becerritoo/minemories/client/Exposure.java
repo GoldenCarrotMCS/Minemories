@@ -137,7 +137,7 @@ final class Exposure {
         return true;
     }
 
-    private static float valueOf(float code) {
+    static float valueOf(float code) {
         return code <= 10.31475f ? code / (255 * 12.92f) : (float) Math.pow((code / 255.0 + .055) / 1.055, 2.4);
     }
     record Result(Shot shot, int frames, long millis, short[] linear, int white, byte[] samples) {

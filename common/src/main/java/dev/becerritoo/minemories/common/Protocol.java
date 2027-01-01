@@ -85,6 +85,32 @@ public final class Protocol {
     public static final int REAR_NOTICE = 21;
     public static final int PRINT_REQUEST = 22;
     public static final int BODY_STATE = 23;
+    public static final int LOCAL_SAVE = 61;
+
+    /** 本地保存只传一次性拍摄令牌，不发送图像、路径、坐标或说明。 */
+    public static byte[] encodeLocalSave(String token) {
+        try {
+            var bytes = new ByteArrayOutputStream();
+            try (var out = new DataOutputStream(bytes)) {
+                out.writeByte(VERSION);
+                out.writeByte(LOCAL_SAVE);
+                writeString(out, token);
+            }
+            return requirePacketSize(bytes.toByteArray());
+        } catch (IOException impossible) { throw new IllegalStateException(impossible); }
+    }
+
+    public static String decodeLocalSave(byte[] payload) throws ProtocolException {
+        try (var in = new DataInputStream(new ByteArrayInputStream(payload))) {
+            requireHeader(in, LOCAL_SAVE);
+            String token = readString(in);
+            requireFullyRead(in);
+            if (token.isBlank()) throw new IllegalArgumentException();
+            return token;
+        } catch (IOException | IllegalArgumentException invalid) {
+            throw new ProtocolException("无效的本地拍摄凭据", invalid);
+        }
+    }
 
     /** 单独发送，旧客户端可忽略，保持原协议 6 背屏状态长度。 */
     public record BodyState(int session, CameraBody body, boolean enabled) {
@@ -110,9 +136,9 @@ public final class Protocol {
     /** 可选的背屏反馈。只传枚举，不接受服务端提供的任意界面文字。 */
     public enum RearHint {
         NO_LENS("只有内置 35 mm，请先携带其他镜头"), NO_FILTER("请先在背包中放入滤镜"),
-        OFFHAND("副手滤镜优先，请先取下"), FIXED_ISO("当前胶卷的感光度固定"),
+        OFFHAND("副手滤镜优先，请先取下"), FIXED_ISO("旧版相机感光度固定"),
         BUSY("调节过快，请稍后再试"), RESUME("返回取景"), READY("背屏就绪"), SHOOTING("已接受快门"),
-        SNEAK("请先松开潜行再拍摄"), UNAVAILABLE("相机不可用，请检查装卷、耐久和权限"),
+        SNEAK("请先松开潜行再拍摄"), UNAVAILABLE("相机不可用，请检查电量、卡位、耐久和权限"),
         EXPIRED("取景已失效，请重新拿起相机");
         public final String text;
         RearHint(String text) { this.text = text; }

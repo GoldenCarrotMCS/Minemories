@@ -49,6 +49,37 @@ jobs:
           set -o pipefail
           xvfb-run -a ./gradlew clean test release -PverifyPhotoTransfer --stacktrace 2>&1 | tee "$RUNNER_TEMP/build.log"
 
+      - name: 使用 tifffile 和 LibRaw 解码 MIRA Linear DNG
+        shell: bash
+        run: |
+          python3 -m venv "$RUNNER_TEMP/dng"
+          source "$RUNNER_TEMP/dng/bin/activate"
+          pip install --only-binary=:all: tifffile rawpy numpy
+          mkdir -p build/review
+          cp fabric/build/verification/*.dng build/review/
+          python3 - <<'PY'
+          import numpy as np, tifffile, rawpy
+          y,x = np.indices((128,256))
+          for mode in ('single','multi'):
+              name = f'build/review/{mode}.dng'
+              with tifffile.TiffFile(name) as tif:
+                  page = tif.pages[0]
+                  assert page.photometric == 34892 and page.bitspersample == 16
+                  assert page.tags[274].value == 1 and page.tags[50706].value == bytes([1,4,0,0])
+                  data = page.asarray()
+                  assert data.dtype == np.uint16 and data.shape == (128,256,3)
+                  if mode == 'single':
+                      v = np.stack((x, y*2, 255-x),axis=2)/255.
+                      expected = np.rint(np.where(v<=0.04045,v/12.92,((v+.055)/1.055)**2.4)*65535)
+                      assert abs(data-expected).max() <= 1
+                  else:
+                      assert np.array_equal(data, np.stack((x*257,y*513,x*0+12288),axis=2))
+              with rawpy.imread(name) as raw:
+                  result = raw.postprocess(output_bps=16, no_auto_bright=True, use_camera_wb=True)
+                  assert result.shape == (128,256,3) and result.max() > result.min()
+                  print(f"::notice title=MIRA {mode}::LibRaw {rawpy.libraw_version} · {result.shape} · RGB16 OK")
+          PY
+
       - name: 标出失败的测试与编译位置
         if: failure()
         shell: bash

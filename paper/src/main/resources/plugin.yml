@@ -14,7 +14,7 @@ commands:
     usage: /minemories help
 permissions:
   minemories.use:
-    description: 允许使用摄影器材、暗房、相册和照片题赠。
+    description: 允许使用摄影器材、打印、相册和照片题赠。
     default: true
   minemories.admin:
     description: 允许查询状态、重载配置、管理封禁、核实发奖和发放器材。
@@ -46,13 +46,13 @@ permissions:
     description: 使用相机和背屏
     default: true
   minemories.camera.craft:
-    description: 合成登记相机和胶卷
+    description: 合成登记相机
     default: true
   minemories.camera.body:
     description: 维护升级机身与修理
     default: true
   minemories.camera.film:
-    description: 装卸胶卷
+    description: 旧版兼容节点，数码拍摄无需此权限
     default: true
   minemories.photo.shoot:
     description: 曝光拍摄
@@ -67,7 +67,7 @@ permissions:
     description: 题赠
     default: true
   minemories.darkroom.develop:
-    description: 冲洗底片
+    description: 取回旧版照片
     default: true
   minemories.darkroom.enlarge:
     description: 放大照片

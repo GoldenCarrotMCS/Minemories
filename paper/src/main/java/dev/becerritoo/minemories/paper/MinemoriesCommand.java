@@ -127,7 +127,7 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
         if (plugin.cameras() != null) {
             CameraStore.Stats stats = plugin.cameras().stats();
             sender.sendMessage("§7相机服务：§a已启用§7 · 相机：§f" + stats.cameras()
-                    + "§7 · 胶卷：§f" + stats.rolls() + "§7 · 照片：§f" + stats.photos());
+                    + "§7 · 照片：§f" + stats.photos());
         } else {
             sender.sendMessage("§7相机服务：§c已停用");
         }
@@ -139,7 +139,7 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
             return;
         }
         if (args.length < 3 || args.length > 4) {
-            sender.sendMessage("§e用法： /minemories give <玩家> <camera|cinema|roll> [数量]");
+            sender.sendMessage("§e用法： /minemories give <玩家> <camera|cinema> [数量]");
             return;
         }
         var player = Bukkit.getPlayerExact(args[1]);
@@ -152,10 +152,8 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
             model = CameraBody.Model.MIRA_01;
         } else if (args[2].equalsIgnoreCase("cinema")) {
             model = CameraBody.Model.MIRA_C;
-        } else if (args[2].equalsIgnoreCase("roll") || args[2].equalsIgnoreCase("rollo")) {
-            model = null;
         } else {
-            sender.sendMessage("§c类型应为 camera、cinema 或 roll。");
+            sender.sendMessage("§c类型应为 camera 或 cinema。");
             return;
         }
         int amount = 1;
@@ -169,7 +167,7 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
             }
         }
         plugin.cameras().give(player, model, amount);
-        sender.sendMessage("§a已向 " + player.getName() + " 发放 " + amount + (model == null ? " 卷即时相纸。" : " 台 " + model.title + "。"));
+        sender.sendMessage("§a已向 " + player.getName() + " 发放 " + amount + " 台 " + model.title + "。");
     }
 
     private void changeBan(CommandSender sender, boolean ban, String[] args) {
@@ -258,7 +256,7 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
         }
         if (args.length == 3 && args[0].equalsIgnoreCase("give")) {
             String prefix = args[2].toLowerCase(Locale.ROOT);
-            return List.of("camera", "cinema", "roll").stream().filter(value -> value.startsWith(prefix)).toList();
+            return List.of("camera", "cinema").stream().filter(value -> value.startsWith(prefix)).toList();
         }
         return List.of();
     }

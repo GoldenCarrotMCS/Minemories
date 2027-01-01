@@ -84,7 +84,7 @@ public final class Viewfinder {
         int fx = shot == null ? cx : x + (int) Math.round((fw - 1) * shot.u());
         int fy = shot == null ? cy : y + (int) Math.round((fh - 1) * shot.v());
         corners(fx - size, fy - size, size * 2 + 1, size * 2 + 1, size / 2,
-                focus.measured() == 0 ? WHITE : sharp ? MINT : GOLD);
+                rear != null ? (sharp ? MINT : 0xffff4545) : focus.measured() == 0 ? WHITE : sharp ? MINT : GOLD);
         rect(fx, fy, 1, 1, WHITE);
         var state = CameraAimController.dialState();
         boolean editing = CameraAimController.editing() && profile != null && state != null;
@@ -117,7 +117,7 @@ public final class Viewfinder {
         String format = switch (aspect) { case 0 -> "124:112"; case 1 -> "1:1"; default -> "FULL"; };
         label("B  " + format, 6, 25, DIM);
         if (status != null) {
-            String film = profile.stock().title + "  /  " + status.frames();
+            String film = "MIRA  /  " + status.frames();
             int width = Math.max(94, font.width(film) + 14);
             rect(w - width - 6, 6, width, 31, GLASS);
             rect(w - 8, 6, 2, 31, status.frames() <= 3 ? WARN : MINT);

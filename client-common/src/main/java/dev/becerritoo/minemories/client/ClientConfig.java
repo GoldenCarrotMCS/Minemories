@@ -20,6 +20,17 @@ public final class ClientConfig {
     public int configVersion = 4;
     public boolean cleanHud = true;
     public boolean includeCoordinates = false;
+    public enum LocalFormat {
+        BOTH("RAW+PNG"), PNG("PNG"), DNG("DNG");
+        final String label;
+        LocalFormat(String label) { this.label = label; }
+    }
+    public LocalFormat localFormat = LocalFormat.BOTH;
+    LocalFormat cycleFormat() {
+        localFormat = LocalFormat.values()[(localFormat.ordinal() + 1) % LocalFormat.values().length];
+        save();
+        return localFormat;
+    }
     public boolean saveLocalCopy = true;
     CaptureOrientation cameraOrientation = CaptureOrientation.AUTO;
     PhotoCaptureMode photoCaptureMode = PhotoCaptureMode.AUTO;
@@ -74,6 +85,7 @@ public final class ClientConfig {
             }
             boolean migrated = loaded.configVersion < 4;
             loaded.normalize();
+            if (loaded.localFormat == null) loaded.localFormat = LocalFormat.BOTH;
             loaded.savePath = path;
             if (migrated) loaded.save();
             return loaded;

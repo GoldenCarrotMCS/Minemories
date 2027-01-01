@@ -91,12 +91,12 @@ final class ServerCaptureService implements AutoCloseable {
             return;
         }
         if (pending.anchor() != null && !cameras.validTripod(player, pending.anchor(), pending.stand())) {
-            finishFailure(pending, "合影机位或器材已失效，未扣胶卷。");
+            finishFailure(pending, "合影机位或器材已失效，未扣电量或卡位。");
             return;
         }
         if (!cameras.stillHeld(player, pending.cameraId(), pending.cameraRevision())
                 || !cameras.equipped(player, pending.profile()) || !cameras.studio.flashReady(player, pending.power())) {
-            finishFailure(pending, "器材已更换或闪光灯未回电，未扣胶卷。");
+            finishFailure(pending, "器材已更换或闪光灯未回电，未扣电量或卡位。");
             return;
         }
         UploadRateLimiter.Result permission = rateLimiter.acquire(player.getUniqueId(),
@@ -129,7 +129,7 @@ final class ServerCaptureService implements AutoCloseable {
             if (index == 0 || burst) {
                 shot = cameras.reserveDirect(player, pending.cameraId(), pending.cameraRevision() + index).orElse(null);
                 if (shot == null) {
-                    finishFailure(pending, "相机或胶卷状态已变更，已停止拍摄。");
+                    finishFailure(pending, "机身状态已变更，已停止拍摄。");
                     return;
                 }
             } else if (!cameras.stillHeld(player, pending.cameraId(), pending.cameraRevision() + 1)) {
@@ -307,7 +307,7 @@ final class ServerCaptureService implements AutoCloseable {
         }
         if (!settings.serverRendererGiveMap() && !(allowPublish && settings.serverRendererPublish()
                 && discord != null && Access.SHARE.allowed(player)))
-            return "没有可用的相纸或发布目的地，未扣胶卷。";
+            return "没有可用的相纸或发布目的地，未扣电量或卡位。";
         if (allowPublish && Access.SHARE.allowed(player) && settings.serverRendererPublish() && discord != null
                 && settings.requireDiscordLink() && plugin.discordId(player) == null) {
             return "请先通过 DiscordSRV 绑定账号再发布。";

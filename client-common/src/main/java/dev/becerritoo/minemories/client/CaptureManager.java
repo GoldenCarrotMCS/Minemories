@@ -334,30 +334,28 @@ public final class CaptureManager {
             byte[] bytes = Files.readAllBytes(temporary);
             PhotoData photo = new PhotoData(bytes, image.getWidth(), image.getHeight(),
                     System.currentTimeMillis(), token, plane, data);
+            // 实体相机在后台生成成片，原始数据独立保留给 Linear DNG。
+            PhotoData rendered = PhotoLab.develop(photo, photo.profile());
+            NativeImage preview = rendered == photo ? image : NativeImage.read(rendered.pngBytes());
+            if (preview != image) image.close();
             client.execute(() -> {
                 if (sequence != captureSequence) {
-                    image.close();
+                    preview.close();
                     return;
                 }
-                if (data != null && !valid(client)) { image.close(); cancelWaiting(client); return; }
+                if (data != null && !valid(client)) { preview.close(); cancelWaiting(client); return; }
                 if (waitingForCleanFrame) restoreHud(client);
                 captureToken = "";
                 CAPTURING.set(false);
                 if (client.player == null || client.level == null) {
-                    image.close();
+                    preview.close();
                     return;
                 }
                 if (!token.isEmpty()) trace("打开照片预览");
-                if (black) client.player.sendSystemMessage(Component.literal("§e底片全黑，请检查预览后再保存。"));
-                PhotoProfile profile = photo.profile();
-                if (profile.equals(PhotoProfile.CLEAR)) {
-                    client.gui.setScreen(new PreviewScreen(photo, image));
-                } else {
-                    image.close();
-                    client.gui.setScreen(new DarkroomScreen(photo, profile, null, ""));
-                }
+                if (black) client.player.sendSystemMessage(Component.literal("§e原图全黑，请检查预览后再保存。"));
+                client.gui.setScreen(new PreviewScreen(rendered, preview, photo, photo.profile(), ""));
             });
-        } catch (IOException exception) {
+        } catch (IOException | RuntimeException exception) {
             image.close();
             client.execute(() -> {
                 if (sequence != captureSequence) return;

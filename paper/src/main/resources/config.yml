@@ -51,14 +51,10 @@ camera:
   capture-session-seconds: 900
   # 新相机的基础耐久（8–1024）。
   durability: 64
-  # 每次曝光消耗机身电量和存储卡槽位。关闭时冻结两项进度，保留原有胶卷和耐久规则。
+  # 每次曝光消耗机身电量和存储卡槽位。关闭时冻结两项进度，保留耐久规则。
   body-resources: true
   # 实验性 720p 短片上传与放映，额外占用磁盘、内存和带宽。默认关闭，重载生效，玩家仍需主动选档。
   projection-720p: false
-  # 每台相机可装载的胶卷数（1–8）。
-  roll-slots: 3
-  # 新胶卷可用的曝光次数（1–64）。
-  roll-capacity: 12
   # 铁砧上每个金锭恢复的耐久点数（1–64）。
   repair-per-gold: 8
   # AUTO 优先使用 Fabric、Forge 或 NeoForge 客户端取景，否则由 Paper 代拍。
@@ -78,7 +74,7 @@ camera:
     render-entities: true
     # 普通代拍没有客户端预览，启用后在有可用目的地时自动发布到 Discord。工作室和三脚架合影除外。
     publish-to-discord: false
-    # 在游戏内交付相纸或底片，也影响客户端实体相机的打印。
+    # 在游戏内交付打印照片，也影响客户端实体相机的打印。
     give-map: true
 
 # 以下设置针对服务器管理的发布，不控制玩家的个人 webhook。

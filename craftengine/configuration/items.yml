@@ -1,4 +1,4 @@
-# 只定义物品外观与载体。身份、签名、耐久和胶卷曝光由 Minemories 写入。
+# 只定义物品外观与载体。身份、签名、耐久和电量和卡位由 Minemories 写入。
 items:
   minemories:camera:
     material: spyglass
@@ -18,7 +18,7 @@ items:
     material: paper
     item_model: minemories:film_roll
     data:
-      item_name: '<!i><yellow>即时相纸'
+      item_name: '<!i><yellow>旧版纪念物 · 即时相纸'
       components:
         minecraft:max_stack_size: 1
   minemories:lens_amber:
@@ -112,7 +112,7 @@ items:
     material: paper
     item_model: minemories:film_daylight
     data:
-      item_name: '<!i><gold>日光彩负 · ISO 100'
+      item_name: '<!i><gold>旧版纪念物 · 日光彩负'
       lore:
         - '<!i><gray>36 张 · 清透风景'
       components:
@@ -121,7 +121,7 @@ items:
     material: paper
     item_model: minemories:film_portrait
     data:
-      item_name: '<!i><gold>人像彩负 · ISO 400'
+      item_name: '<!i><gold>旧版纪念物 · 人像彩负'
       lore:
         - '<!i><gray>24 张 · 暖调人像'
       components:
@@ -130,7 +130,7 @@ items:
     material: paper
     item_model: minemories:film_mono
     data:
-      item_name: '<!i><gold>夜景黑白 · ISO 800'
+      item_name: '<!i><gold>旧版纪念物 · 夜景黑白'
       lore:
         - '<!i><gray>18 张 · 高感光黑白'
       components:
@@ -139,9 +139,9 @@ items:
     material: flint
     item_model: minemories:studio_negative
     data:
-      item_name: '<!i><gold>待冲洗底片'
+      item_name: '<!i><gold>旧版照片'
       lore:
-        - '<!i><gray>在暗房工作台冲洗'
+        - '<!i><gray>在摄影中心取回'
       components:
         minecraft:max_stack_size: 1
   minemories:studio_album:
@@ -166,9 +166,9 @@ items:
     material: flint
     item_model: minemories:studio_darkroom
     data:
-      item_name: '<!i><gold>暗房工作台'
+      item_name: '<!i><gold>照片打印台'
       lore:
-        - '<!i><gray>放置后使用 · 冲洗底片与放大照片'
+        - '<!i><gray>放置后使用 · 取回旧片与放大照片'
       components:
         minecraft:max_stack_size: 1
     behavior:
