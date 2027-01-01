@@ -117,6 +117,9 @@ class CameraStoreTest {
                         store.saveNegative(new CameraStore.Negative(id, new byte[16384], "A", "B", FilmStock.MONO), info);
                         var recent = store.recent(camera.id());
                         assertEquals(5, recent.size());
+                        assertEquals(12,store.cardPage(camera.id(),1,12).size());
+                        assertEquals(12,store.cardPage(camera.id(),1,12).getFirst().slot());
+                        assertEquals(1,store.cardPage(camera.id(),1,12).getLast().slot());
                         assertEquals(new CameraStore.Entry(24, FilmStock.MONO, null, true), recent.getFirst());
                         assertEquals(20, recent.getLast().slot());
                         if (cycle == 0) {

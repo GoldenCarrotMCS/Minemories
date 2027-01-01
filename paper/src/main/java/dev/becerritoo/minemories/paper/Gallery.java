@@ -49,6 +49,13 @@ final class Gallery {
         return works.add(work);
     }
 
+    boolean arrange(int from, int to) {
+        if (checking() || from < 1 || from > works.size() || to < 0 || to > works.size()) return false;
+        var work = works.remove(from - 1);
+        if (to != 0) works.add(to - 1,work);
+        return true;
+    }
+
     void remove(UUID id) { works.removeIf(w -> w.id.equals(id)); }
 
     List<Work> program() { return List.copyOf(works); }

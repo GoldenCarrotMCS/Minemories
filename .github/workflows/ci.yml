@@ -196,7 +196,7 @@ jobs:
                           inventory.append(f"{path.name}\t{entry}\t{digest}")
           (output / "assets.tsv").write_text("package\tentry\tsha256\n" + "\n".join(inventory) + "\n")
           results = []
-          required = {"WallSizeTest", "WallPhotoTest", "PhotoAssetStoreTest", "NaturalFinishTest", "PhotoCaptureModeTest", "PlaybackLinkTest", "AdaptiveProjectionTest", "AdaptivePlaybackTest", "GalleryTest", "HdProjectionTest", "ProjectionQualityTest", "WideProjectionTest", "UploadPacerTest", "ProjectionCopyTest", "CameraPanTest", "CameraBodyTest", "CameraServiceTest", "PayoutLedgerTest", "ProjectionLoadTest", "CareerTest", "UpgradeRollbackTest", "ProjectionTest", "ClipWriterTest", "AccessTest"}
+          required = {"PhotoEditTest", "WallSizeTest", "WallPhotoTest", "PhotoAssetStoreTest", "NaturalFinishTest", "PhotoCaptureModeTest", "PlaybackLinkTest", "AdaptiveProjectionTest", "AdaptivePlaybackTest", "GalleryTest", "HdProjectionTest", "ProjectionQualityTest", "WideProjectionTest", "UploadPacerTest", "ProjectionCopyTest", "CameraPanTest", "CameraBodyTest", "CameraServiceTest", "PayoutLedgerTest", "ProjectionLoadTest", "CareerTest", "UpgradeRollbackTest", "ProjectionTest", "ClipWriterTest", "AccessTest"}
           for report in sorted(Path(".").glob("*/build/test-results/test/TEST-*.xml")):
               suite = ET.parse(report).getroot()
               name = suite.attrib["name"].split(".")[-1]

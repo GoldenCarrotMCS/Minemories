@@ -11,6 +11,9 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
 /** 协议 6 可选墙贴。实例决定访问权限，客户端不提交作品 ID、文件名或裁切范围。 */
 public final class WallPhoto {
     public static final String PREFIX = "minemories:wall/1/";
+    public static final int ARCHIVE_BYTES = 4 * 1024 * 1024;
+    public static final int GRID = 4;
+    public static final int TILE_EDGE = 960;
     public static final int MAX_BYTES = 512 * 1024;
     public static final int RANGE = 32;
     public static final int MAX_BLOCKS = 16;
@@ -69,6 +72,30 @@ public final class WallPhoto {
             var in = ByteBuffer.wrap(bytes).position(2);
             var request = new Request(in.getLong(), new UUID(in.getLong(), in.getLong()), in.getShort(), in.getLong());
             return request.limit >= 128 && request.limit <= 1920 ? request : null;
+        }
+    }
+
+    /** 扩展请求只含已授权墙贴上的固定格号，沿用墙照分片和过期规则。 */
+    public record Tile(long id, UUID wall, int index, long knownRevision) {
+        public Tile {
+            if (index < 0 || index >= GRID * GRID) throw new IllegalArgumentException();
+        }
+        public byte[] encode() {
+            return ByteBuffer.allocate(37).put(new Request(id, wall, TILE_EDGE, knownRevision).encode())
+                    .put((byte) index).array();
+        }
+        public static Tile decode(byte[] data) {
+            if (data.length != 37 || Byte.toUnsignedInt(data[36]) >= GRID * GRID) return null;
+            var request = Request.decode(java.util.Arrays.copyOf(data, 36));
+            return request == null || request.limit != TILE_EDGE ? null
+                    : new Tile(request.id, request.wall, data[36], request.knownRevision);
+        }
+
+        public java.awt.Rectangle region(java.awt.Rectangle crop) {
+            int x = index % GRID, y = index / GRID;
+            int left = x * crop.width / GRID, top = y * crop.height / GRID;
+            return new java.awt.Rectangle(crop.x + left, crop.y + top,
+                    (x + 1) * crop.width / GRID - left, (y + 1) * crop.height / GRID - top);
         }
     }
 

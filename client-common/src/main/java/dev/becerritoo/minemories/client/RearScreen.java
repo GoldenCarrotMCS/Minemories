@@ -811,6 +811,19 @@ final class RearScreen extends Screen {
     @Override public boolean keyPressed(KeyEvent event) {
         if (request.busy()) return true;
         switch (event.key()) {
+            case InputConstants.KEY_F6 -> {
+                if (beforeClip == null && half == null && !movieMode()) minecraft.gui.setScreen(new LocalAlbum());
+                return true;
+            }
+            case InputConstants.KEY_E -> {
+                if (beforeClip == null && half == null && motionKeys.add(event.key())) {
+                    var config = MinemoriesClient.config();
+                    config.recipe = config.recipe.adjust(0, 1);
+                    preferencesChanged = true;
+                    warn("成片风格 · " + config.recipe.style().title + " · 拍后可对比和修图");
+                }
+                return true;
+            }
             case InputConstants.KEY_A -> {
                 if (motionKeys.add(event.key()) && !event.hasControlDownWithQuirk()) overlay();
                 return true;
@@ -892,6 +905,11 @@ final class RearScreen extends Screen {
         if (cinema() && e.button() == InputConstants.MOUSE_BUTTON_RIGHT
                 && layout.buttonAt(x, y) == RearLayout.Button.FORMAT) {
             switchMode();
+            return true;
+        }
+        if (e.button() == InputConstants.MOUSE_BUTTON_RIGHT && beforeClip == null && !movieMode()
+                && layout.buttonAt(x,y) == RearLayout.Button.FILE) {
+            minecraft.gui.setScreen(new LocalAlbum());
             return true;
         }
         var target = layout.press(e.button(), x, y);
@@ -1149,13 +1167,13 @@ final class RearScreen extends Screen {
                 : hover != null ? hover.label + "  左＋ 右－ / 滚轮" : switch (layout.buttonAt(mx, my)) {
             case DRIVE -> safe ? "兼容拍摄 · 仅单张" : shot.large() ? "多帧请先降低尺寸" : "拍摄模式  左＋ 右－ / 滚轮";
             case SIZE -> safe ? dimensions() : shot.drive() == Shot.Drive.SINGLE ? "尺寸  HD / UHD / 4320p" : "多帧尺寸  HD / UHD";
-            case FILE -> "切换本地格式 · DNG 仅保存在本机";
+            case FILE -> "左键格式 · 右键或 F6 本机相册";
             case WHEEL, LEFT, RIGHT -> "调整 " + layout.parameter(selected).label + " · 左＋ 右－ / 滚轮";
             case UP, DOWN, OK -> "上下选参数 · 左右调值 · OK 翻页";
             case GEAR -> "左键或 R 打开器材面板";
             case SHUTTER -> alert ? body.problem(1) : camera.frames() == 0 ? "打开器材检查机身" : "左键或回车拍摄 · " + shot.drive().title;
             default -> alert ? body.problem(1) : pan.marked() ? pan.controls()
-                    : "拖动转向 · 点按对焦 · 空格半按 · I 沉浸 · C 录像 · Y 选片 · " + steady + " · J/K 运镜";
+                    : "F6 相册 · E 风格 · 拖动转向 · 点按对焦 · 空格半按 · I 沉浸 · C 录像 · Y 选片 · " + steady + " · J/K 运镜";
         };
         if (cinema() && beforeClip == null && hover == null) {
             var button = layout.buttonAt(mx, my);

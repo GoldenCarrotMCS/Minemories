@@ -53,6 +53,16 @@ final class WallTransfers {
             }
             send = new Send(request.id(), tick + 200, viewer -> visible(viewer, request),
                     () -> assets.printImage(print, request.knownRevision()));
+        } else if (payload.length == 37) {
+            var tile = WallPhoto.Tile.decode(payload);
+            if (tile == null) return;
+            var tag = allowed(player) ? wall.visible(player, tile.wall()) : null;
+            if (tag == null) {
+                unavailable(player, tile.id());
+                return;
+            }
+            send = new Send(tile.id(), tick + 200, viewer -> tag.equals(wall.visible(viewer, tag.wall())),
+                    () -> assets.wallTile(tag, tile));
         } else {
             var request = WallPhoto.Request.decode(payload);
             if (request == null) return;

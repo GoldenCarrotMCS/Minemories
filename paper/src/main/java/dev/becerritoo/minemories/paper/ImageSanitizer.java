@@ -73,7 +73,7 @@ final class ImageSanitizer {
         if (encoded == null) {
             encoded = encodeJpeg(rgb, 0.55f);
         }
-        if (encoded.length > settings.maxFileBytes()) {
+        if (encoded.length > settings.uploadBytes(camera)) {
             throw new IOException("la imagen procesada excede el límite del servidor");
         }
         return new SanitizedImage(encoded, rgb.getWidth(), rgb.getHeight(), "image/jpeg", "jpg");

@@ -33,6 +33,8 @@ public final class ClientConfig {
     }
     public boolean saveLocalCopy = true;
     public boolean naturalFinish = true;
+    PhotoEdit recipe = PhotoEdit.NONE;
+    PhotoEdit[] recipes = new PhotoEdit[3];
     CaptureOrientation cameraOrientation = CaptureOrientation.AUTO;
     PhotoCaptureMode photoCaptureMode = PhotoCaptureMode.AUTO;
     boolean rearStabilization;
@@ -121,6 +123,8 @@ public final class ClientConfig {
 
     private void normalize() {
         configVersion = 4;
+        if (recipe == null) recipe = PhotoEdit.NONE;
+        if (recipes == null || recipes.length != 3) recipes = new PhotoEdit[3];
         if (photoCaptureMode == null) photoCaptureMode = PhotoCaptureMode.AUTO;
         if (cameraOrientation == null) cameraOrientation = CaptureOrientation.AUTO;
         if (rearScale != 1 && rearScale != 2 && rearScale != 4) rearScale = 0;

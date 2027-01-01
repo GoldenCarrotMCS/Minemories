@@ -1,8 +1,12 @@
-# Minemories · dev.72 发布复核
+# Minemories · dev.73 发布复核
 
 > NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
 
 本文核对 3.0 第五、六阶段的开发分支候选包。未创建发行标签，未向平台发布。云端结果以对应提交的 [CI](https://github.com/GoldenCarrotMCS/Minemories/actions/workflows/ci.yml) 为准。自动化结果不能代替真实玩家联机、容量测试和权利人授权。
+
+## dev.73 数码修图与高清墙贴
+
+同步更新模组和 Paper，资源包沿用原版。按指南核对旧配置及上传预算。云端检查分块授权区域、4K 图像清洗与解码、旧尺寸、修图原片隔离、收藏、预设、存储卡分页和待展队列。实际 FCL 帧率、显存、墙面接缝和游戏交互尚需实机观察。
 
 ## dev.72 大幅墙贴
 

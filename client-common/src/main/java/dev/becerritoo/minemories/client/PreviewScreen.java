@@ -25,6 +25,8 @@ public final class PreviewScreen extends Screen {
     private static final int CONTROLS_HEIGHT = 118;
     private final PhotoData photo;
     private final PhotoData negative;
+    private final PhotoData editBase;
+    private final PhotoEdit edit;
     private final PhotoProfile profile;
     private final NativeImage image;
     private EditBox caption;
@@ -76,7 +78,14 @@ public final class PreviewScreen extends Screen {
     }
 
     PreviewScreen(PhotoData photo, NativeImage image, PhotoData negative, PhotoProfile profile, String caption) {
+        this(photo, image, negative, profile, caption, photo, PhotoEdit.NONE);
+    }
+
+    PreviewScreen(PhotoData photo, NativeImage image, PhotoData negative, PhotoProfile profile, String caption,
+                  PhotoData editBase, PhotoEdit edit) {
         super(Component.literal("Minemories"));
+        this.editBase = editBase;
+        this.edit = edit;
         this.negative = negative;
         this.profile = profile;
         this.captionDraft = caption;
@@ -157,6 +166,23 @@ public final class PreviewScreen extends Screen {
 
         if (photo.cameraCapture()) {
             cleanHud.visible = false;
+            addRenderableWidget(Button.builder(Component.literal("原片 / 修图"), b -> {
+                if (saving || uploading || composing) return;
+                savePreferences();
+                preserveForChild = true;
+                minecraft.gui.setScreen(new EditScreen(this, editBase, negative, edit, result -> {
+                    try {
+                        var pixels = NativeImage.read(result.photo().pngBytes());
+                        preserveForChild = false;
+                        removed();
+                        minecraft.gui.setScreen(new PreviewScreen(result.photo(), pixels, negative, profile,
+                                captionDraft, editBase, result.edit()));
+                    } catch (java.io.IOException ex) {
+                        status = Component.literal("无法显示修图结果");
+                        minecraft.gui.setScreen(this);
+                    }
+                }));
+            }).bounds(contentLeft + contentWidth - 86, controlsTop - 3, 86, 18).build());
             addRenderableWidget(Button.builder(Component.literal("仅保存本地"), button -> {
                 if (uploading || saving || composing) return;
                 savePreferences();

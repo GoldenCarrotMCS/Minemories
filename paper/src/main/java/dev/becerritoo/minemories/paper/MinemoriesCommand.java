@@ -117,7 +117,7 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
         }
         sender.sendMessage("§7图像：§f" + settings.maxWidth() + "×" + settings.maxHeight()
                 + "§7 · 目标大小：§f" + humanBytes(settings.targetFileBytes())
-                + "§7 · 上限：§f" + humanBytes(settings.maxFileBytes()));
+                + "§7 · 上限：§f" + humanBytes(settings.uploadBytes(false)) + " · 相机 " + humanBytes(settings.uploadBytes(true)));
         sender.sendMessage("§7DiscordSRV: " + (plugin.discordSrvAvailable() ? "§a可用" : "§e不可用")
                 + "§7 · 强制绑定：§f" + settings.requireDiscordLink());
         sender.sendMessage("§7Discord 目标：§f" + plugin.discordDeliveryDescription());

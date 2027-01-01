@@ -195,6 +195,9 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
                     if (!acceptsNeighbor(distance, neighbor, focus)) continue;
                     int r = raster.read(other, 0), g = raster.read(other, 1), b = raster.read(other, 2);
                     double weight = direction.bladeWeight() * (ring == rings ? 1.0 : 0.82);
+                    // 在已有深度拒绝边界内平滑降低跨轮廓权重，减少细枝和发丝附近的色边。
+                    double separation = Math.abs(neighbor - distance) / (.18 * neighbor);
+                    weight *= 1 - separation * separation;
                     if (r * 0.2126 + g * 0.7152 + b * 0.0722 > highlight) weight *= 1.18;
                     red += r * weight;
                     green += g * weight;
@@ -203,7 +206,8 @@ public record Optics(int mm, Mode mode, int aperture, int shutter, int iso) {
                 }
             }
             if (total > 1.0) {
-                double mix = Math.min(1, blur / 3.0);
+                double mix = Math.min(1, (blur - .5) / 2.5);
+                mix = mix * mix * (3 - 2 * mix);
                 raster.write(index, (red / total) * mix + r0 * (1 - mix),
                         (green / total) * mix + g0 * (1 - mix), (blue / total) * mix + b0 * (1 - mix));
             }

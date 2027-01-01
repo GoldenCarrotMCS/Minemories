@@ -55,6 +55,11 @@ final class PhotoViewer {
         player.openInventory(menu.inventory);
     }
 
+    void card(Player player, CameraStore.PrintRecord print) {
+        if (!Access.VIEW.require(player) || !cameras.allowPanel(player)) return;
+        send(player,print);
+    }
+
     private void send(Player player, CameraStore.PrintRecord print) {
         long now = System.currentTimeMillis();
         if (now - lastView.getOrDefault(player.getUniqueId(), 0L) < 2000) {

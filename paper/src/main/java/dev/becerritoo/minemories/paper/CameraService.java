@@ -965,6 +965,51 @@ final class CameraService implements Listener, AutoCloseable {
         }
     }
 
+    void cardPage(Player player, CameraStore.CameraRecord camera, Integer rearSession, int page) {
+        if (!Access.BODY.require(player) || !allowPanel(player) || !stillHeld(player,camera.id(),camera.revision())) return;
+        int pages=Math.max(1,Math.ceilDiv(camera.body().used(),36));
+        if (page<0 || page>=pages) return;
+        var menu=new Studio.Menu(Access.BODY,45,"存储卡 · "+(page+1)+"/"+pages);
+        int index=0;
+        for (var entry:store.cardPage(camera.id(),page,36)) {
+            String label=entry.negative()?"旧片待取回":entry.mapId()==null?"本地或无原图地图":"地图 #"+entry.mapId();
+            int slot=index++;
+            var icon=CameraPanel.icon(org.bukkit.Material.MAP,"第 "+entry.slot()+" 张 · "+label,
+                    "原片保留在本机或原相纸中","仅展示持有的原图地图");
+            menu.inventory.setItem(slot,icon);
+            if (entry.mapId()!=null && Access.VIEW.allowed(player)) {
+                for (var held:player.getInventory().getContents()) {
+                    if (held == null || held.getType()!=org.bukkit.Material.FILLED_MAP
+                            || !(held.getItemMeta() instanceof org.bukkit.inventory.meta.MapMeta meta)
+                            || meta.getMapView()==null || meta.getMapView().getId()!=entry.mapId()) continue;
+                    var copy=held.clone();
+                    menu.button(slot,copy,()->{
+                        if (!stillHeld(player,camera.id(),camera.revision()) || !Access.VIEW.require(player)
+                                || !player.getInventory().containsAtLeast(copy,1)) return;
+                        var print=print(copy).orElse(null);
+                        if (print!=null && print.gridSize()==1 && player.getListeningPluginChannels().contains(Protocol.CHANNEL)) {
+                            viewer.card(player,print);
+                            return;
+                        }
+                        var detail=new Studio.Menu(Access.BODY,27,"第 "+entry.slot()+" 张 · "+label);
+                        detail.inventory.setItem(13,copy);
+                        detail.button(22,CameraPanel.icon(org.bukkit.Material.ARROW,"返回存储卡"),
+                                ()->cardPage(player,camera,rearSession,page));
+                        player.openInventory(detail.inventory);
+                    });
+                    break;
+                }
+            }
+        }
+        if (page>0) menu.button(36,CameraPanel.icon(org.bukkit.Material.ARROW,"上一页"),
+                ()->cardPage(player,camera,rearSession,page-1));
+        if (page+1<pages) menu.button(44,CameraPanel.icon(org.bukkit.Material.ARROW,"下一页"),
+                ()->cardPage(player,camera,rearSession,page+1));
+        menu.button(40,CameraPanel.icon(org.bukkit.Material.COMPASS,"返回机身 · 管理存储卡"),
+                ()->openBody(player,camera,rearSession));
+        player.openInventory(menu.inventory);
+    }
+
     void serviceBody(Player player, CameraStore.CameraRecord expected, CameraBody.Service action, Integer rearSession) {
         if (!Access.BODY.require(player)) return;
         if (!allowPanel(player)) return;

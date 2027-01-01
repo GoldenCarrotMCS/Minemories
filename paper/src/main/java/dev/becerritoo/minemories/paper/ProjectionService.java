@@ -208,7 +208,7 @@ final class ProjectionService {
     static List<String> actions(org.bukkit.permissions.Permissible player) {
         var result = new ArrayList<String>();
         if (Access.USE.allowed(player) || Access.VIDEO_ADMIN.allowed(player)) result.addAll(List.of("list", "library", "delete"));
-        if (Access.PLAY.allowed(player)) result.addAll(List.of("play", "frame", "pause", "resume", "loop", "stop", "add", "queue", "clear", "gallery", "next"));
+        if (Access.PLAY.allowed(player)) result.addAll(List.of("play", "frame", "pause", "resume", "loop", "stop", "add", "queue", "clear", "gallery", "next", "move", "drop"));
         else if (Access.VIDEO_ADMIN.allowed(player)) result.add("stop");
         return result;
     }
@@ -253,6 +253,19 @@ final class ProjectionService {
             player.sendMessage("§e正在核验上一张相纸，请等加入提示后再试。可用 clear 取消。");
             return;
         }
+        if (action.equals("move") || action.equals("drop")) {
+            boolean move = action.equals("move");
+            try {
+                if (waiting != null && args.length == (move ? 4 : 3)
+                        && (!move || Integer.parseInt(args[3]) > 0)
+                        && waiting.arrange(Integer.parseInt(args[2]), move ? Integer.parseInt(args[3]) : 0)) {
+                    player.sendMessage("§a已更新待展顺序，当前展览不变。");
+                    return;
+                }
+            } catch (NumberFormatException ignored) { }
+            player.sendMessage("§e请用 /minemories video move 原位置 新位置 或 drop 位置，序号从 1 开始。");
+            return;
+        }
         if (action.equals("queue") || action.equals("gallery")) {
             var gallery = galleries.get(who);
             if (gallery == null || gallery.program().isEmpty()) {
@@ -261,7 +274,8 @@ final class ProjectionService {
             }
             var works = gallery.program();
             if (action.equals("queue"))
-                player.sendMessage("§6展厅 · " + String.join(" → ", works.stream().map(Gallery.Work::label).toList()));
+                player.sendMessage("§6展厅 · " + String.join(" → ", java.util.stream.IntStream.range(0,works.size())
+                        .mapToObj(i -> (i+1)+" · "+works.get(i).label()).toList()));
             else start(player, works, true);
             return;
         }

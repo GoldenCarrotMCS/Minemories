@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.73]
+
+- Added optional 4K camera archives and visible wall tiles, a local photo album, editing, camera and color presets, card paging and exhibition ordering. Update Paper and Java clients together. Review server limits before enabling larger archives.
+
 ## [2.2.0-review.1.dev.72]
 
 - Fit wall photos inside 16×16 blocks. Use the new maximum-size button or /minemories size max to scale proportionally.

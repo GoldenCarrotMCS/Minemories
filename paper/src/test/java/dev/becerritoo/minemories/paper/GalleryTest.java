@@ -10,6 +10,31 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 class GalleryTest {
+    @Test void arrangeOnlyChangesThePrivateQueue() {
+        var gallery=new Gallery();
+        var a=Gallery.Work.movie(UUID.randomUUID());
+        var b=Gallery.Work.movie(UUID.randomUUID());
+        gallery.add(a);gallery.add(b);
+        var before=gallery.program();
+        assertTrue(gallery.arrange(2,1));
+        assertEquals(a,before.getFirst());
+        assertEquals(b,gallery.program().getFirst());
+        assertFalse(gallery.arrange(0,1));
+        assertTrue(gallery.arrange(1,0));
+        assertEquals(a,gallery.program().getFirst());
+        gallery.check(9);
+        assertFalse(gallery.arrange(1,0));
+    }
+    @Test void dialSnapshotsAreIndependent() {
+        var original=new CameraPanel.Dials();
+        original.mm=50;original.kelvin=3500;original.iso=4;
+        var saved=original.copy();
+        original.mm=35;original.iso=0;
+        assertEquals(50,saved.mm);
+        assertEquals(3500,saved.kelvin);
+        assertEquals(4,saved.iso);
+    }
+
     @Test void consumptionInvalidatesOnlyThatPrintAndCancelsPendingAdmission() {
         var gallery = new Gallery();
         var work = Gallery.Work.slide(new CameraStore.Exhibit(UUID.randomUUID(), 12, true));

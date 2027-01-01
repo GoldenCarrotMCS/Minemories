@@ -331,13 +331,20 @@ final class CameraStore implements AutoCloseable {
     record Entry(int slot, FilmStock stock, Integer mapId, boolean negative) { }
 
     synchronized List<Entry> recent(UUID cameraId) {
+        return cardPage(cameraId, 0, 5);
+    }
+
+    synchronized List<Entry> cardPage(UUID cameraId, int page, int count) {
+        if (page < 0 || page > 63 || count < 1 || count > 45) throw new IllegalArgumentException();
         try (var db = connect(); var sql = db.prepareStatement("""
                 SELECT c.slot,c.stock,p.map_id,n.id FROM camera_card c
                 LEFT JOIN shot_info s ON s.id=c.photo_id LEFT JOIN negatives n ON n.id=c.photo_id
                 LEFT JOIN prints p ON p.map_id=s.original_map AND p.photo_id=c.photo_id AND p.grid_size=1
-                WHERE c.camera_id=? ORDER BY c.slot DESC LIMIT 5
+                WHERE c.camera_id=? ORDER BY c.slot DESC LIMIT ? OFFSET ?
                 """)) {
             sql.setString(1, cameraId.toString());
+            sql.setInt(2, count);
+            sql.setInt(3, page * count);
             var entries = new ArrayList<Entry>();
             try (var row = sql.executeQuery()) {
                 while (row.next()) {

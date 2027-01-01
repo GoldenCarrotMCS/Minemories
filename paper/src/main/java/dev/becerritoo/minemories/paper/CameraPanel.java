@@ -35,6 +35,7 @@ import java.util.UUID;
 final class CameraPanel implements Listener {
     enum Action { SHOOT, GROUP }
     private final MinemoriesPlugin plugin;
+    private final Map<UUID, Dials[]> banks = new HashMap<>();
     private final Map<UUID, Dials> settings = new HashMap<>();
 
     CameraPanel(MinemoriesPlugin plugin) { this.plugin = plugin; }
@@ -44,6 +45,14 @@ final class CameraPanel implements Listener {
 
     static final class Dials {
         Scene scene = Scene.AUTO;
+        Dials copy() {
+            var out=new Dials();
+            out.scene=scene; out.kelvin=kelvin; out.range=range; out.focus=focus; out.meter=meter;
+            out.ev=ev; out.warmth=warmth; out.grain=grain; out.delay=delay; out.iso=iso;
+            out.aperture=aperture; out.shutter=shutter; out.mm=mm; out.vignette=vignette;
+            out.mode=mode; out.filter=filter;
+            return out;
+        }
 
         void preset(int step) {
             // 场景只改曝光、测光、白平衡和对焦；镜头、个人风格与定时保持不变。
@@ -155,7 +164,7 @@ final class CameraPanel implements Listener {
         panel.menu.setItem(4, icon(items.gear(Gear.BACK), "器材管理", "单击切换，设置保留至离线", "镜头与滤镜只需随身携带"));
         panel.menu.setItem(6, icon(Material.DAYLIGHT_DETECTOR, "环境亮度 · " + light + "/15",
                 light < 6 ? "弱光 · 尝试 +1 EV" : light > 13 ? "强光 · 尝试 -0.5 EV" : "柔光 · 尝试 0 EV"));
-        panel.menu.setItem(31, icon(Material.MAP, "数码拍摄 · " + exposures + " 张可用",
+        panel.menu.setItem(7, icon(Material.MAP, "数码拍摄 · " + exposures + " 张可用",
                 "模组端拍后回放，可保存本地或打印", "点机身可充电或更换存储卡"));
         panel.menu.setItem(38, icon(items.remote(), "无线快门", "触发已配对的三脚架 · 仅游戏内交付", "合影前请在工作室邀请好友"));
         panel.menu.setItem(39, icon(Material.REDSTONE, "重置参数"));
@@ -175,6 +184,8 @@ final class CameraPanel implements Listener {
         menu.inventory.setItem(4, icon(cameraIcon(items, camera), body.summary(),
                 enabled ? "满电可拍 " + body.model().battery + " 张 · 余电 " + body.charge() + " 张" : "服主已暂停机身消耗",
                 "快门 " + camera.shutterCount() + " 次 · 最近五次曝光见下方"));
+        if (!entries.isEmpty()) menu.button(8, icon(Material.BOOK, "浏览整张存储卡", "翻页查看曝光，点已打印作品查看地图"),
+                () -> owner.cardPage(player,camera,rearSession,0));
         int slot = 11;
         for (var entry : entries) {
             String label = entry.negative() ? "旧片 · 前往摄影中心取回"
@@ -201,6 +212,13 @@ final class CameraPanel implements Listener {
 
     private void draw(Player player, Panel panel) {
         Inventory menu = panel.menu;
+        var presets=banks.computeIfAbsent(player.getUniqueId(),id->new Dials[3]);
+        for (int i=0;i<3;i++) {
+            var saved=presets[i];
+            String state=saved==null?"空":saved.mm+" mm · "+saved.mode+" · ISO "+(100<<saved.iso);
+            menu.setItem(30+i,icon(Material.BOOK,"拍摄预设 "+(i+1)+" · "+state,
+                    "左键读取 · 右键保存当前拨轮","本次在线有效，镜头与滤镜需随身携带"));
+        }
         CameraItems items = panel.items;
         Dials d = dials(player);
         PhotoProfile look = profile(player, items, panel.stock);
@@ -304,6 +322,13 @@ final class CameraPanel implements Listener {
                 });
                 return;
             }
+            case 30,31,32 -> {
+                var slots=banks.computeIfAbsent(player.getUniqueId(),id->new Dials[3]);
+                if (event.isRightClick()) slots[slot-30]=dials(player).copy();
+                else if (slots[slot-30]!=null) settings.put(player.getUniqueId(),slots[slot-30].copy());
+                else {player.sendMessage("§e请先右键保存一组拍摄参数。");return;}
+                draw(player,panel);
+            }
             default -> { if (turn(player, panel.items, panel.stock, slot, step, null)) draw(player, panel); }
         }
     }
@@ -390,7 +415,7 @@ final class CameraPanel implements Listener {
     }
 
     @EventHandler
-    public void quit(PlayerQuitEvent event) { settings.remove(event.getPlayer().getUniqueId()); }
+    public void quit(PlayerQuitEvent event) { settings.remove(event.getPlayer().getUniqueId()); banks.remove(event.getPlayer().getUniqueId()); }
 
     void close() {
         for (Player player : Bukkit.getOnlinePlayers()) {
@@ -398,5 +423,6 @@ final class CameraPanel implements Listener {
         }
         org.bukkit.event.HandlerList.unregisterAll(this);
         settings.clear();
+        banks.clear();
     }
 }

@@ -310,7 +310,7 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
                 "已授权",
                 issued.token(),
                 issued.ticket().expiresAtEpochMillis(),
-                settings.maxFileBytes(),
+                settings.uploadBytes(request.cameraCapture()),
                 settings.targetFileBytes(),
                 settings.maxWidth(),
                 settings.maxHeight(),

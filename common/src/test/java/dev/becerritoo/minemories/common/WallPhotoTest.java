@@ -6,6 +6,25 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class WallPhotoTest {
+    @Test void tileCoordinatesPartitionOnlyTheAuthorizedArea() {
+        var wall=UUID.randomUUID();
+        var crop=new java.awt.Rectangle(222,47,2301,1589);
+        int total=0;
+        for(int i=0;i<16;i++){
+            var request=new WallPhoto.Tile(34,wall,i,56);
+            assertEquals(request,WallPhoto.Tile.decode(request.encode()));
+            assertNull(WallPhoto.Request.decode(request.encode()));
+            var region=request.region(crop);
+            assertTrue(crop.contains(region));
+            total+=region.width*region.height;
+            for(int j=0;j<i;j++)assertFalse(region.intersects(new WallPhoto.Tile(34,wall,j,56).region(crop)));
+        }
+        assertEquals(crop.width*crop.height,total);
+        var bad=new WallPhoto.Tile(34,wall,0,56).encode();
+        bad[36]=16;
+        assertNull(WallPhoto.Tile.decode(bad));
+    }
+
     @Test void printRequestBindsTheActualMapAndDisplayWithoutAcceptingCropCoordinates() {
         for (UUID frame : new UUID[]{WallPhoto.PrintRequest.HAND, UUID.randomUUID()}) {
             var request = new WallPhoto.PrintRequest(123, 912, frame, -24761, 17);

@@ -96,8 +96,8 @@ final class MinecraftUploadService implements AutoCloseable {
         long transferBytes = (long) begin.totalBytes() + muralBytes;
         int expectedChunks = (int) ((transferBytes + Protocol.CHUNK_BYTES - 1L)
                 / Protocol.CHUNK_BYTES);
-        if (begin.totalBytes() < 1 || begin.totalBytes() > settings.maxFileBytes()
-                || transferBytes > settings.maxFileBytes() + (long) MapPaletteCodec.MURAL_PIXEL_COUNT
+        if (begin.totalBytes() < 1 || begin.totalBytes() > settings.uploadBytes(cameraCapture)
+                || transferBytes > settings.uploadBytes(cameraCapture) + (long) MapPaletteCodec.MURAL_PIXEL_COUNT
                 || begin.chunkCount() < 1 || begin.chunkCount() != expectedChunks) {
             sendResult(player, begin.requestId(), false, "照片大小不符合要求。");
             return;

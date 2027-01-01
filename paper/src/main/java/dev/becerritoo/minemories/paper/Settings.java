@@ -54,6 +54,7 @@ public record Settings(
         String configurationError
 ) {
     private static final int HARD_MAX_FILE_BYTES = 500 * 1024;
+    int uploadBytes(boolean camera) { return camera ? maxFileBytes : Math.min(maxFileBytes, HARD_MAX_FILE_BYTES); }
     private static final int DEFAULT_TARGET_FILE_BYTES = 200 * 1024;
     private static final int MIN_TARGET_FILE_BYTES = 64 * 1024;
     private static final Pattern BYTE_SIZE = Pattern.compile(
@@ -71,7 +72,7 @@ public record Settings(
         );
         return new Settings(
                 config.getString("server-name", "Minemories"),
-                HARD_MAX_FILE_BYTES,
+                clamp(config.getInt("limits.camera-archive-kib", 500), 500, 4096) * 1024,
                 targetFileSize.bytes(),
                 clamp(config.getInt("limits.max-width", 1920), 320, 8192),
                 clamp(config.getInt("limits.max-height", 1080), 240, 8192),

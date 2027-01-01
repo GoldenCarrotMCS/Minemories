@@ -357,22 +357,35 @@ public final class CaptureManager {
                 preview = rendered == photo ? image : NativeImage.read(rendered.pngBytes());
                 if (preview != image) image.close();
             }
+            var config = MinemoriesClient.config();
+            PhotoData base = rendered;
+            PhotoEdit recipe = photo.cameraCapture() ? config.recipe : PhotoEdit.NONE;
+            PhotoData finished;
+            NativeImage shown;
+            try {
+                finished = recipe.render(base);
+                shown = finished == base ? preview : NativeImage.read(finished.pngBytes());
+            } catch (IOException | RuntimeException failure) {
+                if (preview != image) preview.close();
+                throw failure;
+            }
+            if (shown != preview) preview.close();
             client.execute(() -> {
                 if (sequence != captureSequence) {
-                    preview.close();
+                    shown.close();
                     return;
                 }
-                if (data != null && !valid(client)) { preview.close(); cancelWaiting(client); return; }
+                if (data != null && !valid(client)) { shown.close(); cancelWaiting(client); return; }
                 if (waitingForCleanFrame) restoreHud(client);
                 captureToken = "";
                 CAPTURING.set(false);
                 if (client.player == null || client.level == null) {
-                    preview.close();
+                    shown.close();
                     return;
                 }
                 if (!token.isEmpty()) trace("打开照片预览");
                 if (black) client.player.sendSystemMessage(Component.literal("§e原图全黑，请检查预览后再保存。"));
-                client.gui.setScreen(new PreviewScreen(rendered, preview, photo, photo.profile(), ""));
+                client.gui.setScreen(new PreviewScreen(finished, shown, photo, photo.profile(), "", base, recipe));
             });
         } catch (IOException | RuntimeException exception) {
             image.close();

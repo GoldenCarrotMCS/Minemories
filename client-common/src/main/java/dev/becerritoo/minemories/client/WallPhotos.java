@@ -45,6 +45,7 @@ public final class WallPhotos {
 
     private WallPhotos() { }
 
+    private record Part(UUID wall, int index) { }
     private record Key(UUID photo, int width, int height, int limit, int map) { }
     private record Texture(Identifier name, int slot, int bytes, long revision, int width) { }
     public record PrintTexture(Identifier name, int size) { }
@@ -69,6 +70,9 @@ public final class WallPhotos {
         double projected;
         int wanted;
         boolean legacy;
+        int tile = -1;
+        Panel parent;
+        long tilesAfter;
         Key current;
         long revision;
         Panel(WallPhoto.Tag tag) { this.tag = tag; this.print = null; this.palette = null; }
@@ -80,11 +84,12 @@ public final class WallPhotos {
         }
 
         Key key() {
-            return print == null ? new Key(tag.photo(), tag.width(), tag.height(), wanted, -1)
+            return print == null ? new Key(tag.photo(), tag.width(), tag.height(), wanted, -2 - tile)
                     : new Key(null, 0, 0, wanted, print.map.id());
         }
 
         byte[] request(long id, long known) {
+            if (tile >= 0) return new WallPhoto.Tile(id, tag.wall(), tile, known).encode();
             return print == null ? new WallPhoto.Request(id, tag.wall(), wanted, known).encode()
                     : new WallPhoto.PrintRequest(id, print.map.id(), print.frame, palette.hash(), known).encode();
         }
@@ -140,6 +145,7 @@ public final class WallPhotos {
             Pending job = pending;
             if (now > job.deadline || now - job.panel.seen > 1000 || !alive(job.panel)) {
                 job.panel.retry = now + 2000;
+                if (job.panel.parent != null) job.panel.parent.tilesAfter = now + 30000;
                 pending = null;
             } else if (job.reuse || (job.decoding != null && job.decoding.isDone())) {
                 pending = null;
@@ -150,6 +156,8 @@ public final class WallPhotos {
         Panel best = null;
         for (Panel panel : PANELS.values()) {
             if (now - panel.seen > 400 || now < panel.retry) continue;
+            if (panel.parent != null && (panel.parent.revision != panel.revision && panel.current != null || panel.parent.tilesAfter > now || panel.parent.expires <= now
+                    || panel.parent.current == null || !CACHE.containsKey(panel.parent.current))) continue;
             if (panel.current != null && panel.expires > now + 3000 && panel.current.limit >= panel.wanted
                     && CACHE.containsKey(panel.current)) continue;
             if ((best == null || panel.projected > best.projected) && alive(panel)) best = panel;
@@ -200,6 +208,11 @@ public final class WallPhotos {
             texture = CACHE.get(job.key);
         }
         if (texture == null || texture.revision != revision || revision == 0) {
+            if (panel.parent != null) {
+                panel.parent.tilesAfter = now + 30000;
+                panel.current = null;
+                return;
+            }
             if (revision == 0 && panel.tag != null && job.key.limit > panel.tag.legacyLimit()) {
                 panel.legacy = true;
                 panel.retry = now + 250;
@@ -219,7 +232,8 @@ public final class WallPhotos {
         var manager = client.getTextureManager();
         Texture old = CACHE.remove(key);
         if (old != null) release(client, old);
-        while (bytes + size > MEMORY || CACHE.size() >= SLOTS) {
+        int budget = MinemoriesClient.config().photoCaptureMode.safe() ? MEMORY / 2 : MEMORY;
+        while (bytes + size > budget || CACHE.size() >= SLOTS) {
             Key candidate = null;
             for (Key entry : CACHE.keySet()) {
                 boolean visible = false;
@@ -330,6 +344,8 @@ public final class WallPhotos {
         double projection = renderer.mainRenderTarget().height / (2 * Math.tan(Math.toRadians(camera.getFov()) / 2));
         panel.projected = projection * longest / (4 * Math.max(0.25, Math.sqrt(state.distanceToCameraSq)));
         panel.wanted = panel.tag.tier(panel.projected * 1.25);
+        boolean mobile = MinemoriesClient.config().photoCaptureMode.safe();
+        if (mobile) panel.wanted = Math.min(panel.wanted, 1024);
         if (panel.legacy) panel.wanted = Math.min(panel.wanted, panel.tag.legacyLimit());
         panel.seen = now;
         Identifier video = VideoClient.visible(panel.tag.wall(), now);
@@ -340,6 +356,63 @@ public final class WallPhotos {
         float width = video == null ? half : Math.min(half, top * 8 / 9);
         float height = video == null ? top : Math.min(top, half * 9 / 8);
         float bottom = (top - height) / 2;
+        if (video == null && !panel.legacy && panel.projected > panel.tag.limit() * 1.05
+                && now >= panel.tilesAfter) {
+            // 先用整图对应的 UV 补齐未到达的块。可见块取近处优先，单连接只有一个在途请求。
+            int grid = WallPhoto.GRID;
+            double rightX = Math.cos(yaw), rightZ = Math.sin(yaw);
+            double[] priority = new double[grid * grid];
+            for (int i = 0; i < priority.length; i++) {
+                double across = ((i % grid + .5) * 2 / grid - 1) * halfWidth;
+                double cx = state.x + across * rightX, cz = state.z + across * rightZ;
+                double cy = state.y + (1 - (i / grid + .5) * 2 / grid) * halfHeight;
+                double rx = Math.abs(rightX) * halfWidth / grid + .02;
+                double rz = Math.abs(rightZ) * halfWidth / grid + .02;
+                if (frustum != null && !frustum.isVisible(new AABB(cx-rx, cy-halfHeight/grid, cz-rz,
+                        cx+rx, cy+halfHeight/grid, cz+rz))) continue;
+                double dist = (cx-eye.x)*(cx-eye.x) + (cy-eye.y)*(cy-eye.y) + (cz-eye.z)*(cz-eye.z);
+                priority[i] = 1 / (1 + dist);
+            }
+            for (int i = 0; i < priority.length; i++) {
+                if (priority[i] == 0) continue;
+                int rank = 0;
+                for (int j = 0; j < priority.length; j++)
+                    if (priority[j] > priority[i] || priority[j] == priority[i] && j < i) rank++;
+                var part = new Part(panel.tag.wall(), i);
+                var block = PANELS.get(part);
+                if (rank < (mobile ? 4 : 16)) {
+                    if (block == null && PANELS.size() < 256) {
+                        block = new Panel(panel.tag);
+                        block.parent = panel;
+                        block.tile = i;
+                        block.wanted = WallPhoto.TILE_EDGE;
+                        PANELS.put(part, block);
+                    }
+                    if (block != null) {
+                        block.parent = panel;
+                        if (block.revision != panel.revision) block.current = null;
+                        block.seen = now;
+                        block.projected = Math.min(1200, panel.projected / grid) + priority[i];
+                    }
+                }
+                Texture detail = block == null || rank >= (mobile ? 4 : 16) || block.current == null || block.expires <= now
+                        || block.revision != panel.revision ? null : CACHE.get(block.current);
+                float u = (i % grid) / (float) grid, v = (i / grid) / (float) grid;
+                float step = 1f / grid;
+                float left = width * (2 * u - 1), right = width * (2 * (u + step) - 1);
+                float upper = height * (1 - v), lower = height * (1 - v - step);
+                float u0 = detail == null ? u : 0, v0 = detail == null ? v : 0;
+                float u1 = detail == null ? u + step : 1, v1 = detail == null ? v + step : 1;
+                collector.submitCustomGeometry(pose, RenderTypes.entitySolid(detail == null ? texture.name : detail.name),
+                        (matrix, out) -> {
+                    vertex(matrix, out, left, lower, u0, v1, light);
+                    vertex(matrix, out, right, lower, u1, v1, light);
+                    vertex(matrix, out, right, upper, u1, v0, light);
+                    vertex(matrix, out, left, upper, u0, v0, light);
+                });
+            }
+            return true;
+        }
         collector.submitCustomGeometry(pose, RenderTypes.entitySolid(video != null ? video : texture.name), (matrix, out) -> {
             vertex(matrix, out, -width, bottom, 0, 1, light);
             vertex(matrix, out, width, bottom, 1, 1, light);

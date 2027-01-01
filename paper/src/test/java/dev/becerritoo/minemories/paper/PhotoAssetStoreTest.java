@@ -18,6 +18,32 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PhotoAssetStoreTest {
+    @Test void archiveKeepsUhdAndDeliversBoundedTiles(@TempDir Path root) throws Exception {
+        var yaml=new org.bukkit.configuration.file.YamlConfiguration();
+        assertEquals(500*1024,Settings.load(yaml).uploadBytes(true));
+        yaml.set("limits.camera-archive-kib",3072);
+        yaml.set("limits.max-width",3840);
+        yaml.set("limits.max-height",2160);
+        yaml.set("limits.max-pixels",8294400);
+        var settings=Settings.load(yaml);
+        assertEquals(500*1024,settings.uploadBytes(false));
+        assertEquals(3072*1024,settings.uploadBytes(true));
+        var image=ImageSanitizer.sanitize(chart(3840,2160).bytes(),"image/jpeg",settings,true);
+        assertEquals(3840,image.width());
+        var tag=new WallPhoto.Tag(UUID.randomUUID(),UUID.randomUUID(),64,36);
+        try(var store=new PhotoAssetStore(root)){
+            store.persist(tag.photo(),image);
+            var request=new WallPhoto.Tile(20,tag.wall(),15,0);
+            var tile=store.wallTile(tag,request);
+            var decoded=WallPhoto.decode(tile.jpeg(),960);
+            assertEquals(960,decoded.getWidth());
+            assertEquals(540,decoded.getHeight());
+            assertEquals(0,store.wallTile(tag,new WallPhoto.Tile(21,tag.wall(),15,tile.revision())).jpeg().length);
+            assertEquals(0,store.wallTile(tag,new WallPhoto.Tile(21,UUID.randomUUID(),15,0)).revision());
+            assertTrue(store.wallImage(tag,1920,0).jpeg().length<=WallPhoto.MAX_BYTES);
+        }
+    }
+
     @Test
     @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "minemories.verifyPhotoTransfer", matches = "true")
     void clientChartSurvivesSanitizingPrintingAndWallTransfer(@TempDir Path root) throws Exception {

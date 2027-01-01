@@ -147,7 +147,7 @@ final class PhotoAssetStore implements AutoCloseable {
         if (size == null) return null;
         Path directory = root.resolve(id.toString());
         Path file = directory.resolve("original.jpg");
-        if (Files.size(file) > WallPhoto.MAX_BYTES) return null;
+        if (Files.size(file) > WallPhoto.ARCHIVE_BYTES) return null;
         byte[] bytes = Files.readAllBytes(file);
         String digest = sha256(bytes);
         if (!size.sha256().equals(digest)) return null;
@@ -187,7 +187,7 @@ final class PhotoAssetStore implements AutoCloseable {
         if (source == null) return WallImage.UNAVAILABLE;
         if (knownRevision == source.revision) return new WallImage(source.revision, new byte[0]);
         var crop = source.center(tag.width(), tag.height());
-        if (crop.width == source.manifest.width() && crop.height == source.manifest.height()
+        if (source.bytes.length <= WallPhoto.MAX_BYTES && crop.width == source.manifest.width() && crop.height == source.manifest.height()
                 && Math.max(crop.width, crop.height) <= limit && Math.min(crop.width, crop.height) <= 1080)
             return new WallImage(source.revision, source.bytes);
         var key = new WallKey(source.manifest, tag.width(), tag.height(), limit);
@@ -196,6 +196,22 @@ final class PhotoAssetStore implements AutoCloseable {
         var region = source.read(crop);
         int[] dimensions = fit(crop.width, crop.height, limit);
         return cache(key, encode(source.revision, PhotoResize.rgb(region, dimensions[0], dimensions[1])));
+    }
+
+    WallImage wallTile(WallPhoto.Tag tag, WallPhoto.Tile request) throws IOException {
+        if (!request.wall().equals(tag.wall())) return WallImage.UNAVAILABLE;
+        var source = original(tag.photo());
+        if (source == null) return WallImage.UNAVAILABLE;
+        var crop = source.center(tag.width(), tag.height());
+        if (Math.max(crop.width, crop.height) <= tag.limit() || Math.min(crop.width, crop.height) < WallPhoto.GRID)
+            return WallImage.UNAVAILABLE;
+        if (source.revision == request.knownRevision()) return new WallImage(source.revision, new byte[0]);
+        var key = new TileKey(source.manifest, tag.width(), tag.height(), request.index());
+        var hit = cached(key);
+        if (hit != null) return hit;
+        var region = request.region(crop);
+        int[] size = fit(region.width, region.height, WallPhoto.TILE_EDGE);
+        return cache(key, encode(source.revision, PhotoResize.rgb(source.read(region), size[0], size[1])));
     }
 
     /** 地图编号、拼块坐标均来自登记记录。单张保留相纸，拼块只发送属于该格的正方形区域。 */
@@ -276,6 +292,7 @@ final class PhotoAssetStore implements AutoCloseable {
     }
 
     private sealed interface ImageKey { }
+    private record TileKey(AssetManifest source, int width, int height, int index) implements ImageKey { }
     private record WallKey(AssetManifest source, int width, int height, int limit) implements ImageKey { }
     private record PrintKey(AssetManifest source, int grid, int x, int y) implements ImageKey { }
     record AssetManifest(UUID photoId, String sha256, int width, int height) { }
