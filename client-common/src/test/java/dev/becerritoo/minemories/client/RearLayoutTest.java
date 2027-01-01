@@ -36,6 +36,7 @@ class RearLayoutTest {
             assertEquals(Button.AE_LOCK, layout.press(InputConstants.MOUSE_BUTTON_MIDDLE, x, y));
             assertEquals(Button.NONE, layout.press(InputConstants.MOUSE_BUTTON_4, x, y));
             var shutter = layout.shutter();
+            x = shutter.x() + shutter.w()/2.0;
             assertEquals(Button.SHUTTER, layout.press(InputConstants.MOUSE_BUTTON_LEFT, x, shutter.y()));
             assertEquals(Button.NONE, layout.press(InputConstants.MOUSE_BUTTON_RIGHT, x, shutter.y()));
             assertEquals(Button.NONE, layout.press(InputConstants.MOUSE_BUTTON_MIDDLE, x, shutter.y()));
@@ -49,13 +50,13 @@ class RearLayoutTest {
         for (var layout : new RearLayout[]{rear, rear.fullScreen()}) {
             var down = new MouseButtonEvent(270, 145, left);
             var move = new MouseButtonEvent(285.5, 218.75, left);
-            var up = new MouseButtonEvent(320, 345, left);
+            var up = new MouseButtonEvent(layout.shutter().x() + 5, layout.shutter().y() + 4, left);
             assertEquals(Button.LIVE, layout.press(down.button(), down.x(), down.y()));
             assertTrue(layout.shutter().contains(up.x(), up.y()));
             var direct = layout.drag(down, up, 35);
             var first = layout.drag(down, move, 35);
             var last = layout.drag(move, up, 35);
-            assertTrue(direct.horizontal() > 0 && direct.vertical() > 0);
+            assertTrue(direct.horizontal() > 0 && direct.vertical() != 0);
             assertEquals(direct.horizontal(), first.horizontal() + last.horizontal(), 1e-9);
             assertEquals(direct.vertical(), first.vertical() + last.vertical(), 1e-9);
             assertEquals(new RearLayout.Turn(0, 0), layout.drag(up, up, 35));
@@ -91,8 +92,14 @@ class RearLayoutTest {
             hit(ui, ui.aid(0), Button.DISPLAY);
             hit(ui, ui.aid(1), Button.GRID);
             hit(ui, ui.aid(2), Button.FORMAT);
-            for (var box : new RearLayout.Box[]{ui.gear(), ui.drive(), ui.size(), ui.aid(0), ui.aid(1), ui.aid(2)})
-                hit(full, box, Button.LIVE);
+            hit(ui, ui.file(), Button.FILE);
+            hit(ui, ui.wheel(), Button.WHEEL);
+            var pad = new Button[]{Button.UP, Button.LEFT, Button.OK, Button.RIGHT, Button.DOWN};
+            for (int i = 0; i < 5; i++) hit(ui, ui.pad(i), pad[i]);
+            for (var box : new RearLayout.Box[]{ui.gear(), ui.drive(), ui.size(), ui.aid(0), ui.aid(1), ui.aid(2), ui.wheel()}) {
+                var target = full.buttonAt(box.x()+box.w()/2., box.y()+box.h()/2.);
+                assertTrue(target == Button.LIVE || target == Button.SHUTTER || target == Button.EXIT);
+            }
         }
     }
 
@@ -111,17 +118,20 @@ class RearLayoutTest {
         for (var ui : new RearLayout[]{RearLayout.fit(320, 240), RearLayout.fit(854, 480)}) {
             var seen = EnumSet.noneOf(Dial.class);
             var live = ui.live();
-            for (boolean right : new boolean[]{false, true}) {
+            assertEquals(.88, ui.frame().w() / (double) ui.width(), .005);
+            assertTrue(live.w() > .59 * ui.width());
+            for (var page : new RearLayout[]{ui, ui.nextPage()}) {
                 for (int i = 0; i < 8; i++) {
-                    var key = ui.dial(right, i);
-                    assertTrue(right ? key.x() >= live.x() + live.w() : key.x() + key.w() <= live.x());
-                    assertTrue(key.y() + key.h() <= ui.shutter().y());
-                    assertTrue(seen.add(ui.at(key.x() + key.w() / 2, key.y() + key.h() / 2)));
+                    var key = page.dial(i);
+                    assertTrue(key.y() + key.h() <= live.y() || key.y() >= live.y() + live.h());
+                    int x = key.x()+key.w()/2, y = key.y()+key.h()/2;
+                    assertEquals(Button.NONE, page.buttonAt(x,y));
+                    assertTrue(seen.add(page.at(x,y)));
                 }
             }
             assertEquals(EnumSet.allOf(Dial.class), seen);
             assertNull(ui.at(ui.width() / 2, ui.height() / 2));
-            assertTrue(live.y() + live.h() < ui.shutter().y());
+            assertTrue(live.x() + live.w() < ui.shutter().x());
             assertEquals(live.w() * (double) ui.height() / ui.width(), live.h(), 1);
         }
     }
@@ -130,7 +140,7 @@ class RearLayoutTest {
         var rear = RearLayout.fit(480, 270);
         var full = rear.fullScreen();
         assertEquals(new RearLayout.Box(0, 0, 480, 270), full.live());
-        for (var key : new RearLayout.Box[]{rear.dial(false, 1), rear.dial(true, 3)}) {
+        for (var key : new RearLayout.Box[]{rear.dial(1), rear.dial(7)}) {
             assertNotNull(rear.at(key.x(), key.y()));
             assertNull(full.at(key.x(), key.y()));
         }

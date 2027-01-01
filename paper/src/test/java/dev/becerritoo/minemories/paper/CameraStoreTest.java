@@ -38,6 +38,24 @@ class CameraStoreTest {
         }
     }
 
+    @Test void digitalShotsLeaveLoadedLegacyRollIntactEvenWithResourcesDisabled() {
+        try (var store = new CameraStore(temporary.toFile())) {
+            var camera = store.createCamera(128);
+            var roll = store.createRoll(12, FilmStock.MONO);
+            camera = store.attach(camera.id(), camera.revision(), roll.id(), roll.revision(), 1).camera();
+            var original = store.roll(roll.id()).orElseThrow();
+            var first = store.reserveDigital(camera.id(), camera.revision(), true, true);
+            assertTrue(first.success());
+            var second = store.reserveDigital(camera.id(), first.camera().revision(), true, false);
+            assertTrue(second.success());
+            assertEquals(first.camera().body(), second.camera().body());
+            assertEquals(2, second.camera().damage());
+            assertEquals(1, store.recent(camera.id()).size());
+            assertEquals(original, store.roll(roll.id()).orElseThrow());
+            assertEquals(12, store.remainingExposures(camera.id()));
+        }
+    }
+
     @Test
     void migratesExistingCameraWithoutChangingItsRevision() throws Exception {
         UUID id = UUID.randomUUID(), roll = UUID.randomUUID();

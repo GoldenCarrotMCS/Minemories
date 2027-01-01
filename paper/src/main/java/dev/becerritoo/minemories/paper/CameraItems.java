@@ -1,7 +1,6 @@
 package dev.becerritoo.minemories.paper;
 
 import dev.becerritoo.minemories.common.PhotoProfile.Lens;
-import dev.becerritoo.minemories.common.FilmStock;
 import java.util.Map;
 import net.momirealms.craftengine.bukkit.api.CraftEngineItems;
 import net.momirealms.craftengine.bukkit.item.BukkitItemManager;
@@ -9,9 +8,9 @@ import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 
 /** 只在 CE 就绪后建立模板。签名、修订号等动态字段仍由 CameraService 维护。 */
-record CameraItems(ItemStack camera, ItemStack broken, ItemStack film, Map<Lens, ItemStack> lenses,
-                   Map<Integer, ItemStack> primes, ItemStack tripod, Map<FilmStock, ItemStack> stocks,
-                   ItemStack negative, ItemStack album, ItemStack darkroom, ItemStack remote,
+record CameraItems(ItemStack camera, ItemStack broken, Map<Lens, ItemStack> lenses,
+                   Map<Integer, ItemStack> primes, ItemStack tripod,
+                   ItemStack negative, ItemStack album, ItemStack remote,
                    ItemStack focusDial, ItemStack meterDial, ItemStack balanceDial, Map<Gear, ItemStack> gear) {
     enum Gear {
         ZOOM("studio_zoom", Material.EMERALD), SOFT("studio_softbox", Material.WHITE_WOOL),
@@ -30,13 +29,11 @@ record CameraItems(ItemStack camera, ItemStack broken, ItemStack film, Map<Lens,
         return primes.getOrDefault(mm, gear(Gear.ZOOM));
     }
 
-    ItemStack film(FilmStock stock) { return stocks.getOrDefault(stock, film); }
-
     static CameraItems load() {
         var gear = new java.util.EnumMap<Gear, ItemStack>(Gear.class);
         for (Gear key : Gear.values()) gear.put(key, load(key.id, Material.FLINT));
         return new CameraItems(load("camera", Material.SPYGLASS), load("camera_broken", Material.SPYGLASS),
-                load("film_roll", Material.PAPER), Map.of(
+                Map.of(
                         Lens.AMBER, load("lens_amber", Material.GLASS_PANE),
                         Lens.SILVER, load("lens_silver", Material.GLASS_PANE),
                         Lens.POLAR, load("lens_polar", Material.GLASS_PANE),
@@ -44,11 +41,8 @@ record CameraItems(ItemStack camera, ItemStack broken, ItemStack film, Map<Lens,
                 Map.of(24, load("prime_24", Material.FLINT), 100, load("prime_100", Material.FLINT),
                         50, load("prime_50", Material.FLINT), 85, load("prime_85", Material.FLINT),
                         135, load("prime_135", Material.FLINT), 200, load("prime_200", Material.FLINT)), load("tripod", Material.FLINT),
-                Map.of(FilmStock.DAYLIGHT, load("film_daylight", Material.PAPER),
-                        FilmStock.PORTRAIT, load("film_portrait", Material.PAPER),
-                        FilmStock.MONO, load("film_mono", Material.PAPER)),
                 load("studio_negative", Material.FLINT), load("studio_album", Material.FLINT),
-                load("studio_darkroom", Material.FLINT), load("studio_remote", Material.FLINT),
+                load("studio_remote", Material.FLINT),
                 load("studio_focus", Material.FLINT), load("studio_meter", Material.FLINT),
                 load("studio_balance", Material.FLINT), Map.copyOf(gear));
     }

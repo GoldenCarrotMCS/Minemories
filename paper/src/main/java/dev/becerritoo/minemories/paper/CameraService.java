@@ -55,12 +55,10 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 
-/** 处理相机与胶卷的物品事件、拍摄会话、地图打印及制图台操作。 */
+/** 处理数码相机的物品事件、拍摄会话、地图打印及制图台操作。 */
 final class CameraService implements Listener, AutoCloseable {
     private static final String KIND_CAMERA = "camera";
-    private static final String KIND_ROLL = "roll";
     private static final String KIND_BROKEN_CAMERA = "broken_camera";
-    private static final String KIND_BROKEN_ROLL = "broken_roll";
     private final MinemoriesPlugin plugin;
     private CameraItems items;
     final Studio studio;
@@ -70,8 +68,7 @@ final class CameraService implements Listener, AutoCloseable {
     final WeeklyChallengeService challenges;
     final PhotoCommissionService commissions;
     CameraItems items() { return items; }
-    private static final Map<FilmStock, Material> EMULSIONS = Map.of(FilmStock.DAYLIGHT, Material.SUNFLOWER,
-            FilmStock.PORTRAIT, Material.GOLDEN_CARROT, FilmStock.MONO, Material.AMETHYST_SHARD);
+    private static final List<String> OLD_RECIPES = List.of("roll_recipe", "film_daylight", "film_portrait", "film_mono");
     private static final List<String> STUDIO_RECIPES = java.util.stream.Stream.concat(
             java.util.stream.Stream.of("studio_darkroom", "studio_album", "studio_remote"),
             java.util.Arrays.stream(CameraItems.Gear.values()).filter(g -> g.ingredient != null).map(g -> g.id)).toList();
@@ -91,15 +88,12 @@ final class CameraService implements Listener, AutoCloseable {
     private final CameraStore store;
     private final ItemSecurity security;
     private final NamespacedKey cameraRecipe, cinemaRecipe;
-    private final NamespacedKey rollRecipe;
     private final NamespacedKey kindKey;
     private final NamespacedKey idKey;
     private final NamespacedKey revisionKey;
     private final NamespacedKey stateKey;
     private final NamespacedKey damageKey;
     private final NamespacedKey maximumKey;
-    private final NamespacedKey exposuresKey;
-    private final NamespacedKey capacityKey;
     private final NamespacedKey keyIdKey;
     private final NamespacedKey signatureKey;
     private final NamespacedKey repairTargetKey;
@@ -134,15 +128,12 @@ final class CameraService implements Listener, AutoCloseable {
         this.commissions = new PhotoCommissionService(plugin, store);
         this.cameraRecipe = key("camera_recipe");
         this.cinemaRecipe = key("mira_c_recipe");
-        this.rollRecipe = key("roll_recipe");
         this.kindKey = key("item_kind");
         this.idKey = key("item_id");
         this.revisionKey = key("revision");
         this.stateKey = key("state");
         this.damageKey = key("damage");
         this.maximumKey = key("maximum");
-        this.exposuresKey = key("exposures");
-        this.capacityKey = key("capacity");
         this.keyIdKey = key("signature_key");
         this.signatureKey = key("signature");
         this.repairTargetKey = key("repair_target");
@@ -182,8 +173,7 @@ final class CameraService implements Listener, AutoCloseable {
     private void registerRecipes() {
         Bukkit.removeRecipe(cameraRecipe);
         Bukkit.removeRecipe(cinemaRecipe);
-        Bukkit.removeRecipe(rollRecipe);
-        EMULSIONS.keySet().forEach(stock -> Bukkit.removeRecipe(key(stock.id)));
+        OLD_RECIPES.forEach(name -> Bukkit.removeRecipe(key(name)));
         STUDIO_RECIPES.forEach(name -> Bukkit.removeRecipe(key(name)));
         Bukkit.removeRecipe(key("tripod"));
         GLASS.keySet().forEach(mm -> Bukkit.removeRecipe(key("prime_" + mm)));
@@ -352,17 +342,9 @@ final class CameraService implements Listener, AutoCloseable {
         String title = body.model().title;
         applyAppearance(meta, record);
         int remaining = Math.max(0, record.maxDamage() - record.damage());
-        // 修订号可能已经提交。即使暂时无法刷新展示数据，也必须写回新签名。
-        String exposures;
-        try {
-            exposures = Integer.toString(store.remainingExposures(record.id()));
-        } catch (IllegalStateException error) {
-            unavailable(error.getMessage());
-            exposures = "?";
-        }
         List<String> lore = new ArrayList<>();
         lore.add("§7耐久： §f" + remaining + "§7/§f" + record.maxDamage());
-        lore.add("§7剩余曝光： §f" + exposures);
+        lore.add("§7可拍张数： §f" + availableShots(record));
         lore.add("§7快门次数： §f" + record.shutterCount());
         lore.add("§b" + title + " · " + (plugin.settings().bodyResources() ? body.summary() : "机身消耗关闭"));
         if (body.model() == CameraBody.Model.MIRA_C) {
@@ -374,8 +356,7 @@ final class CameraService implements Listener, AutoCloseable {
         } else {
             lore.add("§8相机 · 右键背屏 · I 沉浸 · R 器材");
             lore.add("§8旧取景：按住使用键，松开拍摄");
-            lore.add("§8潜行使用：设置 / 副手装卷");
-            lore.add("§8潜行左键：退卷");
+            lore.add("§8潜行使用：设置 / 充电 / 换卡");
         }
         meta.setLore(lore);
         meta.setMaxStackSize(1);
@@ -404,38 +385,10 @@ final class CameraService implements Listener, AutoCloseable {
         return item;
     }
 
-    private ItemStack rollItem(CameraStore.RollRecord record, ItemStack existing) {
-        ItemStack item = CameraItems.apply(items.film(record.stock()), existing);
-        item.setAmount(1);
-        ItemMeta meta = item.getItemMeta();
-        meta.setDisplayName(record.exposures() >= record.capacity()
-                ? "§6已曝光胶卷" : "§e" + record.stock().label());
-        meta.setLore(List.of(
-                "§7已曝光：§f" + record.exposures() + "§7/§f" + record.capacity(),
-                record.exposures() >= record.capacity() ? "§6已用尽" : "§7旧版纪念物 · 数码机身无需装填"
-        ));
-        meta.setMaxStackSize(1);
-        PersistentDataContainer data = meta.getPersistentDataContainer();
-        clearIdentity(data);
-        data.set(kindKey, PersistentDataType.STRING, KIND_ROLL);
-        data.set(idKey, PersistentDataType.STRING, record.id().toString());
-        data.set(revisionKey, PersistentDataType.LONG, record.revision());
-        data.set(stateKey, PersistentDataType.STRING, record.state());
-        data.set(exposuresKey, PersistentDataType.INTEGER, record.exposures());
-        data.set(capacityKey, PersistentDataType.INTEGER, record.capacity());
-        data.set(key("stock"), PersistentDataType.STRING, record.stock().name());
-        String keyId = security.currentKeyId();
-        data.set(keyIdKey, PersistentDataType.STRING, keyId);
-        data.set(signatureKey, PersistentDataType.STRING, security.sign(rollCanonical(record, keyId)));
-        item.setItemMeta(meta);
-        return item;
-    }
-
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onAutomaticCraft(org.bukkit.event.block.CrafterCraftEvent event) {
         var id = event.getRecipe().getKey();
-        if (id.equals(cameraRecipe) || id.equals(cinemaRecipe) || id.equals(rollRecipe)
-                || EMULSIONS.keySet().stream().anyMatch(stock -> id.equals(key(stock.id)))) event.setCancelled(true);
+        if (id.equals(cameraRecipe) || id.equals(cinemaRecipe)) event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -1465,7 +1418,7 @@ final class CameraService implements Listener, AutoCloseable {
         }
         int free = other.getInventory().firstEmpty();
         if (free < 0) { sender.sendMessage("§e对方背包已满。"); return; }
-        // 交接同一地图，保留显影时钟、署名和题赠。
+        // 交接同一地图，保留署名和题赠。
         other.getInventory().setItem(free, item.clone());
         sender.getInventory().setItemInMainHand(null);
         sender.sendMessage("§a已将相纸交给 " + other.getName());
@@ -1777,7 +1730,8 @@ final class CameraService implements Listener, AutoCloseable {
     private static boolean hasBodyLore(ItemMeta meta, CameraBody body, boolean enabled) {
         var lore = meta.getLore();
         String status = body.model().title + " · " + (enabled ? body.summary() : "机身消耗关闭");
-        return lore != null && lore.stream().anyMatch(line -> status.equals(cleanTitle(line)));
+        return lore != null && lore.stream().anyMatch(line -> status.equals(cleanTitle(line)))
+                && lore.stream().anyMatch(line -> cleanTitle(line).startsWith("可拍张数"));
     }
 
     private void migrateInventory(Player player) {
@@ -1793,9 +1747,6 @@ final class CameraService implements Listener, AutoCloseable {
                         || !hasBodyLore(item.getItemMeta(), validation.record().body(), plugin.settings().bodyResources()))) {
                     player.getInventory().setItem(slot, cameraItem(validation.record(), item));
                 }
-            } else if (KIND_ROLL.equals(itemKind) && !CameraItems.matches(item, items.film())) {
-                RollValidation validation = validateRoll(item);
-                if (validation.valid()) player.getInventory().setItem(slot, rollItem(validation.record(), item));
             } else if (KIND_BROKEN_CAMERA.equals(itemKind) && !CameraItems.matches(item, items.broken())) {
                 player.getInventory().setItem(slot, CameraItems.apply(items.broken(), item));
             }
@@ -1825,11 +1776,6 @@ final class CameraService implements Listener, AutoCloseable {
             CameraValidation validation = validateCamera(item);
             if (validation.valid()) {
                 store.destroyCamera(validation.record().id(), validation.record().revision());
-            }
-        } else if (KIND_ROLL.equals(kind(item))) {
-            RollValidation validation = validateRoll(item);
-            if (validation.valid()) {
-                store.destroyRoll(validation.record().id(), validation.record().revision());
             }
         } else {
             Optional<CameraStore.PrintRecord> print = print(item);
@@ -1896,52 +1842,6 @@ final class CameraService implements Listener, AutoCloseable {
         }
     }
 
-    private RollValidation validateRoll(ItemStack item) {
-        try {
-            ItemMeta meta = item == null ? null : item.getItemMeta();
-            if (meta == null || !KIND_ROLL.equals(kind(item))) {
-                return RollValidation.failure(false, "胶卷尚未登记。");
-            }
-            PersistentDataContainer data = meta.getPersistentDataContainer();
-            UUID id = UUID.fromString(required(data, idKey, PersistentDataType.STRING));
-            long revision = required(data, revisionKey, PersistentDataType.LONG);
-            String state = required(data, stateKey, PersistentDataType.STRING);
-            int exposures = required(data, exposuresKey, PersistentDataType.INTEGER);
-            int capacity = required(data, capacityKey, PersistentDataType.INTEGER);
-            String keyId = required(data, keyIdKey, PersistentDataType.STRING);
-            String signature = required(data, signatureKey, PersistentDataType.STRING);
-            CameraStore.RollRecord itemRecord = new CameraStore.RollRecord(
-                    id, revision, state, exposures, capacity, null, null,
-                    FilmStock.valueOf(data.getOrDefault(key("stock"), PersistentDataType.STRING, "INSTANT")));
-            if (!security.hasKey(keyId)) {
-                return new RollValidation(false, false, true, unavailable("Falta una clave en security.yml"), null);
-            }
-            if (!security.verify(keyId, rollCanonical(itemRecord, keyId), signature)) {
-                return RollValidation.failure(false, "胶卷签名不匹配。");
-            }
-            Optional<CameraStore.RollRecord> stored = store.roll(id);
-            if (stored.isEmpty()) {
-                return RollValidation.failure(false, "未找到胶卷登记记录。");
-            }
-            CameraStore.RollRecord record = stored.get();
-            if (record.cameraId() != null) {
-                return RollValidation.failure(true, "该胶卷已装入相机。");
-            }
-            if (revision != record.revision()) {
-                return RollValidation.failure(revision < record.revision(), "检测到重复副本。");
-            }
-            if (!state.equals(record.state()) || exposures != record.exposures() || capacity != record.capacity()
-                    || itemRecord.stock() != record.stock()) {
-                return RollValidation.failure(false, "胶卷状态与登记记录不符。");
-            }
-            return RollValidation.success(record);
-        } catch (IllegalStateException exception) {
-            return new RollValidation(false, false, true, unavailable(exception.getMessage()), null);
-        } catch (IllegalArgumentException exception) {
-            return RollValidation.failure(false, "胶卷数据损坏。");
-        }
-    }
-
     private void invalidateCamera(Player player, ItemStack item, boolean duplicate, String reason) {
         if (!KIND_CAMERA.equals(kind(item))) return;
         ItemMeta meta = CameraItems.apply(items.broken(), item).getItemMeta();
@@ -1956,19 +1856,6 @@ final class CameraService implements Listener, AutoCloseable {
         item.setItemMeta(meta);
         player.sendMessage("§c" + reason + "此副本已锁定，原相机不受影响。");
         plugin.getLogger().warning("Cámara inválida detectada en " + player.getName() + " ("
-                + player.getUniqueId() + "): " + reason);
-    }
-
-    private void invalidateRoll(Player player, ItemStack item, boolean duplicate, String reason, int slot) {
-        ItemMeta meta = CameraItems.apply(items.film(), item).getItemMeta();
-        meta.setDisplayName(duplicate ? "§4重复的胶卷" : "§4失效的胶卷");
-        meta.setLore(List.of("§c胶卷已永久锁定", "§7" + reason));
-        meta.getPersistentDataContainer().set(kindKey, PersistentDataType.STRING, KIND_BROKEN_ROLL);
-        meta.getPersistentDataContainer().remove(signatureKey);
-        item.setItemMeta(meta);
-        player.getInventory().setItem(slot, item);
-        player.sendMessage("§c" + reason + "此胶卷已锁定。");
-        plugin.getLogger().warning("Rollo inválido detectado en " + player.getName() + " ("
                 + player.getUniqueId() + "): " + reason);
     }
 
@@ -1987,8 +1874,6 @@ final class CameraService implements Listener, AutoCloseable {
         data.remove(stateKey);
         data.remove(damageKey);
         data.remove(maximumKey);
-        data.remove(exposuresKey);
-        data.remove(capacityKey);
         data.remove(key("stock"));
         data.remove(keyIdKey);
         data.remove(signatureKey);
@@ -2007,12 +1892,6 @@ final class CameraService implements Listener, AutoCloseable {
     private static String cameraCanonical(CameraStore.CameraRecord record, String keyId) {
         return "1|camera|" + record.id() + '|' + record.revision() + '|' + record.state() + '|'
                 + record.damage() + '|' + record.maxDamage() + '|' + keyId;
-    }
-
-    private static String rollCanonical(CameraStore.RollRecord record, String keyId) {
-        return "1|roll|" + record.id() + '|' + record.revision() + '|' + record.state() + '|'
-                + record.exposures() + '|' + record.capacity() + '|' + keyId
-                + (record.stock() == FilmStock.INSTANT ? "" : "|" + record.stock().name());
     }
 
     private String token() {
@@ -2069,8 +1948,7 @@ final class CameraService implements Listener, AutoCloseable {
         community.close();
         Bukkit.removeRecipe(cameraRecipe);
         Bukkit.removeRecipe(cinemaRecipe);
-        Bukkit.removeRecipe(rollRecipe);
-        EMULSIONS.keySet().forEach(stock -> Bukkit.removeRecipe(key(stock.id)));
+        OLD_RECIPES.forEach(name -> Bukkit.removeRecipe(key(name)));
         STUDIO_RECIPES.forEach(name -> Bukkit.removeRecipe(key(name)));
         Bukkit.removeRecipe(key("tripod"));
         GLASS.keySet().forEach(mm -> Bukkit.removeRecipe(key("prime_" + mm)));
@@ -2106,17 +1984,6 @@ final class CameraService implements Listener, AutoCloseable {
 
         static CameraValidation failure(boolean duplicate, String message) {
             return new CameraValidation(false, duplicate, false, message, null);
-        }
-    }
-
-    private record RollValidation(boolean valid, boolean duplicate, boolean unavailable, String message,
-                                  CameraStore.RollRecord record) {
-        static RollValidation success(CameraStore.RollRecord record) {
-            return new RollValidation(true, false, false, "", record);
-        }
-
-        static RollValidation failure(boolean duplicate, String message) {
-            return new RollValidation(false, duplicate, false, message, null);
         }
     }
 

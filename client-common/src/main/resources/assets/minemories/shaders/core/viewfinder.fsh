@@ -58,7 +58,7 @@ void main() {
     }
     vec2 center = (texCoord - Viewport.xy) / Viewport.zw;
     if (any(lessThan(center, vec2(0.0))) || any(greaterThan(center, vec2(1.0)))) {
-        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        fragColor = vec4(textureLod(Scene, texCoord, 0.0).rgb * 0.72, 1.0);
         return;
     }
     vec4 scene = textureLod(Scene, center, 0.0);

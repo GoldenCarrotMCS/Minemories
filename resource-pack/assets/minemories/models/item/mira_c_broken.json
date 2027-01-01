@@ -1,4 +1,8 @@
 {
   "parent": "minemories:item/mira_c",
-  "textures": {"body": "minemories:item/mira_c_broken", "particle": "#body"}
+  "textures": {
+    "body": "minemories:item/mira_c_broken",
+    "lcd": "minemories:item/mira_lcd_broken",
+    "particle": "#body"
+  }
 }

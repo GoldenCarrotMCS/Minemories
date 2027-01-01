@@ -30,7 +30,11 @@ final class RearScreen extends Screen {
     private final RearRequest request = new RearRequest();
     private final int session, slot;
     private final boolean safe = MinemoriesClient.config().photoCaptureMode.safe();
+    private static final net.minecraft.resources.Identifier HOUSING =
+            net.minecraft.resources.Identifier.fromNamespaceAndPath("minemories", "textures/gui/mira.png");
     private RearLayout layout;
+    private int selected = 4;
+    private MouseButtonEvent tap;
     private Protocol.RearState state;
     private Protocol.BodyState bodyState;
     private MouseButtonEvent dragPoint;
@@ -206,7 +210,7 @@ final class RearScreen extends Screen {
         }
         var rear = RearLayout.fit(width, height);
         layout = layout != null && layout.full() ? rear.fullScreen() : rear;
-        dragPoint = null;
+        tap = dragPoint = null;
         turned = false;
     }
 
@@ -510,7 +514,7 @@ final class RearScreen extends Screen {
         releaseMouse();
         subject = null;
         half = null;
-        dragPoint = null;
+        tap = dragPoint = null;
         if (preferencesChanged) MinemoriesClient.config().save();
         if (!finished) send(RearAction.CLOSE, null);
         CameraAimController.clearAim();
@@ -870,7 +874,7 @@ final class RearScreen extends Screen {
         if (dragPoint != null) return true;
         if (half != null) {
             switch (layout.press(e.button(), e.x(), e.y())) {
-                case LIVE -> dragPoint = e;
+                case LIVE -> { tap = null; dragPoint = e; }
                 case SHUTTER -> pressShutter();
                 case EXIT -> onClose();
                 default -> warn("请先松开半按");
@@ -881,6 +885,7 @@ final class RearScreen extends Screen {
         Dial dial = layout.at(x, y);
         int step = RearLayout.step(e.button());
         if (dial != null && step != 0) {
+            selected = layout.indexAt(x, y);
             change(dial, step);
             return true;
         }
@@ -899,7 +904,15 @@ final class RearScreen extends Screen {
             case FORMAT -> aid(InputConstants.KEY_B);
             case DRIVE, SIZE -> output(target, step);
             case SHUTTER -> pressShutter();
-            case LIVE -> dragPoint = e;
+            case UP, DOWN -> selected = Math.floorMod(selected + (target == RearLayout.Button.UP ? -1 : 1), 8);
+            case LEFT, RIGHT -> change(layout.parameter(selected), target == RearLayout.Button.LEFT ? -1 : 1);
+            case WHEEL -> change(layout.parameter(selected), step);
+            case OK -> {
+                layout = layout.nextPage();
+                warn(layout.page() == 0 ? "1/2 · 拍摄参数" : "2/2 · 场景与风格");
+            }
+            case FILE -> warn("本地保存 · " + MinemoriesClient.config().cycleFormat().label);
+            case LIVE -> tap = dragPoint = e;
             case FOCUS -> selectFocus(x, y);
             case AE_LOCK -> toggleExposure();
             case NONE -> { return false; }
@@ -927,6 +940,8 @@ final class RearScreen extends Screen {
 
     private void turnTo(MouseButtonEvent e) {
         if (request.busy() || !CameraAimController.sameCamera(minecraft)) return;
+        if (tap != null && Math.hypot(e.x() - tap.x(), e.y() - tap.y()) < 1.5) return;
+        tap = null;
         var turn = layout.drag(dragPoint, e, state.camera().profile().optics().mm());
         manualTurn(turn);
         dragPoint = e;
@@ -936,7 +951,9 @@ final class RearScreen extends Screen {
         if (dragPoint != null && e.button() == InputConstants.MOUSE_BUTTON_LEFT) {
             // 同一帧内按下、移动、松开时，游戏可能还没派发 mouseDragged。
             turnTo(e);
+            boolean click = tap != null && layout.buttonAt(e.x(), e.y()) == RearLayout.Button.LIVE;
             endDrag();
+            if (click && !request.busy() && CameraAimController.sameCamera(minecraft)) selectFocus(e.x(), e.y());
         }
         return true;
     }
@@ -1001,7 +1018,7 @@ final class RearScreen extends Screen {
     }
 
     private void endDrag() {
-        dragPoint = null;
+        tap = dragPoint = null;
         if (turned && CameraAimController.sameCamera(minecraft)) {
             // 不等下一游戏刻：同一刻的 AF-S 锁焦或快门必须排在最后一次转向之后。
             var player = minecraft.player;
@@ -1016,31 +1033,36 @@ final class RearScreen extends Screen {
             int step = dy > 0 ? 1 : -1;
             var target = layout.buttonAt(x, y);
             if (target == RearLayout.Button.DRIVE || target == RearLayout.Button.SIZE) output(target, step);
-            else change(layout.at(x, y), step);
+            else if (target == RearLayout.Button.WHEEL) change(layout.parameter(selected), step);
+            else if (layout.indexAt(x, y) >= 0) {
+                selected = layout.indexAt(x, y);
+                change(layout.parameter(selected), step);
+            }
         }
         return true;
     }
 
     @Override public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float partial) {
         Box live = layout.live();
+        int cx = live.x() + live.w() / 2;
         if (!layout.full()) body(g, live, mx, my);
         ghost(g, live);
         Viewfinder.rear(minecraft, g, live);
         long now = System.nanoTime();
         if (beforeClip != null) {
-            int room = layout.full() && !immersive ? width - 2 * (layout.side() + 12) : live.w() - 10;
+            int room = layout.full() && !immersive ? width - 140 : live.w() - 10;
             String progress = pan.active() && !pan.arming() ? pan.segment(now) + "/" + pan.segments() + " 段" : "";
             if (zoomMm > 0) progress += " · " + Math.round(zoomMm) + "mm";
             String rec = pan.preview()
                     ? ClipTimeline.fit("预览", pan.elapsedSeconds(now), pan.seconds(), progress, room, font::width)
                     : ClipCapture.label(now, progress, room, font::width);
-            int x = width / 2 - font.width(rec) / 2;
+            int x = cx - font.width(rec) / 2;
             int y = live.y() + (layout.full() ? 8 : 4);
             g.fill(x - 4, y - 2, x + font.width(rec) + 4, y + 11, pan.preview() ? 0xe01c5957 : ClipCapture.preparing() ? PANEL : 0xe090221d);
             g.text(font, rec, x, y, WHITE, false);
             if (pan.active() && !pan.arming()) {
-                int left = width / 2 - Math.min(room, 140) / 2;
-                int span = width - 2 * left;
+                int left = cx - Math.min(room, 140) / 2;
+                int span = 2 * (cx - left);
                 int filled = (int) Math.round(span * pan.progress(now));
                 g.fill(left, y + 11, left + span, y + 13, PANEL);
                 if (filled > 0) g.fill(left, y + 11, left + filled, y + 13, pan.preview() ? MINT : GOLD);
@@ -1057,60 +1079,50 @@ final class RearScreen extends Screen {
         if (uploadBar) feedback = VideoClient.progress();
         if (request.busy()) feedback = request.shooting() ? "等待快门确认…" : "正在打开器材面板…";
         if (feedback != null) {
+            feedback = font.plainSubstrByWidth(feedback, live.w() - 12);
             int half = font.width(feedback) / 2 + 6, y = live.y() + (layout.full() ? 36 : beforeClip != null ? 26 : 15);
-            g.fill(width / 2 - half, y - 8, width / 2 + half, y + 8, 0xe0101418);
-            g.centeredText(font, feedback, width / 2, y - 4, GOLD);
+            g.fill(cx - half, y - 8, cx + half, y + 8, 0xe0101418);
+            g.centeredText(font, feedback, cx, y - 4, GOLD);
             if (uploadBar) {
-                int x = width / 2 - half;
+                int x = cx - half;
                 g.fill(x, y + 7, x + (int) (2 * half * VideoClient.fraction()), y + 9, MINT);
             }
         }
         if (half != null) {
             String label = halfLabel();
-            int x = width / 2 - font.width(label) / 2;
+            int x = cx - font.width(label) / 2;
             int y = live.y() + live.h() - (layout.full() ? 57 : 32);
-            g.fill(x - 4, y - 3, width - x + 4, y + 11, 0xdc101418);
+            g.fill(x - 4, y - 3, 2 * cx - x + 4, y + 11, 0xdc101418);
             g.text(font, label, x, y, MINT, false);
         }
         if (immersive) return;
-        button(g, layout.viewSwitch(), layout.full() ? "返回机背" : "全屏 EVF", mx, my, PANEL);
+        button(g, layout.viewSwitch(), layout.full() ? "返回机背" : "EVF", mx, my, PANEL);
         String label = ClipCapture.preparing() ? "取消录像" : beforeClip != null ? "■  停止" : request.shooting() ? "等待确认…"
                 : movieMode() ? manualMovie() ? interval == 0 ? "● 录像" : "● 延时" : "● 运镜" : maintenance()
                 ? bodyState.body().charge() == 0 ? "请充电" : "请换卡"
-                : state.camera().frames() == 0 ? "请装卷" : "●  快门";
+                : state.camera().frames() == 0 ? "检查机身" : "●  快门";
         button(g, layout.shutter(), label, mx, my, 0xffab4333);
-        button(g, layout.exit(), "收起  Esc", mx, my, PANEL);
+        button(g, layout.exit(), "收起 Esc", mx, my, PANEL);
     }
 
     private void body(GuiGraphicsExtractor g, Box live, int mx, int my) {
-        int x = live.x(), y = live.y(), right = x + live.w(), bottom = y + live.h();
-        g.fillGradient(0, 0, width, y, PANEL, BODY);
-        g.fillGradient(0, bottom, width, height, BODY, PANEL);
-        g.fill(0, y, x, bottom, BODY);
-        g.fill(right, y, width, bottom, BODY);
-        int rail = dragPoint != null ? MINT : EDGE;
-        g.fill(x - 2, y - 2, right + 2, y, rail);
-        g.fill(x - 2, bottom, right + 2, bottom + 2, rail);
-        g.fill(x - 2, y, x, bottom, rail);
-        g.fill(right, y, right + 2, bottom, rail);
+        var frame = layout.frame();
+        g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, HOUSING,
+                frame.x(), frame.y(), 0, 0, frame.w(), frame.h(), 400, 240, 400, 240);
         var camera = state.camera();
         var hover = layout.at(mx, my);
-        int led = 12 + layout.side();
         var body = bodyState == null ? null : bodyState.body();
         String model = body == null ? "MIRA" : body.model().title;
         boolean alert = maintenance();
-        g.fill(led, 9, led + 5, 14, alert ? GOLD : MINT);
-        if (led + 12 + font.width(model) < layout.aid(0).x()) g.text(font, model, led + 9, 8, MINT, false);
-        String frames = camera.frames() + " 张 · " + camera.durability() + "/" + camera.maximum();
-        int room = width - 12 - (layout.aid(2).x() + layout.aid(2).w());
-        if (body != null && bodyState.enabled()) {
-            String compact = camera.frames() + "张 电" + body.percent() + "% 卡余" + body.free();
-            String full = frames + " · " + body.summary();
-            frames = font.width(full) <= room ? full : compact;
-        }
-        if (font.width(frames) > room) frames = camera.frames() + "张";
-        if (movieMode()) frames = font.width("1080p60 · F 拍照") <= room ? "1080p60 · F 拍照" : "1080p60";
-        g.text(font, frames, width - 8 - font.width(frames), 8, alert ? GOLD : WHITE, false);
+        int top = layout.viewSwitch().y() + (layout.viewSwitch().h() - 8) / 2;
+        int room = layout.dial(2).w() + layout.dial(3).w();
+        String frames = camera.frames() + " 张";
+        if (body != null && bodyState.enabled()) frames = body.percent() + "%  /  " + frames;
+        if (movieMode()) frames = "1080p 60";
+        int end = live.x() + live.w();
+        g.text(font, frames, end - font.width(frames), top, alert ? GOLD : MINT, false);
+        if (font.width(model) + font.width(frames) + 8 <= room)
+            g.text(font, model, end - room, top, WHITE, false);
         button(g, layout.aid(0), displayTitle(), mx, my, PANEL);
         button(g, layout.aid(1), gridTitle(), mx, my, PANEL);
         button(g, layout.aid(2), movieMode() ? matte.title : shot.format().title, mx, my, PANEL);
@@ -1120,19 +1132,30 @@ final class RearScreen extends Screen {
                 : MinemoriesClient.config().rearStabilization ? "防抖开" : "防抖关";
         button(g, layout.drive(), beforeClip != null ? "60 FPS" : mode, mx, my, PANEL);
         button(g, layout.size(), beforeClip != null ? "1080p" : size, mx, my, PANEL);
-        for (int i = 0; i < 8; i++) {
-            dial(g, layout.dial(false, i), RearLayout.LEFT[i], hover);
-            dial(g, layout.dial(true, i), RearLayout.RIGHT[i], hover);
+        for (int i = 0; i < 8; i++) dial(g, layout.dial(i), layout.parameter(i), hover);
+        var wheel = layout.wheel();
+        if (wheel.contains(mx, my)) g.fill(wheel.x(), wheel.y(), wheel.x()+wheel.w(), wheel.y()+wheel.h(), 0x55ffc56b);
+        String current = layout.parameter(selected).label + "  " + (layout.page() + 1) + "/2";
+        g.centeredText(font, font.plainSubstrByWidth(current, wheel.w()), wheel.x() + wheel.w()/2,
+                (wheel.y() + wheel.h() + layout.pad(0).y()) / 2 - 4, GOLD);
+        for (int i = 0; i < 5; i++) {
+            var key = layout.pad(i);
+            String glyph = switch (i) { case 0 -> "▲"; case 1 -> "−"; case 2 -> "OK"; case 3 -> "+"; default -> "▼"; };
+            g.centeredText(font, glyph, key.x() + key.w()/2, key.y() + (key.h()-8)/2, key.contains(mx,my) ? GOLD : WHITE);
         }
+        button(g, layout.file(), MinemoriesClient.config().localFormat.label, mx, my, PANEL);
         String steady = MinemoriesClient.config().rearStabilization ? "H 防抖开" : "H 防抖关";
         String info = ClipCapture.preparing() ? "录像准备中 · C 取消" : pan.active() ? "自动运镜 · C 停止" : beforeClip != null ? steady + " · C 停止"
                 : hover != null ? hover.label + "  左＋ 右－ / 滚轮" : switch (layout.buttonAt(mx, my)) {
             case DRIVE -> safe ? "兼容拍摄 · 仅单张" : shot.large() ? "多帧请先降低尺寸" : "拍摄模式  左＋ 右－ / 滚轮";
             case SIZE -> safe ? "窗口裁切 · " + dimensions() : shot.drive() == Shot.Drive.SINGLE ? "尺寸  HD / UHD / 4320p" : "多帧尺寸  HD / UHD";
+            case FILE -> "切换本地格式 · DNG 仅保存在本机";
+            case WHEEL, LEFT, RIGHT -> "调整 " + layout.parameter(selected).label + " · 左＋ 右－ / 滚轮";
+            case UP, DOWN, OK -> "上下选参数 · 左右调值 · OK 翻页";
             case GEAR -> "左键或 R 打开器材面板";
-            case SHUTTER -> alert ? body.problem(1) : camera.frames() == 0 ? "左键或回车装卷" : "左键或回车拍摄 · " + shot.drive().title;
+            case SHUTTER -> alert ? body.problem(1) : camera.frames() == 0 ? "打开器材检查机身" : "左键或回车拍摄 · " + shot.drive().title;
             default -> alert ? body.problem(1) : pan.marked() ? pan.controls()
-                    : "左拖 · 右选焦 · 空格半按 · I 沉浸 · C 录像 · Y 选片 · " + steady + " · J/K 运镜";
+                    : "拖动转向 · 点按对焦 · 空格半按 · I 沉浸 · C 录像 · Y 选片 · " + steady + " · J/K 运镜";
         };
         if (cinema() && beforeClip == null && hover == null) {
             var button = layout.buttonAt(mx, my);
@@ -1140,7 +1163,7 @@ final class RearScreen extends Screen {
             else if (movieMode()) info = switch (button) {
                 case DRIVE -> "手动 / 平滑 / 匀速 / 停靠";
                 case SIZE -> manualMovie() ? "左键或 H 开关转向防抖" : "运镜时长 3–30 秒";
-                case GEAR -> "R 器材 · 录像不消耗胶卷";
+                case GEAR -> "R 器材 · 本地录像";
                 default -> drive == CameraPan.Drive.FREE ? "C 录像 · Z 延时 · D 轨道 · Q 追踪" : pan.controls();
             };
         }
@@ -1154,35 +1177,47 @@ final class RearScreen extends Screen {
             else if (pan.marked()) info = "J 起点 · M 加点 · U 撤销 · K 终点";
             else info = movieMode() ? "快门录像 · F 拍照" : "C 录像 · Y 选片 · " + steady + " · J/K 运镜";
         }
-        g.centeredText(font, info, width / 2, y - 13, hover == null ? DIM : GOLD);
-        var optics = camera.profile().optics();
-        String summary = optics.summary();
-        if (font.width(summary) > live.w()) summary = optics.mm() + " mm   " + optics.fNumber() + "   " + optics.speed();
-        if (zoomMm > 0) summary = "自动变焦 · " + Math.round(zoomMm) + " mm · " + optics.fNumber();
-        if (height - bottom >= 38) g.centeredText(font, summary, width / 2, bottom + 5, WHITE);
-        button(g, layout.gear(), "器材 / 装卷", mx, my, PANEL);
+        if (beforeClip == null && !pan.active() && !pan.marked() && !alert && !rig.selected() && interval == 0
+                && hover == null && layout.buttonAt(mx, my) == RearLayout.Button.LIVE)
+            info = "点按对焦 · 拖动转向 · 空格半按 · C 录像";
+        if (hover != null) info = hover.label + "  " + Viewfinder.dialValue(hover, camera.profile(), state.dials())
+                + "   左＋ 右－ / 滚轮";
+        int right = frame.x() + frame.w();
+        int space = right - layout.dial(2).x() - 10;
+        if (font.width(info) > space && hover == null && !movieMode() && !pan.marked()
+                && layout.buttonAt(mx, my) == RearLayout.Button.LIVE && beforeClip == null && !alert)
+            info = "点按对焦 · 拖动转向";
+        info = font.plainSubstrByWidth(info, space);
+        int x = right - font.width(info) - 4;
+        g.fill(x - 4, 1, right, 14, 0xd00b0d11);
+        g.text(font, info, x, 4, hover == null ? WHITE : GOLD, false);
+        button(g, layout.gear(), "器材 R", mx, my, PANEL);
     }
 
     private void dial(GuiGraphicsExtractor g, Box b, Dial dial, Dial hover) {
         String value = Viewfinder.dialValue(dial, state.camera().profile(), state.dials());
         if (dial == Dial.LENS && zoomMm > 0) value = Math.round(zoomMm) + " mm";
         boolean hot = dial == hover;
-        g.fill(b.x(), b.y(), b.x() + b.w(), b.y() + b.h(), hot ? 0xff394a50 : PANEL);
-        int grip = b.x() < width / 2 ? b.x() : b.x() + b.w() - 3;
-        for (int y = b.y() + 3; y < b.y() + b.h() - 2; y += 3) g.fill(grip, y, grip + 3, y + 1, hot ? GOLD : EDGE);
-        if (font.width(value) > b.w() - 4 && dial == Dial.ISO) value = state.camera().profile().optics().sensitivity();
-        int mid = b.x() + b.w() / 2;
-        if (b.h() >= 20) {
-            g.centeredText(font, dial.label, mid, b.y() + b.h() / 2 - 9, hot ? GOLD : DIM);
-            g.centeredText(font, value, mid, b.y() + b.h() / 2 + 1, WHITE);
-        } else {
-            g.centeredText(font, value, mid, b.y() + (b.h() - 8) / 2, hot ? GOLD : WHITE);
-        }
+        boolean active = layout.parameter(selected) == dial;
+        if (dial == Dial.SHUTTER) value = state.camera().profile().optics().speed();
+        if (dial == Dial.WB) value = "WB " + state.camera().profile().settings().kelvin();
+        if (dial == Dial.ISO && !value.startsWith("ISO")) value = "ISO " + value;
+        if (font.width(value) > b.w() - 4) value = value.replace(" ", "");
+        int end = b.x() + b.w(), bottom = b.y() + b.h();
+        g.fill(b.x(), b.y(), end, bottom, hot ? 0xff354147 : 0xff111619);
+        if (active) g.fill(b.x()+2, bottom-1, end-2, bottom, GOLD);
+        g.centeredText(font, font.plainSubstrByWidth(value, b.w()-2), b.x()+b.w()/2,
+                b.y()+(b.h()-8)/2, active || hot ? GOLD : WHITE);
     }
 
     private void button(GuiGraphicsExtractor g, Box b, String text, int mx, int my, int color) {
         boolean hot = b.contains(mx, my);
-        g.fill(b.x(), b.y(), b.x() + b.w(), b.y() + b.h(), hot ? GOLD : color);
+        int right = b.x() + b.w(), bottom = b.y() + b.h();
+        text = font.plainSubstrByWidth(text, b.w() - 2);
+        g.fill(b.x()+1, b.y(), right-1, bottom, 0xff05070a);
+        g.fill(b.x(), b.y()+1, right, bottom-1, hot ? GOLD : color);
+        g.fill(b.x()+1, b.y(), right-1, b.y()+1, hot ? WHITE : EDGE);
+        g.fill(b.x()+2, bottom-2, right-2, bottom-1, 0x55000000);
         g.centeredText(font, text, b.x() + b.w() / 2, b.y() + (b.h() - 8) / 2, hot ? BODY : WHITE);
     }
 }

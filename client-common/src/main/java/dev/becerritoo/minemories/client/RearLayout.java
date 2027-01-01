@@ -5,58 +5,79 @@ import dev.becerritoo.minemories.common.Protocol.Dial;
 import net.minecraft.client.input.MouseButtonEvent;
 
 /** 机背显示、GPU 取景区域与鼠标命中共用 GUI 坐标。 */
-record RearLayout(int width, int height, int side, int row, Box live) {
-    static final Dial[] LEFT = {Dial.SCENE, Dial.LENS, Dial.MODE, Dial.APERTURE, Dial.SHUTTER, Dial.ISO, Dial.EV, Dial.METER};
-    static final Dial[] RIGHT = {Dial.FOCUS, Dial.RANGE, Dial.WB, Dial.FILTER, Dial.WARMTH, Dial.GRAIN, Dial.VIGNETTE, Dial.TIMER};
+record RearLayout(int width, int height, int side, Box live, int page) {
+    private static final Dial[][] PAGES = {
+            {Dial.MODE, Dial.FOCUS, Dial.WB, Dial.LENS, Dial.SHUTTER, Dial.APERTURE, Dial.EV, Dial.ISO},
+            {Dial.SCENE, Dial.RANGE, Dial.METER, Dial.TIMER, Dial.FILTER, Dial.WARMTH, Dial.GRAIN, Dial.VIGNETTE}
+    };
     record Box(int x, int y, int w, int h) {
         boolean contains(double mx, double my) { return mx >= x && mx < x + w && my >= y && my < y + h; }
     }
 
     static RearLayout fit(int w, int h) {
-        int side = Math.min(124, Math.max(62, w / 5));
-        int row = Math.min(35, Math.max(1, (h - 48) / 8));
-        double scale = Math.max(0.01, Math.min((w - 2.0 * (side + 13)) / w, (h - 72.0) / h));
-        int lw = Math.max(1, (int) Math.round(w * scale)), lh = Math.max(1, (int) Math.round(h * scale));
-        return new RearLayout(w, h, side, row, new Box((w - lw) / 2, (h - lh) / 2, lw, lh));
+        int side = Math.round(w * .06f);
+        int lw = Math.round((w - side * 2) * .68f);
+        int lh = Math.round(h * lw / (float) w);
+        return new RearLayout(w, h, side,
+                new Box(side + Math.round((w - side * 2) * .03f), Math.round(h * 62f / 240), lw, lh), 0);
     }
 
     RearLayout fullScreen() {
-        return new RearLayout(width, height, side, row, new Box(0, 0, width, height));
+        return new RearLayout(width, height, side, new Box(0, 0, width, height), page);
     }
+
+    RearLayout nextPage() { return new RearLayout(width, height, side, live, 1 - page); }
+
+    // 机身贴图坐标。相邻按钮共用舍入后的边界，避免缩放时交叠。
+    Box frame() { return new Box(side, 0, width - side * 2, height); }
+    private int x(int u) { return side + Math.round((width - 2 * side) * u / 400f); }
+    private int y(int v) { return Math.round(height * v / 240f); }
+    private Box box(int l, int t, int r, int b) { return new Box(x(l), y(t), x(r) - x(l), y(b) - y(t)); }
 
     boolean full() { return live.w == width; }
 
-    // 取景框居中，屏幕与纹理的纵坐标方向相反。
+    // 屏幕与纹理的纵坐标方向相反。
     void writeViewport(java.nio.ByteBuffer data) {
         data.putFloat((float) live.x / width).putFloat((float) (height - live.y - live.h) / height)
                 .putFloat((float) live.w / width).putFloat((float) live.h / height);
     }
 
-    Box dial(boolean right, int index) {
-        return new Box(right ? width - side - 6 : 6, height / 2 + (index - 4) * row, side, row - 1);
+    Box dial(int i) {
+        int l = 12 + (i % 4) * 68;
+        return i < 4 ? box(l, 48, l + 68, 61) : box(l, 207, l + 68, 220);
     }
 
+    Dial parameter(int index) { return PAGES[page][index]; }
+    int indexAt(double x, double y) {
+        if (!full()) for (int i = 0; i < 8; i++) if (dial(i).contains(x, y)) return i;
+        return -1;
+    }
     Dial at(double x, double y) {
-        if (full()) return null;
-        for (int i = 0; i < 8; i++) {
-            if (dial(false, i).contains(x, y)) return LEFT[i];
-            if (dial(true, i).contains(x, y)) return RIGHT[i];
-        }
-        return null;
+        int i = indexAt(x, y);
+        return i < 0 ? null : parameter(i);
     }
 
-    Box viewSwitch() { return new Box(6, 4, side, 16); }
-    Box shutter() { return new Box(width / 2 - 32, height - 22, 64, 18); }
+    Box viewSwitch() { return full() ? new Box(6, 4, 56, 16) : box(12, 28, 78, 44); }
+    Box shutter() { return full() ? new Box(width / 2 - 32, height - 22, 64, 18) : box(302, 39, 384, 59); }
     boolean shutterPress(int button, double x, double y) {
         return press(button, x, y) == Button.SHUTTER;
     }
-    Box drive() { return new Box(side + 9, height - 22, width / 2 - side - 44, 18); }
-    Box size() { return new Box(width / 2 + 35, height - 22, width / 2 - side - 44, 18); }
-    Box gear() { return new Box(6, height - 22, side, 18); }
-    Box exit() { return new Box(width - side - 6, height - 22, side, 18); }
-    Box aid(int index) { return new Box(width / 2 - 57 + index * 39, 4, 36, 16); }
+    Box drive() { return box(164, 223, 224, 238); }
+    Box size() { return box(226, 223, 285, 238); }
+    Box gear() { return box(302, 205, 384, 220); }
+    Box exit() { return full() ? new Box(width - 62, height - 22, 56, 18) : box(302, 223, 384, 238); }
+    Box aid(int i) { return box(12 + 51 * i, 223, 61 + 51 * i, 238); }
+    Box wheel() { return box(302, 65, 384, 82); }
+    Box file() { return box(302, 184, 384, 200); }
+    Box pad(int i) {
+        int l = 304 + (i == 1 ? 0 : i == 3 ? 52 : 26);
+        int t = i == 0 ? 106 : i == 4 ? 154 : 130;
+        return box(l, t, l + 26, t + 24);
+    }
 
-    enum Button { VIEW, SHUTTER, EXIT, GEAR, DRIVE, SIZE, DISPLAY, GRID, FORMAT, LIVE, FOCUS, AE_LOCK, NONE }
+    enum Button { VIEW, SHUTTER, EXIT, GEAR, DRIVE, SIZE, DISPLAY, GRID, FORMAT, LIVE, FOCUS, AE_LOCK,
+                  WHEEL, FILE, UP, LEFT, OK, RIGHT, DOWN, NONE }
+    private static final Button[] PAD = {Button.UP, Button.LEFT, Button.OK, Button.RIGHT, Button.DOWN};
 
     // 26.3 使用 SDL 的鼠标键码。提前拦截的快门和普通 GUI 点击共用同一套判定。
     Button press(int button, double x, double y) {
@@ -65,7 +86,7 @@ record RearLayout(int width, int height, int side, int row, Box live) {
             case InputConstants.MOUSE_BUTTON_LEFT -> target;
             case InputConstants.MOUSE_BUTTON_RIGHT -> switch (target) {
                 case LIVE -> Button.FOCUS;
-                case DRIVE, SIZE -> target;
+                case DRIVE, SIZE, WHEEL -> target;
                 default -> Button.NONE;
             };
             case InputConstants.MOUSE_BUTTON_MIDDLE -> target == Button.LIVE ? Button.AE_LOCK : Button.NONE;
@@ -87,6 +108,9 @@ record RearLayout(int width, int height, int side, int row, Box live) {
         if (shutter().contains(x, y)) return Button.SHUTTER;
         if (exit().contains(x, y)) return Button.EXIT;
         if (!full()) {
+            if (wheel().contains(x, y)) return Button.WHEEL;
+            if (file().contains(x, y)) return Button.FILE;
+            for (int i = 0; i < PAD.length; i++) if (pad(i).contains(x, y)) return PAD[i];
             if (gear().contains(x, y)) return Button.GEAR;
             if (drive().contains(x, y)) return Button.DRIVE;
             if (size().contains(x, y)) return Button.SIZE;

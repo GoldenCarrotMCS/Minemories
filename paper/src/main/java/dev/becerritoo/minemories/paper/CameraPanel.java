@@ -46,7 +46,7 @@ final class CameraPanel implements Listener {
         Scene scene = Scene.AUTO;
 
         void preset(int step) {
-            // 场景只改曝光、测光、白平衡和对焦；镜头、胶片、个人风格与定时保持不变。
+            // 场景只改曝光、测光、白平衡和对焦；镜头、个人风格与定时保持不变。
             var choices = Scene.values();
             do {
                 scene = choices[Math.floorMod(scene.ordinal() + step, choices.length)];
@@ -178,7 +178,7 @@ final class CameraPanel implements Listener {
         int slot = 11;
         for (var entry : entries) {
             String label = entry.negative() ? "旧片 · 前往摄影中心取回"
-                    : entry.mapId() == null ? "未登记或原图已消耗" : "原图地图 #" + entry.mapId();
+                    : entry.mapId() == null ? "仅本地、未打印或原图已消耗" : "原图地图 #" + entry.mapId();
             menu.inventory.setItem(slot++, icon(entry.negative() ? Material.PAPER : Material.MAP,
                     "第 " + entry.slot() + " 张 · " + (entry.negative() ? "旧片" : "MIRA"), label));
         }
@@ -215,7 +215,7 @@ final class CameraPanel implements Listener {
         menu.setItem(15, icon(Material.GLOWSTONE_DUST, o.sensitivity(), "提高感光度会增加噪点"));
         menu.setItem(16, icon(Material.CLOCK, "定时 · " + d.delay + " 秒", "0 → 3 → 10 · 潜行取消"));
         menu.setItem(19, icon(Material.PAINTING, "场景 · " + d.scene.label, "自动 / 风景 / 人像 / 运动 / 夜景",
-                "一键设置曝光、测光、对焦和白平衡", "不更换器材、滤镜、定时或胶卷"));
+                "一键设置曝光、测光、对焦和白平衡", "不更换器材、滤镜或定时"));
         menu.setItem(20, icon(Material.SUNFLOWER, "曝光补偿 · " + look.exposure(), "每次半档 · 首尾循环"));
         menu.setItem(21, icon(Material.BLAZE_POWDER, "冷暖 · " + d.warmth, "冷 -2 → 暖 +2"));
         menu.setItem(22, icon(Material.GUNPOWDER, "颗粒 · " + d.grain));
@@ -228,7 +228,7 @@ final class CameraPanel implements Listener {
                 "矩阵 / 中央重点 / 点测光 / 关闭", "自动补偿最多两档，M 模式只作参考"));
         menu.setItem(34, icon(items.balanceDial(), "白平衡 · " + d.kelvin + " K",
                 "2000–10000 K · 每次 500 K", "低色温偏冷，高色温偏暖，5500 K 为中性"));
-        menu.setItem(24, icon(Material.SPYGLASS, "相对曝光 · " + (o.stops() + d.ev / 2.0) + " EV", "参考 F4  1/125  ISO 100", "超出 ±6 EV 按极值冲洗"));
+        menu.setItem(24, icon(Material.SPYGLASS, "相对曝光 · " + (o.stops() + d.ev / 2.0) + " EV", "参考 F4  1/125  ISO 100", "超出 ±6 EV 按极值成像"));
     }
 
     private void equipment(Player player, CameraService owner, Integer rearSession) {
