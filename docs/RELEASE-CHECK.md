@@ -1,8 +1,14 @@
-# Minemories · dev.71 发布复核
+# Minemories · dev.72 发布复核
 
 > NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
 
 本文核对 3.0 第五、六阶段的开发分支候选包。未创建发行标签，未向平台发布。云端结果以对应提交的 [CI](https://github.com/GoldenCarrotMCS/Minemories/actions/workflows/ci.yml) 为准。自动化结果不能代替真实玩家联机、容量测试和权利人授权。
+
+## dev.72 大幅墙贴
+
+- 同步部署 Paper 和 Java 模组，沿用协议 6 和现有资源包。旧尺寸按原单位保留，旧模组的大图显示基础预览。若需回退旧服，先取下所有任一边超过 4 格的墙贴。
+- 云端检查最大尺寸、命令边界、方向和四角命中、贴边与重叠、权限隔离、保存数据及大图真彩传输。纹理仍受长边 1920、短边 1080 与 512 KiB 上限约束。
+- 尚未实机验证跨区块装卸、真实视线和边角点击。实机交付时附同张照片的手持与放置效果。
 
 ## dev.71 成片与兼容拍摄
 

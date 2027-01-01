@@ -29,7 +29,10 @@ class PhotoAssetStoreTest {
             store.persist(id, image);
             var print = new CameraStore.PrintRecord(42, id, new byte[16384], 1, 0, 0);
             var paper = store.printImage(print, 0).jpeg();
-            var wall = store.wallImage(new WallPhoto.Tag(UUID.randomUUID(), id, 16, 9), 1920, 0).jpeg();
+            var size = PhotoWall.maximum(store.wallSource(id));
+            assertEquals(new WallSize(64, 36), size);
+            var tag = new WallPhoto.Tag(UUID.randomUUID(), id, size.width(), size.height());
+            var wall = store.wallImage(WallPhoto.Tag.parse(tag.marker()), 1920, 0).jpeg();
             var directory = Files.createDirectories(Path.of("build", "verification", "photos"));
             Files.write(directory.resolve("06-print.jpg"), paper);
             Files.write(directory.resolve("07-wall.jpg"), wall);

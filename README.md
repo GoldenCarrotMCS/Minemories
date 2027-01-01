@@ -16,7 +16,7 @@
 
 在 Minecraft 里合成 MIRA 数码相机，给冒险拍照或录像。照片可以保存在本机、打印成地图、拼成壁画，也可以分享给朋友。
 
-**2.2.0-review.1.dev.71 · Minecraft Java 26.3 · Java 25 · 协议 6**
+**2.2.0-review.1.dev.72 · Minecraft Java 26.3 · Java 25 · 协议 6**
 
 Java 模组默认将相机本地副本保存为 [RAW+PNG](docs/GUIDE.md#本地-linear-dng)。回放可选「仅保存本地」或「打印相纸」。Linear DNG 仅存本机，单帧源为游戏已渲染的 8 位画面，多帧保留线性合成值。旧存档见[旧片取回](docs/GUIDE.md#旧片取回和打印)。
 
@@ -40,7 +40,7 @@ Java 模组默认将相机本地副本保存为 [RAW+PNG](docs/GUIDE.md#本地-l
 
 **MIRA 01** 可原机升级为 **MIRA 02**，保留编号和快门次数。查看[机身升级、充电与换卡](docs/GUIDE.md#机身升级充电与换卡)。两款机身均支持[沉浸取景和半按快门](docs/GUIDE.md#沉浸取景与半按快门)。输入 `/minemories` 打开摄影中心，或手持相机执行 `/minemories camera`。使用三脚架无线合影，按需打印、放大，签名后放进可转赠的相册。参见[互通服指南与配方](docs/GUIDE.md#摄影中心)。
 
-**[无框墙贴与放大查看](docs/GUIDE.md#无框墙贴与放大查看)**（开发版）：主手持单张照片，墙贴默认按真彩归档比例适配，`/minemories size` 查看推荐范围，`/minemories size auto` 恢复自动，`/minemories size 2.5 1.5` 设置墙贴宽高，潜行右键实墙左下角张贴，空手潜行右键取回。`/minemories view` 查看母图；摄影中心也有尺寸和分区放大菜单。新张贴且有真彩底库的作品支持同版模组按需取图，用世界内动态纹理替换低清预览；不需要配置外部图床。请同步更新 CE 内容包。
+**[无框墙贴与放大查看](docs/GUIDE.md#无框墙贴与放大查看)**（开发版）：主手持单张照片，墙贴默认按真彩归档比例适配，`/minemories size` 查看推荐范围，`/minemories size auto` 恢复自动，`/minemories size max` 按比例放到最大（横幅 16∶9 为 16×9 格，方图为 16×16 格），`/minemories size 8 6` 指定可用墙面范围，潜行右键实墙左下角张贴，空手潜行右键取回。`/minemories view` 查看母图；摄影中心也有尺寸和分区放大菜单。新张贴且有真彩底库的作品支持同版模组按需取图，用世界内动态纹理替换低清预览；不需要配置外部图床。从 dev.71 升级请同步更新 Paper 和 Java 模组，CE 内容包无变化。
 
 ## 怎么选安装包
 

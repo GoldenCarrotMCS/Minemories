@@ -41,7 +41,7 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
         if (permission == null) {
             sender.sendMessage("§6Minemories §7· 摄影服务");
             sender.sendMessage("§f/minemories §7" + String.join(" / ", available(sender)));
-            if (Access.SIZE.allowed(sender)) sender.sendMessage("§f/minemories size [auto | 宽 高] §7墙贴尺寸");
+            if (Access.SIZE.allowed(sender)) sender.sendMessage("§f/minemories size [auto | max | 宽 高] §7墙贴尺寸 · 最大 16 × 16 格");
             if (Access.NOTE.allowed(sender)) sender.sendMessage("§f/minemories note <留言> §7照片题赠");
             if (!ProjectionService.actions(sender).isEmpty())
                 sender.sendMessage("§f/minemories video §7" + String.join(" / ", ProjectionService.actions(sender)));
@@ -242,8 +242,8 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
             var choices = access == Access.PAYOUT ? List.of("list", "confirm", "release") : List.of("recover");
             return choices.stream().filter(v -> v.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
         }
-        if (args.length == 2 && args[0].equalsIgnoreCase("size")
-                && "auto".startsWith(args[1].toLowerCase(Locale.ROOT))) return List.of("auto");
+        if (args.length == 2 && access == Access.SIZE)
+            return List.of("auto", "max").stream().filter(v -> v.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
         if (args.length == 2 && (args[0].equalsIgnoreCase("ban") || args[0].equalsIgnoreCase("unban"))) {
             String prefix = args[1].toLowerCase(Locale.ROOT);
             return Bukkit.getOnlinePlayers().stream().map(player -> player.getName())

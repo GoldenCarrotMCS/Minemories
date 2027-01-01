@@ -17,6 +17,17 @@ class AccessTest {
                         method.getName().equals("hasPermission") && granted.contains(args[0]));
     }
 
+    @Test void maximumWallSizeUsesTheExistingIndependentPermission() {
+        assertEquals(Access.SIZE, Access.command("size"));
+        var resize = user("minemories.use", "minemories.wall.size");
+        assertTrue(Access.SIZE.allowed(resize));
+        assertFalse(Access.PLACE.allowed(resize));
+        assertFalse(Access.REMOVE.allowed(resize));
+        assertFalse(Access.WALL_ADMIN.allowed(resize));
+        assertFalse(Access.SIZE.allowed(user("minemories.use", "minemories.wall.place")));
+        assertFalse(Access.SIZE.allowed(user("minemories.wall.size")));
+    }
+
     @Test void oldNodesAndIndependentGrants() {
         var ordinary = user("minemories.use", "minemories.video.upload");
         assertFalse(Access.videoUpload(ordinary));

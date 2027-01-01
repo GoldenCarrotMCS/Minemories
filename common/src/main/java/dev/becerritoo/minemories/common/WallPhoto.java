@@ -13,13 +13,19 @@ public final class WallPhoto {
     public static final String PREFIX = "minemories:wall/1/";
     public static final int MAX_BYTES = 512 * 1024;
     public static final int RANGE = 32;
+    public static final int MAX_BLOCKS = 16;
+    public static final int MAX_QUARTERS = MAX_BLOCKS * 4;
+
+    public static boolean validSize(int width, int height) {
+        return width >= 1 && width <= MAX_QUARTERS && height >= 1 && height <= MAX_QUARTERS;
+    }
     private static final int HEADER = 26;
 
     private WallPhoto() { }
 
     public record Tag(UUID wall, UUID photo, int width, int height) {
         public Tag {
-            if (width < 1 || width > 16 || height < 1 || height > 16) throw new IllegalArgumentException();
+            if (!validSize(width, height)) throw new IllegalArgumentException();
         }
 
         public String marker() { return PREFIX + wall + "/" + photo + "/" + width + "/" + height; }

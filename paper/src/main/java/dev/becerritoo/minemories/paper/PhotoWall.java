@@ -60,9 +60,7 @@ final class PhotoWall implements Listener {
 
     private WallSize manualSize(ItemStack item) {
         var data = item.getItemMeta().getPersistentDataContainer().get(dimensions, PersistentDataType.INTEGER_ARRAY);
-        if (data != null && data.length == 2 && data[0] >= 1 && data[0] <= 16 && data[1] >= 1 && data[1] <= 16)
-            return new WallSize(data[0], data[1]);
-        return null;
+        return WallSize.stored(data);
     }
 
     void configure(Player player, String[] args) {
@@ -73,24 +71,36 @@ final class PhotoWall implements Listener {
             player.sendMessage("§e请主手持一张已登记的单格照片。");
             return;
         }
-        if (args.length == 1) {
-            menu(player, item, assets.wallSource(print.photoId()), manualSize(item));
-            return;
-        }
         if (args.length == 2 && args[1].equalsIgnoreCase("auto")) {
             apply(player, item, null);
             return;
         }
+        var source = assets.wallSource(print.photoId());
+        if (args.length == 1) {
+            menu(player, item, source, manualSize(item));
+            return;
+        }
+        if (args.length == 2 && args[1].equalsIgnoreCase("max")) {
+            apply(player, item, maximum(source));
+            return;
+        }
+        WallSize bounds;
         try {
             if (args.length != 3) throw new IllegalArgumentException();
-            apply(player, item, WallSize.parse(args[1], args[2]));
+            bounds = WallSize.parse(args[1], args[2]);
         } catch (IllegalArgumentException invalid) {
-            player.sendMessage("§e/minemories size auto 或 /minemories size <宽> <高> · 每边 0.25–4 格，步长 0.25 格。");
+            player.sendMessage("§e/minemories size auto、max 或 <宽> <高> · 每边 0.25–16 格，步长 0.25 格。");
+            return;
         }
+        apply(player, item, source == null ? bounds : source.within(bounds));
+    }
+
+    static WallSize maximum(WallSize.Source source) {
+        return (source == null ? new WallSize.Source(1, 1) : source).largest();
     }
 
     private void menu(Player player, ItemStack item, WallSize.Source source, WallSize manual) {
-        var recommended = source == null ? WallSize.DEFAULT : source.best(16);
+        var recommended = source == null ? WallSize.DEFAULT : source.best(WallPhoto.MAX_QUARTERS);
         var value = manual == null ? recommended : manual;
         var menu = new Studio.Menu(Access.SIZE, 27, (manual == null ? "自动" : "手动") + " · " + value.label());
         var ratio = source == null ? new WallSize.Source(1, 1) : source;
@@ -99,29 +109,45 @@ final class PhotoWall implements Listener {
         menu.button(4, icon(Material.COMPASS, "恢复自动 · " + recommended.label(),
                 source == null ? "使用基础预览" : "底库 " + source.width() + " × " + source.height() + " 像素",
                 range, "优先原图比例，墙面不足时缩小", "点击后请在中央保存"), () -> menu(player, item, source, null));
+        var largest = maximum(source);
         for (int step : new int[]{-1, 1}) {
             int edge = value.longest() + step;
-            if (edge < 1 || edge > 16) continue;
+            if (edge < 1 || edge > largest.longest()) continue;
             var next = ratio.fit(edge);
             menu.button(22 + step * 2, icon(Material.MAP, (step < 0 ? "缩小" : "放大") + " · " + next.label(),
                     "按原图比例取最近的 0.25 格"), () -> menu(player, item, source, next));
         }
+        menu.button(12, icon(Material.ITEM_FRAME, "按比例放到最大 · " + largest.label(),
+                "每边最多 16 格，放大不会增加原图像素", "点击后请在中央保存"), () -> menu(player, item, source, largest));
+        // 快速跨档，不需要从小照片逐次点击 60 次。无底库的旧照片保留手动宽高。
         for (int i = 0; i < 4; i++) {
             int step = i % 2 == 0 ? -1 : 1;
-            int w = value.width() + (i < 2 ? step : 0), h = value.height() + (i >= 2 ? step : 0);
-            if (w < 1 || w > 16 || h < 1 || h > 16) continue;
-            String name = (i < 2 ? "宽" : "高") + (step < 0 ? " −" : " +") + "0.25 格";
-            menu.button(i < 2 ? 10 + i : 13 + i, icon(Material.PAPER, name), () -> menu(player, item, source, new WallSize(w, h)));
+            WallSize next;
+            String name;
+            if (source == null) {
+                int w = value.width() + (i < 2 ? step : 0), h = value.height() + (i >= 2 ? step : 0);
+                if (!WallPhoto.validSize(w, h)) continue;
+                next = new WallSize(w, h);
+                name = (i < 2 ? "宽" : "高") + (step < 0 ? " −" : " +") + "0.25 格";
+            } else {
+                int blocks = i < 2 ? 1 : 4;
+                int edge = Math.clamp(value.longest() + step * blocks * 4, 1, largest.longest());
+                if (step < 0 ? edge >= value.longest() : edge <= value.longest()) continue;
+                next = source.fit(edge);
+                name = (step < 0 ? "缩小" : "放大") + " " + Math.abs(edge - value.longest()) / 4.0 + " 格 · " + next.label();
+            }
+            menu.button(i < 2 ? 10 + i : 13 + i, icon(Material.PAPER, name), () -> menu(player, item, source, next));
         }
         menu.button(13, icon(Material.PAINTING, "保存 · " + value.label(), range,
                 "需要 " + value.columns() + " × " + value.rows() + " 格实墙",
                 ratio.retained(value) == 1 ? "保持原比例" : "居中裁切，保留约 " + Math.round(100 * ratio.retained(value)) + "%",
                 "主手持照片，潜行右键墙面左下角", "空手潜行右键可取回"), () -> apply(player, item, manual));
-        menu.button(22, icon(Material.ARROW, "固定 1 × 1"), () -> menu(player, item, source, WallSize.DEFAULT));
+        menu.button(22, icon(Material.ARROW, "长边 1 格 · " + ratio.fit(4).label()), () -> menu(player, item, source, ratio.fit(4)));
         player.openInventory(menu.inventory);
     }
 
     private void apply(Player player, ItemStack expected, WallSize value) {
+        if (!Access.SIZE.require(player)) return;
         var item = player.getInventory().getItemInMainHand();
         if (!expected.equals(item) || cameras.print(item).filter(p -> p.gridSize() == 1).isEmpty()) {
             player.sendMessage("§e手中的照片已更换，请重新设置。");
@@ -217,7 +243,7 @@ final class PhotoWall implements Listener {
 
     private WallSize automaticSize(Block block, BlockFace face, WallSize.Source source) {
         if (source == null) return WallSize.DEFAULT;
-        var size = source.best(16);
+        var size = source.best(WallPhoto.MAX_QUARTERS);
         while (size.longest() > 4) {
             var area = new Area(block.getX(), block.getY(), block.getZ(), face.getModX(), face.getModZ(), size.columns(), size.rows());
             if (support(area, block.getWorld(), true) == Support.READY) break;
@@ -304,18 +330,25 @@ final class PhotoWall implements Listener {
     }
 
     private TextDisplay find(Block block, BlockFace face) {
-        for (Entity entity : block.getWorld().getNearbyEntities(block.getLocation().add(0.5, 0.5, 0.5), 2, 2, 2)) {
+        if (face.getModY() != 0 || Math.abs(face.getModX()) + Math.abs(face.getModZ()) != 1) return null;
+        return overlapping(block.getWorld(), new Area(block.getX(), block.getY(), block.getZ(),
+                face.getModX(), face.getModZ(), 1, 1));
+    }
+
+    // 整片墙只查询一次。相交时两中心沿墙面的距离不超过两个半宽之和。
+    private TextDisplay overlapping(World world, Area target) {
+        for (Entity entity : world.getNearbyEntities(target.center(world), target.searchX(),
+                target.searchY(), target.searchZ())) {
             if (!(entity instanceof TextDisplay display) || !display.isValid()) continue;
-            Area area = area(display);
-            if (area != null && area.dx == face.getModX() && area.dz == face.getModZ()
-                    && area.contains(block.getX(), block.getY(), block.getZ())) return display;
+            Area existing = area(display);
+            if (existing != null && target.overlaps(existing)) return display;
         }
         return null;
     }
 
     private Area area(TextDisplay display) {
         var data = display.getPersistentDataContainer().get(mount, PersistentDataType.INTEGER_ARRAY);
-        return data == null || data.length != 7 ? null : new Area(data[0], data[1], data[2], data[3], data[4], data[5], data[6]);
+        return Area.decode(data);
     }
 
     /** 从面对墙面的玩家所见左下角向右、向上铺设。 */
@@ -327,9 +360,25 @@ final class PhotoWall implements Listener {
                     <= WallPhoto.RANGE * WallPhoto.RANGE;
         }
 
+        static Area decode(int[] data) {
+            if (data == null || data.length != 7 || data[5] < 1 || data[5] > WallPhoto.MAX_BLOCKS
+                    || data[6] < 1 || data[6] > WallPhoto.MAX_BLOCKS
+                    || Math.abs((long) data[3]) + Math.abs((long) data[4]) != 1) return null;
+            return new Area(data[0], data[1], data[2], data[3], data[4], data[5], data[6]);
+        }
+
+        double searchX() { return dx == 0 ? (w + WallPhoto.MAX_BLOCKS) * 0.5 : 1; }
+        double searchY() { return (h + WallPhoto.MAX_BLOCKS) * 0.5; }
+        double searchZ() { return dz == 0 ? (w + WallPhoto.MAX_BLOCKS) * 0.5 : 1; }
+
+        boolean overlaps(Area other) {
+            if (dx != other.dx || dz != other.dz || other.y >= y + h || y >= other.y + other.h) return false;
+            int col = (other.x - x) * dz - (other.z - z) * dx;
+            return (other.x - x) * dx + (other.z - z) * dz == 0 && col < w && col > -other.w;
+        }
+
         boolean contains(int bx, int by, int bz) {
-            int col = (bx - x) * dz - (bz - z) * dx;
-            return (bx - x) * dx + (bz - z) * dz == 0 && col >= 0 && col < w && by >= y && by < y + h;
+            return overlaps(new Area(bx, by, bz, dx, dz, 1, 1));
         }
 
         Location center(World world) {
@@ -351,11 +400,10 @@ final class PhotoWall implements Listener {
                 return Support.UNLOADED;
             for (int row = 0; row < area.h; row++) {
                 var block = world.getBlockAt(x, area.y + row, z);
-                if (!block.getType().isOccluding() || !block.getRelative(face).getType().isAir()
-                        || (placing && find(block, face) != null)) return Support.BROKEN;
+                if (!block.getType().isOccluding() || !block.getRelative(face).getType().isAir()) return Support.BROKEN;
             }
         }
-        return Support.READY;
+        return placing && overlapping(world, area) != null ? Support.BROKEN : Support.READY;
     }
 
     @EventHandler public void load(EntitiesLoadEvent event) { event.getEntities().forEach(this::track); }

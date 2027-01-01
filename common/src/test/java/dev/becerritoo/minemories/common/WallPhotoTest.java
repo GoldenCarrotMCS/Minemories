@@ -32,7 +32,8 @@ class WallPhotoTest {
 
     @Test void wallLimitsAndDiscovery() {
         UUID wall = UUID.randomUUID(), photo = UUID.randomUUID();
-        for (int[] row : new int[][]{{1,1,128},{4,4,512},{10,6,1280},{16,9,1920},{9,16,1920},{16,12,1440},{16,16,1080}}) {
+        for (int[] row : new int[][]{{1,1,128},{4,4,512},{10,6,1280},{16,9,1920},{9,16,1920},{16,12,1440},{16,16,1080},
+                {64,36,1920},{36,64,1920},{64,64,1080},{1,64,1920}}) {
             var tag = new WallPhoto.Tag(wall, photo, row[0], row[1]);
             assertEquals(tag, WallPhoto.Tag.parse(tag.marker()));
             assertEquals(row[2], tag.legacyLimit());
@@ -42,6 +43,8 @@ class WallPhotoTest {
             assertTrue(tag.accepts(tag.limit()));
             assertFalse(tag.accepts(tag.limit() + 1));
         }
+        assertThrows(IllegalArgumentException.class, () -> new WallPhoto.Tag(wall, photo, 65, 1));
+        assertNull(WallPhoto.Tag.parse(WallPhoto.PREFIX + wall + "/" + photo + "/1/65"));
         var square = new WallPhoto.Tag(wall, photo, 4, 4);
         assertEquals(1024, square.tier(800));
         assertEquals(1080, square.tier(1200));

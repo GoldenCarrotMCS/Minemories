@@ -200,7 +200,7 @@ git diff --cached -- .github/workflows/ci.yml
 |入口|实际用途|不能从中推出的结论|
 |---|---|---|
 |`PhotoViewer`、`net/PhotoViewerScreen`、`Protocol.PhotoStream`|协议 6 的消息 16，每包 8 字节头 + 16,384 字节索引；旧照 1 包、母图 16 包，界面 1×/2×/4×；无模组有 4×4 分区、临时局部预览|不是高清 RGB 源图，不是世界空间照片墙；频道存在不等于支持所有新扩展。|
-|`PhotoWall` / `WallSize`|0.25～4 格、长边 64 像素的 `TextDisplay` 及 `studio_pixel` 字体，墙体和张贴者校验、原物品托管|仍依赖自定义字体，不能说无材质包或基岩表现已验证。|
+|`PhotoWall` / `WallSize`|dev.72 起 0.25～16 格、长边 64 像素的 `TextDisplay` 及 `studio_pixel` 字体，墙体和张贴者校验、原物品托管|仍依赖自定义字体，不能说无材质包或基岩表现已验证。|
 |`ServerSceneRenderer.ViewCone`|复制快照前保守剔除完全不可见区块|减少候选不等于已测得 MSPT 收益。|
 |`ProtocolTest`、`WallSizeTest`、`ServerSceneRendererTest`|已补测试源文件|没有对应成功的本次 Actions 记录，不能说已通过。|
 
@@ -404,7 +404,7 @@ sequenceDiagram
 
 ### 7.1 统一画幅，分离世界尺寸与像素
 
-墙贴尺寸沿用 `WallSize` 的四分之一格整数单位：每边 1～16 单位，即 0.25～4 格。使用服务器认可的尺寸。`w,h` 表示格数；先算显示目标，再按源图的可用裁切区域限制实际采样。不要将色板图插值称为新增细节。
+墙贴尺寸沿用 `WallSize` 的四分之一格整数单位：dev.72 起每边 1～64 单位，即 0.25～16 格。使用服务器认可的尺寸。`w,h` 表示格数；先算显示目标，再按源图的可用裁切区域限制实际采样。不要将色板图插值称为新增细节。
 
 ```text
 W0 = w × 512       H0 = h × 512

@@ -309,11 +309,10 @@ public final class WallPhotos {
         var renderer = Minecraft.getInstance().gameRenderer;
         var camera = renderer.mainCamera();
         var eye = camera.position();
-        double x = state.x - eye.x, y = state.y - eye.y, z = state.z - eye.z;
+        double x = state.x - eye.x, z = state.z - eye.z;
         double yaw = Math.toRadians(state.entityYRot);
         if (x * Math.sin(yaw) - z * Math.cos(yaw) <= 0) return false;
-        var forward = camera.forwardVector();
-        if (x * forward.x() + y * forward.y() + z * forward.z() < -2) return false;
+        // 大墙贴的中心可能已在身后，但边缘仍然可见。以下方整个墙贴的视锥检查为准。
         Panel panel = PANELS.get(marker);
         if (panel == null) {
             var tag = WallPhoto.Tag.parse(marker);

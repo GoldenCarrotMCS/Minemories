@@ -1,5 +1,10 @@
 # Changelog
 
+## [2.2.0-review.1.dev.72]
+
+- Fit wall photos inside 16×16 blocks. Use the new maximum-size button or /minemories size max to scale proportionally.
+- Handle corner clicks, projection targeting, overlap and visibility on large walls. Existing sizes and permissions are retained. Update Paper and the Java client for HD display. Older clients keep the fallback preview.
+
 ## [2.2.0-review.1.dev.71]
 
 - Keep native crop detail on FCL, Pojav and MobileGlues within the memory budget. Show expected dimensions and use area weighting when reducing the frame.
