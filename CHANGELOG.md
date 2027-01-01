@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.75]
+
+- Added scoped, bounded client storage for photo displays, album previews and local video conversions. Manage it from F6 and reuse decoded covers within a world.
+
 ## [2.2.0-review.1.dev.74]
 
 - Readable clip titles and authors, F7 local rename, server library rename and short codes. Reuse prepared playback tracks and thumbnails within bounded caches.

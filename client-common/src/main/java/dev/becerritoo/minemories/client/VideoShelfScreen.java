@@ -24,7 +24,9 @@ final class VideoShelfScreen extends Screen {
     private String error;
     private int index, top;
     private Button previous, next;
-    private final java.awt.image.BufferedImage[] thumbnails = new java.awt.image.BufferedImage[VideoShelf.LIMIT];
+    // 仅复用当前世界已由新目录再次确认的封面。改名不触发重解码。
+    private static final ClipCovers COVERS = new ClipCovers();
+    static void clearCovers() { COVERS.clear(); }
     private DynamicTexture texture;
     private int displayed = -1;
 
@@ -95,8 +97,7 @@ final class VideoShelfScreen extends Screen {
         if (displayed == index) return;
         displayed = -1;
         try {
-            if (thumbnails[index] == null) thumbnails[index] = shelf.entries().get(index).thumbnail();
-            var picture = thumbnails[index];
+            var picture = COVERS.get(shelf.entries().get(index));
             if (texture == null) {
                 var created = new DynamicTexture("Minemories clip", 160, 90, false);
                 try {

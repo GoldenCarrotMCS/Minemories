@@ -1,8 +1,12 @@
-# Minemories · dev.74 发布复核
+# Minemories · dev.75 发布复核
 
 > NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
 
 本文核对 3.0 第五、六阶段的开发分支候选包。未创建发行标签，未向平台发布。云端结果以对应提交的 [CI](https://github.com/GoldenCarrotMCS/Minemories/actions/workflows/ci.yml) 为准。自动化结果不能代替真实玩家联机、容量测试和权利人授权。
+
+## dev.75 模组本地媒体缓存
+
+从 dev.74 升级只需更新模组，沿用原插件和资源包。云端复核 MediaCacheTest、ClientConfigTest 和 media-cache.tsv。对照使用合成 PNG 与 60 帧静景 AVI，分别记录首次生成、接下来三次读取的总耗时与命中数，不包含网络、GPU 或游戏帧率。实机可核对切服、丢失权限、分块切换、慢盘回退和 F6 清理。
 
 ## dev.74 录像题名与重复放映
 

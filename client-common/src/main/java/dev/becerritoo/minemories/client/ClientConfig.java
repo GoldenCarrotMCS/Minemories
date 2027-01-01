@@ -18,6 +18,7 @@ public final class ClientConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
     public int configVersion = 4;
+    public int mediaCacheMiB = 512;
     public boolean cleanHud = true;
     public boolean includeCoordinates = false;
     public enum LocalFormat {
@@ -123,6 +124,7 @@ public final class ClientConfig {
 
     private void normalize() {
         configVersion = 4;
+        mediaCacheMiB = mediaCacheMiB <= 0 ? 0 : Math.clamp(mediaCacheMiB, 64, 2048);
         if (recipe == null) recipe = PhotoEdit.NONE;
         if (recipes == null || recipes.length != 3) recipes = new PhotoEdit[3];
         if (photoCaptureMode == null) photoCaptureMode = PhotoCaptureMode.AUTO;

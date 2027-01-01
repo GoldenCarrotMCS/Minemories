@@ -54,8 +54,9 @@ public final class VideoClient {
         var current = Minecraft.getInstance().getCurrentServer();
         this.server = current == null ? null : current.ip;
         var resume = interrupted != null && interrupted.sameServer(server) ? interrupted : null;
+        var cache = ClientMedia.current(Minecraft.getInstance());
         copy = CompletableFuture.supplyAsync(() -> {
-            try { return new ClipTransfer(ProjectionCopy.convert(path, () -> cancelled, format), resume, System.nanoTime()); }
+            try { return new ClipTransfer(cache.movie(path, () -> cancelled, format), resume, System.nanoTime()); }
             catch (IOException e) { throw new java.util.concurrent.CompletionException(e); }
         });
     }
@@ -64,14 +65,14 @@ public final class VideoClient {
         if (sending != null) { screen.warn("已有短片正在上传"); return; }
         if (!NetworkBridge.serverAvailable()) { screen.warn("当前服务器不支持放映"); return; }
         sending = new VideoClient(screen, file, format);
-        screen.warn("正在生成放映副本 · 原片保留在本机");
+        screen.warn("正在准备放映副本 · 原片保留在本机");
     }
 
     public static boolean uploading() { return sending != null; }
 
     static String progress() {
         if (sending == null) return null;
-        if (!sending.requested) return "正在生成放映副本 · Ctrl+Shift+Y 取消";
+        if (!sending.requested) return "正在准备放映副本 · Ctrl+Shift+Y 取消";
         if (!sending.ready) return "正在申请上传…";
         if (sending.remaining.bytes() == 0) return "短片已发送 · 等待服务器保存";
         if (sending.paused) return "暂停 " + ClipTransfer.pauseSeconds(sending.lastProgress, System.nanoTime())
@@ -255,6 +256,7 @@ public final class VideoClient {
     }
 
     public static void disconnect() {
+        VideoShelfScreen.clearCovers();
         reported = 0;
         retry = refresh = Long.MIN_VALUE;
         if (sending != null) {

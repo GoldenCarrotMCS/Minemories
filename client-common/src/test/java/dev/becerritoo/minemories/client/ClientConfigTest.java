@@ -7,6 +7,19 @@ import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ClientConfigTest {
+    @Test void cacheDefaultsOffAndCapacityClamp(@TempDir Path dir) throws Exception {
+        var file = dir.resolve("minemories.json");
+        Files.writeString(file, "{}");
+        var config = ClientConfig.load(file);
+        assertEquals(512, config.mediaCacheMiB);
+        config.mediaCacheMiB = 0;
+        config.save();
+        assertEquals(0, ClientConfig.load(file).mediaCacheMiB);
+        config.mediaCacheMiB = 8192;
+        config.save();
+        assertEquals(2048, ClientConfig.load(file).mediaCacheMiB);
+    }
+
     @Test void cameraDefaultsAndManualChoicesSurviveReload(@TempDir Path dir) throws Exception {
         Path file = dir.resolve("minemories.json");
         Files.writeString(file, "{}");

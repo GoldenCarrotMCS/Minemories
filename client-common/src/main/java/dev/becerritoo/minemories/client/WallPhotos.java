@@ -30,7 +30,7 @@ import net.minecraft.world.level.saveddata.maps.MapId;
 import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 import net.minecraft.world.phys.AABB;
 
-/** 只在当前世界缓存。实例各自向服务端确认访问，等尺寸同版照片共用一份纹理。 */
+/** 当前世界内保留纹理。磁盘 JPEG 必须按实例重新向服务端确认访问，等尺寸同版照片共用一份纹理。 */
 public final class WallPhotos {
     private static final int MEMORY = 64 * 1024 * 1024;
     private static final int SLOTS = 128;
@@ -88,9 +88,9 @@ public final class WallPhotos {
                     : new Key(null, 0, 0, wanted, print.map.id());
         }
 
-        byte[] request(long id, long known) {
+        byte[] request(long id, long known, int limit) {
             if (tile >= 0) return new WallPhoto.Tile(id, tag.wall(), tile, known).encode();
-            return print == null ? new WallPhoto.Request(id, tag.wall(), wanted, known).encode()
+            return print == null ? new WallPhoto.Request(id, tag.wall(), limit, known).encode()
                     : new WallPhoto.PrintRequest(id, print.map.id(), print.frame, palette.hash(), known).encode();
         }
     }
@@ -99,10 +99,18 @@ public final class WallPhotos {
         final Panel panel;
         final Key key;
         final WallPhoto.Stream stream;
-        long deadline;
+        final long id;
+        final CachedMedia media;
+        final MediaCache.Key diskKey;
+        CompletableFuture<CachedMedia.Wall> reading;
+        CachedMedia.Wall local;
+        long deadline, readUntil;
         CompletableFuture<BufferedImage> decoding;
         boolean reuse;
-        Pending(Panel panel, Key key, long id) {
+        Pending(Panel panel, Key key, long id, CachedMedia media) {
+            this.id = id;
+            this.media = media;
+            diskKey = media.wallKey(key + "/" + (panel.print == null ? 0 : panel.palette.hash()));
             this.panel = panel;
             this.key = key;
             deadline = now + (panel.print == null ? 6000 : 3000);
@@ -119,6 +127,7 @@ public final class WallPhotos {
 
     private static void clearPhotos(Minecraft client) {
         pending = null;
+        VideoShelfScreen.clearCovers();
         PANELS.clear();
         for (Texture texture : CACHE.values()) client.getTextureManager().release(texture.name);
         CACHE.clear();
@@ -147,6 +156,12 @@ public final class WallPhotos {
                 job.panel.retry = now + 2000;
                 if (job.panel.parent != null) job.panel.parent.tilesAfter = now + 30000;
                 pending = null;
+            } else if (job.reading != null) {
+                if (job.reading.isDone() || now >= job.readUntil) {
+                    job.local = job.reading.getNow(null);
+                    job.reading = null;
+                    send(job, job.local == null ? 0 : job.local.revision());
+                }
             } else if (job.reuse || (job.decoding != null && job.decoding.isDone())) {
                 pending = null;
                 finish(client, job);
@@ -165,10 +180,22 @@ public final class WallPhotos {
         if (best == null) return;
         var key = best.key();
         Texture known = CACHE.get(key);
-        var request = best.request(++sequence, known == null ? 0 : known.revision);
+        var job = new Pending(best, key, ++sequence, ClientMedia.current(client));
+        pending = job;
+        if (known == null && job.diskKey != null) {
+            job.readUntil = now + 150;
+            job.reading = CompletableFuture.supplyAsync(() -> job.media.wall(job.diskKey), ClientMedia.IO)
+                    .exceptionally(error -> null);
+        } else send(job, known == null ? 0 : known.revision);
+    }
+
+    private static void send(Pending job, long revision) {
         nextRequest = now + 250;
-        if (NetworkBridge.cameraControl(request)) pending = new Pending(best, key, sequence);
-        else best.retry = now + 5000;
+        job.deadline = now + (job.panel.print == null ? 6000 : 3000);
+        if (!NetworkBridge.cameraControl(job.panel.request(job.id, revision, job.key.limit))) {
+            job.panel.retry = now + 5000;
+            pending = null;
+        }
     }
 
     private static boolean alive(Panel panel) {
@@ -180,17 +207,27 @@ public final class WallPhotos {
 
     public static void receive(byte[] data) {
         Pending job = pending;
-        if (job == null || invalidated || job.decoding != null || job.reuse) return;
+        if (job == null || invalidated || job.reading != null || job.decoding != null || job.reuse) return;
         byte[] jpeg = job.stream.accept(data);
         if (jpeg == null) return;
-        if (jpeg.length == 0) {
+        long revision = job.stream.revision();
+        boolean fromDisk = jpeg.length == 0 && job.local != null && job.local.approved(revision);
+        if (jpeg.length == 0 && !fromDisk) {
             job.reuse = true;
             return;
         }
         job.deadline = now + 3000;
         job.decoding = CompletableFuture.supplyAsync(() -> {
-            try { return WallPhoto.decode(jpeg, job.key.limit); }
-            catch (IOException | RuntimeException failed) { return null; }
+            try {
+                var image = WallPhoto.decode(fromDisk ? job.local.jpeg() : jpeg, job.key.limit);
+                if (job.panel.print != null && image.getWidth() != image.getHeight()) throw new IOException();
+                if (!fromDisk && job.diskKey != null)
+                    ClientMedia.IO.execute(() -> job.media.remember(job.diskKey, revision, jpeg));
+                return image;
+            } catch (IOException | RuntimeException failed) {
+                if (fromDisk) ClientMedia.IO.execute(() -> job.media.store().discard(job.diskKey));
+                return null;
+            }
         });
     }
 

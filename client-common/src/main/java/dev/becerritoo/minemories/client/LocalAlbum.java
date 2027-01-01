@@ -68,23 +68,21 @@ final class LocalAlbum extends Screen {
         int key=++ticket;
         Path file=files.get(index);
         message="读取中…";
+        var cache=ClientMedia.current(minecraft);
         CompletableFuture.supplyAsync(()->{
             try{
                 if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS) || Files.size(file)>160L*1024*1024)
                     throw new IOException();
+                if (!editor) return cache.preview(file);
                 byte[] bytes=Files.readAllBytes(file);
-                if (editor) {
-                    var reader=javax.imageio.ImageIO.getImageReadersByFormatName("png").next();
-                    try(var in=new javax.imageio.stream.MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
-                        reader.setInput(in,true,true);
-                        int width=reader.getWidth(0), height=reader.getHeight(0);
-                        if(width<1 || height<1 || width>8192 || height>8192 || (long)width*height>33554432L)
-                            throw new IOException();
-                        return new PhotoData(bytes,width,height,0);
-                    } finally {reader.dispose();}
-                }
-                var image=PhotoEdit.read(bytes,960);
-                return new PhotoData(PhotoEdit.png(image),image.getWidth(),image.getHeight(),0);
+                var reader=javax.imageio.ImageIO.getImageReadersByFormatName("png").next();
+                try(var in=new javax.imageio.stream.MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
+                    reader.setInput(in,true,true);
+                    int width=reader.getWidth(0), height=reader.getHeight(0);
+                    if(width<1 || height<1 || width>8192 || height>8192 || (long)width*height>33554432L)
+                        throw new IOException();
+                    return new PhotoData(bytes,width,height,0);
+                } finally {reader.dispose();}
             }catch(IOException e){throw new UncheckedIOException(e);}
         },net.minecraft.util.Util.ioPool()).whenComplete((photo,error)->minecraft.execute(()->{
             if(key!=ticket || minecraft.gui.screen()!=this)return;
@@ -141,12 +139,16 @@ final class LocalAlbum extends Screen {
             favorites=!favorites;index=0;
             filter.setMessage(Component.literal(favorites?"全部":"只看收藏"));scan();
         });
-        show=button(4,"轮播",()->{
+        show=button(4,play?"暂停":"轮播",()->{
             play=!play;advance=System.nanoTime()+5_000_000_000L;
             show.setMessage(Component.literal(play?"暂停":"轮播"));
         });
         button(5,"修图另存",()->load(true));
         button(6,"关闭",this::onClose);
+        addRenderableWidget(Button.builder(Component.literal("缓存"), b -> {
+            play=false;
+            minecraft.gui.setScreen(new CacheSettings(this));
+        }).bounds(width-50,2,46,16).build());
         scan();
     }
     @Override public void tick(){if(play && !busy && System.nanoTime()>=advance)buttonMove(1);}
@@ -154,7 +156,7 @@ final class LocalAlbum extends Screen {
     @Override public boolean isPauseScreen(){return false;}
     @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float dt){
         super.extractRenderState(g,mx,my,dt);
-        g.centeredText(font,font.plainSubstrByWidth(message,width-8),width/2,7,0xffa3f3d1);
+        g.centeredText(font,font.plainSubstrByWidth(message,Math.max(1,width-106)),width/2,7,0xffa3f3d1);
         if(!registered || height<52)return;
         double scale=Math.min((width-10)/(double)w,(height-50)/(double)h);
         int dw=Math.max(1,(int)(w*scale)),dh=Math.max(1,(int)(h*scale));
