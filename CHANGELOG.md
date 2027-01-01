@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.2.0-review.1.dev.70]
+
+- Redesigned the MIRA body and rear display with a live LCD, parameter banks, a wheel and a directional pad.
+- Switched to battery and card accounting, direct review and optional printing. Existing negatives can be redeemed once for free.
+- Added local Linear DNG and PNG export (both by default). RAW data stays on the device. Update Paper, the client and the resource pack together.
+
 ## [2.2.0-review.1.dev.69]
 
 - Added a player newspaper, timed photo and clip capsules, weekly anonymous photo contests and touring exhibitions.

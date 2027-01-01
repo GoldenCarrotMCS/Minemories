@@ -15,6 +15,12 @@ final class Exposure {
     private final ViewfinderMeter.Reference referenceFrame;
     BracketLight light;
     final long created = System.nanoTime();
+    private volatile long deadline = created + 20_000_000_000L;
+
+    // 最后一帧已完整读回。大尺寸景深、调色和 PNG 编码另计时，不能占用采集窗口。
+    void processing(long now) { deadline = now + 60_000_000_000L; }
+    boolean expired(long now) { return now - deadline >= 0; }
+
     volatile boolean reading;
     int count;
     long first, last;

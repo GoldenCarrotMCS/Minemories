@@ -18,6 +18,15 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ExposureTest {
+    @Test void finalReadbackHasAnIndependentProcessingBudget() {
+        var run = new Exposure(new Shot(Shot.Format.WIDE, 1, Shot.Drive.SINGLE, .5, .5, -1));
+        assertTrue(run.expired(run.created + 20_000_000_000L));
+        long ready = run.created + 19_000_000_000L;
+        run.processing(ready);
+        assertFalse(run.expired(ready + 59_999_999_999L));
+        assertTrue(run.expired(ready + 60_000_000_000L));
+    }
+
     @Test void panUsesTimedFramesAndKeepsStationarySubjectsSharp() {
         var run = new Exposure(new Shot(Shot.Format.WIDE, 1, Shot.Drive.PAN, .5, .5, -1));
         run.add(new int[]{0xffffff, 0}, 1, null, null);

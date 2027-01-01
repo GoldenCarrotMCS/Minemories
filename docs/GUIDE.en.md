@@ -28,7 +28,7 @@ Install the JAR matching the player's loader on the client and `minemories-paper
 
 ## Player experience
 
-On servers with physical cameras enabled, players craft a camera and load up to three film packs. Each pack supports 12 photos, and a camera starts with 64 durability points. Holding right click raises the camera using the vanilla spyglass pose. With a supported client mod, left click takes a photo without spyglass zoom or overlay. Releasing use is the fallback shutter action for unmodded and Bedrock players. Nearby players can see the flash and hear the shutter. Sneaking while releasing cancels the shot.
+Hold the camera in your main hand. Drag to aim, tap to focus and press Enter to shoot. Without the mod, hold and release right-click.
 
 With any supported client mod, Minemories captures the player's actual view. Without a client mod, Paper renders the scene and develops it as an Instax-style map.
 
@@ -46,15 +46,15 @@ With any supported client mod, Minemories captures the player's actual view. Wit
 
 The gear button opens advanced settings without cluttering the photo interface. Up to ten personal webhooks can be added, with four destination modes: **Automatic**, **Server only**, **Personal only**, and **Server and personal**.
 
-Sneak and right click to load the film pack held in the off hand. Cameras currently support multiple packs and consume the oldest loaded pack first. Sneak and left click to remove the most recently loaded pack that still has exposures. Every shot creates an Instax print. A pack disappears automatically after its last exposure, and the camera continues with the next loaded pack.
+MIRA uses a rechargeable battery and a memory card. Save locally in Linear DNG, PNG or both (default). RAW files remain on your device. Print from review to request a map. Redeem legacy negatives once for free in the print menu.
 
-Camera and film-pack recipes are discovered automatically when a player joins and appear in the crafting-table recipe book. The camera recipe also includes the Spanish search keyword `camara` without an accent.
+The camera recipe is discovered automatically when a player joins and appears in the crafting-table recipe book. The camera recipe also includes the Spanish search keyword `camara` without an accent.
 
 A client-rendered Instax can be enlarged in a cartography table by combining it with exactly 4, 9, or 16 pieces of paper. The result is a set of 4, 9, or 16 maps for a continuous 2×2, 3×3, or 4×4 mural without the Instax border. The original Instax keeps its border and is consumed when enlarged.
 
 Duplicate a 1×1 Instax by combining it with an empty map in a cartography table. The plugin creates an independently registered copy with a different map ID, allowing either copy to be enlarged. All originals share a single 512×512 source, which is removed after the final original Instax is enlarged or destroyed. Individual mural tiles can be duplicated with vanilla mechanics, but cannot be enlarged again.
 
-In `AUTO` mode, players without the mod do not receive a preview. Releasing the camera consumes an exposure, renders the scene from already-loaded chunks, gives the player an anvil-renamable map, and optionally posts the image to Discord without a caption. Prints keep their pixels after Paper restarts and do not depend on the original film pack.
+In `AUTO` mode, players without the mod do not receive a preview. Releasing the camera consumes an exposure, renders the scene from already-loaded chunks, gives the player an anvil-renamable map, and optionally posts the image to Discord without a caption. Prints keep their pixels after Paper restarts.
 
 When Fabric, Forge or NeoForge is available, the Instax uses the real client capture. It crops the center, rescales in linear color with Lanczos to a 124×112 photo area, restores detail with moderate sharpening, and applies bidirectional dithering against the exact Minecraft map palette. This processing happens in the client queue; Paper only validates the 16,384 palette indices and registers the map. The Discord JPEG keeps its existing quality pipeline, including server-side revalidation.
 
@@ -81,7 +81,7 @@ The important controls live on the server:
 - bounded captions with Discord mentions disabled;
 - coordinates obtained by Paper instead of accepted from the client;
 - HMAC-signed UUIDs and revisions for cameras and film packs;
-- atomic revision changes when loading packs, taking shots, or repairing;
+- atomic revision changes when taking shots or repairing;
 - duplicate and tampered-item blocking without damaging the legitimate item.
 
 A modified client can construct a valid image because client software cannot prove that its pixels came from the framebuffer. In Paper-managed mode, however, it cannot send arbitrary documents, unlimited bodies, or use the server webhook outside the authorized flow. See the [threat model](SECURITY.en.md).
@@ -126,7 +126,7 @@ The client keeps a local queue of up to five photos and only requests an upload 
 
 No additional port is required. Photos, authorization, and results use the same connection the player already maintains with Minecraft.
 
-### Camera and film packs
+### Digital camera
 
 Camera recipe, including its mirrored variant:
 
@@ -136,17 +136,7 @@ Copper ingot  Spyglass         Copper ingot
 Redstone      Diamond          Glowstone dust
 ```
 
-Repair the camera in an anvil with gold. Each ingot restores 8 durability points and costs `1 + number of ingots` experience levels. Cameras accept Unbreaking and Mending from enchanted books. At zero durability, the camera does not disappear: it changes to the broken model, stops taking photos, and keeps its loaded film packs.
-
-Recipe for a 12-exposure film pack:
-
-```text
-Empty map     Paper            Empty map
-Ink sac       Glowstone dust   Ink sac
-Empty map     Redstone         Empty map
-```
-
-The recipe uses four empty maps, one paper, two ink sacs, one glowstone dust, and one redstone.
+Repair the camera in an anvil with gold. Each ingot restores 8 durability points and costs `1 + number of ingots` experience levels. Cameras accept Unbreaking and Mending from enchanted books. At zero durability, the camera does not disappear: it changes to the broken model and stops taking photos.
 
 ```yaml
 camera:
@@ -154,8 +144,7 @@ camera:
   required-for-server: true
   capture-session-seconds: 900 # Time available to review and edit
   durability: 64
-  roll-slots: 3
-  roll-capacity: 12
+  body-resources: true
   repair-per-gold: 8
   capture-mode: AUTO # AUTO, CLIENT, or SERVER
   server-renderer:
@@ -212,7 +201,7 @@ With AuthMe installed, `require-authenticated` prevents ticket requests before l
 | `/minemories reload` | Reloads configuration and restarts the transfer service. |
 | `/minemories ban <player\|UUID>` | Blocks new photos for that UUID. |
 | `/minemories unban <player\|UUID>` | Removes the block. |
-| `/minemories give <player> <camera\|rollo> [amount]` | Gives registered items for testing or administration. |
+| `/minemories give <player> <camera\|cinema> [amount]` | Gives registered items for testing or administration. |
 
 | Permission | Default | Purpose |
 |---|---:|---|

@@ -10,7 +10,7 @@
 
 **Capture your adventures. Share your memories.**
 
-Minemories adds craftable cameras, film packs, collectible Instax-style map photographs, murals, client-side photo editing, and optional Discord sharing to Minecraft.
+Minemories adds craftable digital cameras, collectible Instax-style map photographs, murals, client-side photo editing, and optional Discord sharing to Minecraft.
 
 Paper works on its own with a server-side scene renderer. The optional Fabric, Forge, and NeoForge client mods capture the player's actual view and add previews, captions, local copies, and the Instax editor.
 
@@ -18,7 +18,7 @@ Current compatibility: **Minecraft Java 26.3**, Paper, Fabric, Forge, NeoForge, 
 
 ## Highlights
 
-- Craft cameras, load up to three 12-exposure film packs, and repair cameras in an anvil.
+- Craft MIRA digital cameras, charge the battery, replace the memory card and repair the body in an anvil.
 - Produce persistent 1×1 Instax maps that can be renamed, traded, duplicated, and framed.
 - Enlarge client-rendered photographs into continuous 2×2, 3×3, or 4×4 murals.
 - Capture and edit the real client view with Fabric, Forge, or NeoForge.
@@ -46,9 +46,9 @@ Install `minemories-paper-<version>.jar` in the server's `plugins/` directory. P
 
 ### Players
 
-1. Craft a camera and a film pack, then load the pack by sneaking and right-clicking with it in the off hand.
-2. Hold right-click to aim.
-3. With a client mod, press left-click to capture; without one, release right-click for Paper rendering.
+1. Craft a camera and hold it in your main hand.
+2. In the Java mod, drag to aim, tap to focus and press Enter to shoot. Without the mod, hold and release right-click.
+3. Review and print, or save locally. The Java mod defaults to RAW+PNG. Linear DNG stays on your device.
 4. Keep the Instax, place it in a frame, or enlarge it in a cartography table.
 
 ## Documentation

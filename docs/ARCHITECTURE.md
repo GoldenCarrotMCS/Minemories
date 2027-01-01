@@ -1,5 +1,11 @@
 # Minemories 项目架构与开发导航
 
+## dev.70 数码拍摄路径
+
+以下历史阶段涉及的装卷、负片产出和暗房交互在 dev.70 停用。保留旧表、旧物品 ID 和协议枚举以读取旧档。新拍摄固定使用可调 ISO 的中性配置。`CameraStore.reserveDigital` 在同一事务校验机身修订号，登记快门和可选机身消耗，不操作旧卷。旧片取回沿用原子兑换，旧工作台转入照片打印。
+
+`CaptureManager` 将原始帧和处理后的成片分别传到回放。`PhotoStorage` 从前者写入 Linear DNG，从后者写入 PNG。同名组共用后缀。仅保存本地写入成功后通过协议 6 的 `LOCAL_SAVE` 发送单次凭证。服务器校验持有者、相机和修订号后结算。打印和发布走原成片提交路径。两条路径均不传 DNG。
+
 [开发交接报告](开发交接报告.md) · [文档索引](README.md) · [协议 6](PROTOCOL.md) · [配置与操作](GUIDE.md) · [审查记录](AUDIT.md)
 
 本文对应 `2.2.0-review.1.dev.32`。**Paper 是实体物品和地图的权威端，三个客户端模组互为替代品。Paper 端依赖 CraftEngine 26.11：`craftengine/` 定义外观模板，`craftEnginePack` 将其与 `resource-pack/assets` 合并成 CE 内容包，由 CE 托管分发。** 无模组也能由 Paper 代拍；没有 Paper 时，模组仍可本地截图或向个人目的地发送。服务器不会运行三个加载器，模组也不需要直接访问 SQLite。

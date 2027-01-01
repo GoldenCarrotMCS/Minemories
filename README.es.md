@@ -10,7 +10,7 @@
 
 **Captura tus aventuras. Comparte tus recuerdos.**
 
-Minemories agrega cámaras crafteables, rollos, fotografías coleccionables estilo Instax, murales, edición fotográfica en el cliente y publicación opcional en Discord.
+Minemories agrega cámaras digitales, fotografías coleccionables estilo Instax, murales, edición fotográfica en el cliente y publicación opcional en Discord.
 
 Paper funciona por sí solo mediante un renderizador de escenas del servidor. Los mods opcionales para Fabric, Forge y NeoForge capturan la vista real del jugador y agregan previsualización, pie de foto, copia local y editor Instax.
 
@@ -18,7 +18,7 @@ Compatibilidad actual: **Minecraft Java 26.3**, Paper, Fabric, Forge, NeoForge y
 
 ## Características principales
 
-- Craftea cámaras, carga hasta tres rollos de 12 exposiciones y repara cámaras en un yunque.
+- Fabrica cámaras MIRA, recarga la batería, cambia la tarjeta y repara el cuerpo en un yunque.
 - Produce mapas Instax persistentes 1×1 que pueden renombrarse, intercambiarse, duplicarse y enmarcarse.
 - Amplía fotografías del cliente en murales continuos 2×2, 3×3 o 4×4.
 - Captura y edita la vista real con Fabric, Forge o NeoForge.
@@ -46,9 +46,9 @@ Instala `minemories-paper-<versión>.jar` en `plugins/` del servidor. Quien quie
 
 ### Jugadores
 
-1. Craftea una cámara y un rollo; carga el rollo agachándote y haciendo clic derecho con él en la mano secundaria.
-2. Mantén clic derecho para apuntar.
-3. Con un mod cliente, pulsa clic izquierdo; sin mod, suelta clic derecho para usar el render de Paper.
+1. Fabrica una cámara y sostenla en la mano principal.
+2. Con el mod de Java, arrastra para encuadrar, pulsa para enfocar y usa Intro para disparar. Sin mod, mantén y suelta el clic derecho.
+3. Revisa la foto e imprime o guarda una copia local. El mod usa RAW+PNG por defecto. El DNG lineal se queda en tu dispositivo.
 4. Conserva la Instax, colócala en un marco o amplíala en una mesa de cartografía.
 
 ## Documentación

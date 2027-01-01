@@ -28,14 +28,7 @@ por separado para evitar instalar un JAR en el entorno equivocado.
 
 ## Experiencia del jugador
 
-En servidores con cámaras físicas activas, el jugador fabrica una cámara y carga
-hasta tres rollos. Cada rollo admite 12 fotografías y la cámara tiene 64 puntos
-de durabilidad. Mantener clic derecho levanta la cámara con la pose vanilla del
-catalejo. Con un mod cliente compatible, clic izquierdo dispara sin zoom ni marco de catalejo;
-soltar el uso funciona como alternativa para clientes sin mod y Bedrock. El
-obturador y el flash son visibles para quienes estén cerca. Con el mod abre la
-captura real del cliente; sin mod, Paper genera una fotografía de la escena
-y la revela como un mapa estilo Instax. Agacharse al soltar cancela el disparo.
+Sostén la cámara en la mano principal. Arrastra para encuadrar, pulsa para enfocar y usa Intro para disparar. Sin mod, mantén y suelta el clic derecho.
 
 1. El jugador usa una cámara o pulsa `F2` para un destino personal.
 2. Minemories captura el siguiente fotograma sin HUD si esa opción está activa.
@@ -51,15 +44,9 @@ y la revela como un mapa estilo Instax. Agacharse al soltar cancela el disparo.
 
 El engrane de la previsualización abre los ajustes avanzados sin llenar la interfaz fotográfica de controles. Desde ahí pueden agregarse hasta diez webhooks personales y elegirse cuatro modos: **Automático**, **Solo servidor**, **Solo personal** y **Servidor y personales**.
 
-Agacharse y hacer clic derecho carga el rollo de la mano secundaria. Por ahora la
-cámara admite varios rollos y usa primero el que fue cargado antes. Agacharse y
-hacer clic izquierdo extrae el último rollo que todavía conserve exposiciones.
-Cada disparo entrega una Instax; los mapas impresos forman el álbum del jugador.
-Al usar la última exposición, el rollo se consume automáticamente y la cámara
-continúa con el siguiente rollo cargado.
-
-Las recetas de la cámara y del rollo se descubren automáticamente al entrar y
-aparecen en el libro de recetas de la mesa de crafteo. La cámara incluye además
+MIRA usa batería y tarjeta de memoria. Guarda DNG lineal, PNG o ambos (por defecto). El RAW permanece en tu dispositivo. Solicita una copia impresa desde la vista previa. Puedes recuperar cada negativo antiguo una vez gratis desde el menú de impresión.
+La receta de la cámara se descubre al entrar y
+aparece en el libro de recetas. La cámara incluye además
 la palabra clave `camara` sin acento para facilitar su búsqueda.
 
 Una fotografía generada por el mod cliente puede ampliarse en la mesa de cartografía colocando la
@@ -78,7 +65,7 @@ En modo `AUTO`, los jugadores sin mod no reciben una previsualización: al solta
 la cámara se consume la exposición, se genera la escena con los chunks ya cargados,
 entrega un mapa renombrable en yunque y, si está configurado, publica la imagen
 sin pie de foto en Discord. Las impresiones conservan sus píxeles tras reiniciar
-Paper y son independientes del rollo original.
+Paper.
 
 Cuando Fabric, Forge o NeoForge está disponible, la Instax usa la captura real: recorta el centro,
 reescala en color lineal con Lanczos hasta un área de 124×112, recupera detalles
@@ -115,7 +102,7 @@ Los controles importantes viven en el servidor:
 - pies de foto acotados y menciones de Discord desactivadas;
 - coordenadas obtenidas por Paper, no aceptadas desde el cliente.
 - UUID y revisión firmados mediante HMAC para cámaras y rollos;
-- avance atómico de revisión al cargar rollos, disparar o reparar;
+- avance atómico de revisión al disparar o reparar;
 - bloqueo de copias duplicadas o metadatos alterados sin afectar el objeto vigente.
 
 Un cliente modificado puede fabricar una imagen válida, porque ningún software cliente puede demostrar que sus píxeles proceden realmente del framebuffer. En el modo administrado por Paper sí queda impedido enviar documentos arbitrarios, cuerpos sin límite o utilizar el webhook del servidor fuera del flujo autorizado. Consulta el [modelo de amenazas](SECURITY.es.md).
@@ -168,7 +155,7 @@ cuotas aunque un cliente modificado ignore su cola.
 No se abre ningún puerto adicional: fotografías, autorización y resultados viajan
 por la misma conexión que el jugador ya mantiene con Minecraft.
 
-### Cámara y rollos
+### Cámara digital
 
 Receta de la cámara (también se acepta reflejada):
 
@@ -181,18 +168,8 @@ Redstone     Diamante           Polvo luminoso
 La cámara se repara en un yunque con oro. Cada lingote devuelve 8 puntos y el
 costo es `1 + cantidad de lingotes` niveles. Acepta `Irrompibilidad` y
 `Reparación` mediante libros. Al llegar a cero no desaparece: cambia al modelo
-roto, deja de disparar y conserva sus rollos.
+roto y deja de disparar.
 
-Receta del rollo de 12 exposiciones:
-
-```text
-Mapa vacío   Papel             Mapa vacío
-Tinta        Polvo luminoso    Tinta
-Mapa vacío   Redstone          Mapa vacío
-```
-
-La receta utiliza cuatro mapas vacíos, un papel, dos sacos de tinta, un polvo
-luminoso y una redstone.
 
 ```yaml
 camera:
@@ -200,8 +177,7 @@ camera:
   required-for-server: true
   capture-session-seconds: 900 # Tiempo disponible para revisar y editar
   durability: 64
-  roll-slots: 3
-  roll-capacity: 12
+  body-resources: true
   repair-per-gold: 8
   capture-mode: AUTO # AUTO, CLIENT o SERVER
   server-renderer:
@@ -280,7 +256,7 @@ Con AuthMe instalado, `require-authenticated` impide solicitar tickets antes del
 | `/minemories reload` | Recarga configuración y reinicia el servicio de transferencias. |
 | `/minemories ban <jugador\|UUID>` | Impide nuevas fotografías para ese UUID. |
 | `/minemories unban <jugador\|UUID>` | Retira el bloqueo. |
-| `/minemories give <jugador> <camera\|rollo> [cantidad]` | Entrega objetos registrados para pruebas o administración. |
+| `/minemories give <jugador> <camera\|cinema> [cantidad]` | Entrega objetos registrados para pruebas o administración. |
 
 | Permiso | Predeterminado | Función |
 |---|---:|---|

@@ -132,7 +132,7 @@ public final class CaptureManager {
 
     private static boolean valid(Minecraft client) {
         return client.level == world && client.player != null && client.player.isAlive() && client.gui.screen() == null
-                && client.isWindowActive() && (exposure == null || System.nanoTime() - exposure.created < 20_000_000_000L)
+                && client.isWindowActive() && (exposure == null || !exposure.expired(System.nanoTime()))
                 && client.player.getInventory().getSelectedSlot() == slot
                 && net.minecraft.world.item.ItemStack.matches(camera, client.player.getMainHandItem());
     }
@@ -271,6 +271,13 @@ public final class CaptureManager {
             image = null;
             if (sequence != captureSequence) { result.close(); return; }
             if (token.isEmpty()) { onImage(client, result, resultPlane, token, sequence, null); return; }
+            if (run != null && last) {
+                run.processing(System.nanoTime());
+                client.execute(() -> {
+                    if (sequence == captureSequence && exposure == run && !previousHudHidden && client.gui.hud.isHidden())
+                        client.gui.hud.toggle();
+                });
+            }
             java.util.concurrent.CompletableFuture.runAsync(() -> process(result, resultPlane));
         }
 

@@ -168,7 +168,7 @@ public final class MinemoriesPlugin extends JavaPlugin implements PluginMessageL
                 serverCapture = new ServerCaptureService(this, settings, cameras, rateLimiter, discordDelivery);
             }
             getLogger().info("Cámaras físicas activas: " + settings.cameraDurability()
-                    + " disparos base, rollos y protección contra duplicados; captura="
+                    + " disparos base, batería, tarjeta y protección contra duplicados; captura="
                     + settings.cameraCaptureMode() + ".");
         } catch (ClassNotFoundException | LinkageError error) {
             stopCameraService();
