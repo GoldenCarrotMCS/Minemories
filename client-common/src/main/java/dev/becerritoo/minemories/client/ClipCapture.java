@@ -36,7 +36,8 @@ final class ClipCapture {
         owner = screen;
         timeline = new ClipTimeline(limit, System.nanoTime(), seconds);
         var folder = client.gameDirectory.toPath().resolve("screenshots/minemories/clips");
-        writer = new ClipWriter(folder, GpuViewfinder.orientation(), folder.toFile()::getUsableSpace, screen.framing());
+        writer = new ClipWriter(folder, GpuViewfinder.orientation(), folder.toFile()::getUsableSpace, screen.framing(),
+                client.player.getName().getString());
     }
 
     static void begin(Minecraft client, RearScreen screen, CameraPan pan) {
@@ -68,17 +69,21 @@ final class ClipCapture {
                 if (clip.missedTail) message += " · 尾帧未读完";
                 if (result.allBlack()) message = "画面全黑 · " + message;
                 if (client.player != null) client.player.sendSystemMessage(location(result.path()));
+                if (client.gui.screen() == screen) screen.recorded(result.path());
             }
             if (client.gui.screen() == screen && current == null && saving == clip.writer.result)
                 screen.savedClip(result != null && result.path() != null && !result.storageFull() && !clip.missedTail
-                        ? (result.allBlack() ? "画面全黑" : "已保存") + " · 在聊天栏打开录像目录" : message);
+                        ? (result.allBlack() ? "画面全黑" : "已保存") + " · F7 改名 · 聊天栏打开目录" : message);
             if (client.player != null) client.player.sendSystemMessage(Component.literal(message));
         }));
     }
 
     static Component location(Path file) {
         var folder = file.toAbsolutePath().normalize().getParent();
-        return Component.literal("MIRA · " + file.getFileName() + " · ")
+        var label = LocalClip.read(file);
+        String text = label == null || !file.getFileName().toString().contains("@") ? file.getFileName().toString()
+                : "《" + label.title() + "》 · " + label.author();
+        return Component.literal("MIRA · " + text + " · ")
                 .append(Component.literal("[打开录像目录]").withStyle(style -> style.withColor(0x65ddba)
                         .withUnderlined(true).withClickEvent(new ClickEvent.OpenFile(folder))));
     }

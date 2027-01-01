@@ -17,6 +17,29 @@ import static org.junit.jupiter.api.Assertions.*;
 class ProjectionCopyTest {
     @TempDir Path directory;
 
+    @Test void readableLocalNamesNeverOverwriteAndRemainConvertible() throws Exception {
+        Path source;
+        try (var writer = new MjpegAvi(directory, () -> Long.MAX_VALUE, "River")) {
+            assertTrue(writer.append(frame(Color.BLUE)));
+            source = writer.finish();
+        }
+        assertEquals("River", LocalClip.read(source).author());
+        assertTrue(ClipCapture.location(source).getString().contains("River"));
+        byte[] original = Files.readAllBytes(source);
+        var target = LocalClip.rename(directory, source, "雨后 车站");
+        assertEquals("雨后 车站", LocalClip.read(target).title());
+        assertEquals("River", LocalClip.read(target).author());
+        assertArrayEquals(original, Files.readAllBytes(target));
+        assertEquals(List.of(target), ProjectionCopy.choices(directory));
+        assertEquals(1, ProjectionCopy.convert(target).frames().length);
+        var duplicate = Files.copy(target, source);
+        assertThrows(java.nio.file.FileAlreadyExistsException.class, () -> LocalClip.rename(directory, duplicate, "雨后 车站"));
+        assertThrows(IOException.class, () -> LocalClip.rename(directory.resolve("other"), target, "台风"));
+        assertThrows(IllegalArgumentException.class, () -> LocalClip.rename(directory, target, "../雨后"));
+        assertEquals("未知作者", LocalClip.read(Path.of("MIRA_2024-01-22_01.02.03_2.avi")).author());
+        assertNull(LocalClip.read(Path.of("MIRA_@.avi")));
+    }
+
     @Test void onlyFinishedMiraMoviesAreSelectableAndConversionLeavesOriginalIntact() throws Exception {
         Path source;
         try (var writer = new MjpegAvi(directory, () -> Long.MAX_VALUE)) {

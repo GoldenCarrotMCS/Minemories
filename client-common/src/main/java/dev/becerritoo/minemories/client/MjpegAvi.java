@@ -1,5 +1,6 @@
 package dev.becerritoo.minemories.client;
 
+import dev.becerritoo.minemories.common.ClipName;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -17,6 +18,7 @@ final class MjpegAvi implements AutoCloseable {
     static final int WIDTH = 1920, HEIGHT = 1080, FPS = 60, LIMIT = 30 * FPS;
     static final long RESERVE = 128L << 20;
     private static final int HEADER = 224;
+    private static final DateTimeFormatter TITLE = DateTimeFormatter.ofPattern("'短片 'MM月dd日 HH.mm.ss");
     private static final DateTimeFormatter NAME = DateTimeFormatter.ofPattern("'MIRA_'yyyy-MM-dd_HH.mm.ss");
     private final ByteBuffer index = little(16 * LIMIT);
     private final ByteBuffer chunk = little(8);
@@ -24,8 +26,14 @@ final class MjpegAvi implements AutoCloseable {
     private final FileChannel file;
     private final LongSupplier free;
     private int count, largest;
+    private final String author;
 
     MjpegAvi(Path folder, LongSupplier free) throws IOException {
+        this(folder, free, null);
+    }
+
+    MjpegAvi(Path folder, LongSupplier free, String author) throws IOException {
+        this.author = author;
         this.free = free;
         Files.createDirectories(folder);
         temporary = Files.createTempFile(folder, "mira-", ".part");
@@ -95,9 +103,12 @@ final class MjpegAvi implements AutoCloseable {
         write(h.flip());
         file.force(true);
         file.close();
-        String base = NAME.format(LocalDateTime.now());
+        String base = (author == null ? NAME : TITLE).format(LocalDateTime.now());
         for (int suffix = 1; ; suffix++) {
-            Path target = temporary.resolveSibling(base + (suffix == 1 ? "" : "_" + suffix) + ".avi");
+            String number = suffix == 1 ? "" : "_" + suffix;
+            String file = author == null ? base + number + ".avi"
+                    : LocalClip.filename(new ClipName(base + number, ClipName.player(author)));
+            Path target = temporary.resolveSibling(file);
             try { return Files.move(temporary, target); }
             catch (java.nio.file.FileAlreadyExistsException exists) { }
         }

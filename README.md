@@ -16,7 +16,7 @@
 
 在 Minecraft 里合成 MIRA 数码相机，给冒险拍照或录像。照片可以保存在本机、打印成地图、拼成壁画，也可以分享给朋友。
 
-**2.2.0-review.1.dev.73 · Minecraft Java 26.3 · Java 25 · 协议 6**
+**2.2.0-review.1.dev.74 · Minecraft Java 26.3 · Java 25 · 协议 6**
 
 [数码修图和相册](docs/GUIDE.md#数码修图和相册)支持拍后对比、五种风格、裁切、预设和本地收藏轮播。背屏按 E 选择成片风格，F6 查看本地 PNG。升级时同步更新 Paper 和 Java 模组，服主按[高清归档和分块墙贴](docs/GUIDE.md#高清归档和分块墙贴)核对 4K 配置。
 
@@ -34,7 +34,7 @@ Java 模组默认将相机本地副本保存为 [RAW+PNG](docs/GUIDE.md#本地-l
 
 **[MIRA C 电影机](docs/GUIDE.md#mira-c-电影机)**　单独合成，背屏默认录像，F 切换照片，B 选择遮幅。运镜支持平滑、逐段匀速和关键帧停靠。MIRA 01、02 继续支持 C 键录像。新机身需要配套客户端、Paper 插件与资源包。
 
-**[录像中心与作品展厅](docs/GUIDE.md#录像中心与作品展厅)** dev.66 用 `/minemories video library` 查看自己的录像并选片，用 `/minemories video gallery` 在墙贴上公开轮播照片和短片。配套模组按解码耗时调档，首次放映可复用相同画面。
+**[录像中心与作品展厅](docs/GUIDE.md#录像中心与作品展厅)** dev.74 支持背屏 F7 修改本机片名、录像中心改名、按游戏名署名和重复播放缓存。用 `/minemories video library` 查看自己的录像并选片，用 `/minemories video gallery` 在墙贴上公开轮播照片和短片。配套模组按解码耗时调档，首次放映可复用相同画面。
 
 **[上传与放映](docs/GUIDE.md#上传流量)** dev.61 支持按延迟调速和短片续传。dev.62 增加 360p 放映、变化区域压缩和循环缓存。dev.63 新增[可选 720p 放映](docs/GUIDE.md#放映画质与缓存)，默认关闭。上传前 Ctrl+Y 切换副本尺寸，上传时 Ctrl+Y 暂停或继续，Ctrl+Shift+Y 取消。
 

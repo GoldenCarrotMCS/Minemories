@@ -1,8 +1,12 @@
-# Minemories · dev.73 发布复核
+# Minemories · dev.74 发布复核
 
 > NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
 
 本文核对 3.0 第五、六阶段的开发分支候选包。未创建发行标签，未向平台发布。云端结果以对应提交的 [CI](https://github.com/GoldenCarrotMCS/Minemories/actions/workflows/ci.yml) 为准。自动化结果不能代替真实玩家联机、容量测试和权利人授权。
+
+## dev.74 录像题名与重复放映
+
+同时更新 Paper 与模组。备份 clips 下所有文件，包括 .mmv.name 题名文件。旧版服务端可读取原有放映文件，旧版模组的选片器无法识别新命名的 AVI。云端复核旧片、双向协议、同名冲突、改名后引用、文件变化、缓存淘汰与 video-cache.tsv。对照用 30 秒静景三档副本重复打开十次，字节数按完整读取的轨道大小计算，不含文件属性和操作系统缓存。联机输入、中文输入法、多人延迟仍需另行实测。
 
 ## dev.73 数码修图与高清墙贴
 

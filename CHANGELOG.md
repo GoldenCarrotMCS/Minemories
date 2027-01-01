@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.2.0-review.1.dev.74]
+
+- Readable clip titles and authors, F7 local rename, server library rename and short codes. Reuse prepared playback tracks and thumbnails within bounded caches.
+
 ## [2.2.0-review.1.dev.73]
 
 - Added optional 4K camera archives and visible wall tiles, a local photo album, editing, camera and color presets, card paging and exhibition ordering. Update Paper and Java clients together. Review server limits before enabling larger archives.

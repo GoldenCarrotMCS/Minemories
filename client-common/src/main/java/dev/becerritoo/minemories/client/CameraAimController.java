@@ -68,6 +68,7 @@ public final class CameraAimController {
 
     public static boolean key(Minecraft client, int key) {
         if (client.gui.screen() instanceof RearScreen screen) {
+            if (screen.editingTitle()) return false;
             if (key != InputConstants.KEY_RETURN && key != InputConstants.KEY_NUMPADENTER) return false;
             if (client.gui.overlay() != null || !client.isWindowActive()) return false;
             screen.pressShutter();
@@ -139,7 +140,7 @@ public final class CameraAimController {
     }
 
     public static boolean pressRearShutter(Minecraft client, int button, double x, double y) {
-        if (!(client.gui.screen() instanceof RearScreen screen) || screen.layout() == null
+        if (!(client.gui.screen() instanceof RearScreen screen) || screen.editingTitle() || screen.layout() == null
                 || !screen.layout().shutterPress(button, x, y)) return false;
         screen.pressShutter();
         return true;

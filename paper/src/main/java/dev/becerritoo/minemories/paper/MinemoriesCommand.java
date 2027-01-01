@@ -220,7 +220,7 @@ final class MinemoriesCommand implements CommandExecutor, TabCompleter {
             if (args.length == 2) return actions.stream()
                     .filter(a -> a.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
             String action = args[1].toLowerCase(Locale.ROOT);
-            if (args.length == 3 && actions.contains(action) && (action.equals("play") || action.equals("frame") || action.equals("add") || action.equals("delete"))
+            if (args.length == 3 && actions.contains(action) && (action.equals("play") || action.equals("frame") || action.equals("add") || action.equals("delete") || action.equals("rename"))
                     && plugin.projections != null) return plugin.projections.ids(player).stream()
                     .filter(id -> id.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
             return List.of();

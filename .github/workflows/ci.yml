@@ -196,7 +196,7 @@ jobs:
                           inventory.append(f"{path.name}\t{entry}\t{digest}")
           (output / "assets.tsv").write_text("package\tentry\tsha256\n" + "\n".join(inventory) + "\n")
           results = []
-          required = {"PhotoEditTest", "WallSizeTest", "WallPhotoTest", "PhotoAssetStoreTest", "NaturalFinishTest", "PhotoCaptureModeTest", "PlaybackLinkTest", "AdaptiveProjectionTest", "AdaptivePlaybackTest", "GalleryTest", "HdProjectionTest", "ProjectionQualityTest", "WideProjectionTest", "UploadPacerTest", "ProjectionCopyTest", "CameraPanTest", "CameraBodyTest", "CameraServiceTest", "PayoutLedgerTest", "ProjectionLoadTest", "CareerTest", "UpgradeRollbackTest", "ProjectionTest", "ClipWriterTest", "AccessTest"}
+          required = {"ClipNameTest", "PlaybackCacheTest", "PhotoEditTest", "WallSizeTest", "WallPhotoTest", "PhotoAssetStoreTest", "NaturalFinishTest", "PhotoCaptureModeTest", "PlaybackLinkTest", "AdaptiveProjectionTest", "AdaptivePlaybackTest", "GalleryTest", "HdProjectionTest", "ProjectionQualityTest", "WideProjectionTest", "UploadPacerTest", "ProjectionCopyTest", "CameraPanTest", "CameraBodyTest", "CameraServiceTest", "PayoutLedgerTest", "ProjectionLoadTest", "CareerTest", "UpgradeRollbackTest", "ProjectionTest", "ClipWriterTest", "AccessTest"}
           for report in sorted(Path(".").glob("*/build/test-results/test/TEST-*.xml")):
               suite = ET.parse(report).getroot()
               name = suite.attrib["name"].split(".")[-1]
@@ -208,6 +208,9 @@ jobs:
           (output / "tests.tsv").write_text("class\ttests\tskipped\tfailures\terrors\tseconds\n" + "\n".join(results) + "\n")
           PY
           (cd build/release && sha256sum *.jar *.zip > SHA256SUMS && sha256sum -c SHA256SUMS)
+          test -s paper/build/verification/video-cache.tsv
+          cp paper/build/verification/video-cache.tsv build/review/
+          echo "::notice title=录像重复加载模拟::$(tr '\n' ';' < build/review/video-cache.tsv)"
           test -s paper/build/verification/projection.tsv
           cp paper/build/verification/projection.tsv build/review/
           cat build/review/projection.tsv

@@ -4,6 +4,9 @@ import com.mojang.blaze3d.platform.InputConstants;
 import dev.becerritoo.minemories.client.net.NetworkBridge;
 import dev.becerritoo.minemories.common.Protocol;
 import dev.becerritoo.minemories.common.Video;
+import dev.becerritoo.minemories.common.ClipName;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Button;
 import dev.becerritoo.minemories.common.WideFrame;
 import java.util.UUID;
 import java.nio.file.Path;
@@ -212,6 +215,18 @@ final class RearScreen extends Screen {
         layout = layout != null && layout.full() ? rear.fullScreen() : rear;
         tap = dragPoint = null;
         turned = false;
+        boolean open = editingTitle();
+        String draft = open ? titleBox.getValue() : "";
+        titleBox = addRenderableWidget(new EditBox(font, width / 2 - 115, height / 2 - 10, 230, 20,
+                Component.literal("本地录像片名")));
+        titleBox.setMaxLength(ClipName.LIMIT);
+        titleBox.setValue(draft);
+        saveName = addRenderableWidget(Button.builder(Component.literal("保存"), b -> renameLocal())
+                .bounds(width / 2 - 115, height / 2 + 19, 110, 20).build());
+        cancelName = addRenderableWidget(Button.builder(Component.literal("取消"), b -> showTitle(false))
+                .bounds(width / 2 + 5, height / 2 + 19, 110, 20).build());
+        showTitle(open);
+        if (open && listing) saveName.active = cancelName.active = titleBox.active = false;
     }
 
     RearLayout layout() { return layout; }
@@ -305,6 +320,68 @@ final class RearScreen extends Screen {
     private final UUID videoSession = UUID.randomUUID();
     private long checkVideo, authorizedUntil, chosenUntil;
     private Path chosen;
+    private EditBox titleBox;
+    private Button saveName, cancelName;
+    private String titleHint = "";
+
+    boolean editingTitle() { return titleBox != null && titleBox.visible; }
+
+    private void showTitle(boolean open) {
+        titleBox.visible = saveName.visible = cancelName.visible = open;
+        if (open) setInitialFocus(titleBox);
+        else setFocused(null);
+    }
+
+    void recorded(Path path) {
+        chosen = path;
+        chosenUntil = 0; // 保存后允许直接改名，上传仍需确认选片。
+    }
+
+    private void editLocal() {
+        if (listing || beforeClip != null || half != null || ClipCapture.saving() || VideoClient.uploading()) {
+            warn("请等待录制或上传结束");
+            return;
+        }
+        if (chosen == null) { warn("请先按 Y 选片，再按 F7 改名"); return; }
+        if (immersive) toggleImmersion();
+        freezeTurn();
+        titleBox.setValue(LocalClip.read(chosen).title());
+        titleHint = "本地片名 · 最多 24 字 · 不影响已上传副本";
+        showTitle(true);
+    }
+
+    private void renameLocal() {
+        if (listing) return;
+        String title = titleBox.getValue().strip();
+        if (!ClipName.valid(title)) { titleHint = "请输入有效片名，避免特殊符号"; return; }
+        var source = chosen;
+        var folder = minecraft.gameDirectory.toPath().resolve("screenshots/minemories/clips");
+        listing = true;
+        titleHint = "正在保存…";
+        saveName.active = cancelName.active = titleBox.active = false;
+        java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            try { return LocalClip.rename(folder, source, title); }
+            catch (java.io.IOException e) { throw new java.util.concurrent.CompletionException(e); }
+        }).whenComplete((path, error) -> minecraft.execute(() -> {
+            listing = false;
+            saveName.active = cancelName.active = titleBox.active = true;
+            if (error != null) {
+                titleHint = error.getCause() instanceof java.nio.file.FileAlreadyExistsException
+                        ? "已有同名录像，请换一个名字" : "改名失败，请检查文件是否被占用";
+                return;
+            }
+            chosen = path;
+            showTitle(false);
+            selectedClip();
+        }));
+    }
+
+    private void selectedClip() {
+        var label = LocalClip.read(chosen);
+        warn("《" + label.title() + "》 · " + label.author() + " · " + projectionLabel());
+        chosenUntil = noticeUntil = System.nanoTime() + 10_000_000_000L;
+    }
+
     private boolean listing, videoChecked, wideAvailable, hdAvailable, economy, hdSelected;
 
     void videoCapability(UUID key, boolean hd) {
@@ -361,6 +438,7 @@ final class RearScreen extends Screen {
             return;
         }
         listing = true;
+        boolean first = chosenUntil == 0;
         chosenUntil = 0;
         var directory = minecraft.gameDirectory.toPath().resolve("screenshots/minemories/clips");
         java.util.concurrent.CompletableFuture.supplyAsync(() -> {
@@ -370,11 +448,9 @@ final class RearScreen extends Screen {
             listing = false;
             if (minecraft.gui.screen() != this) return;
             if (error != null || files.isEmpty()) { warn("没有可上传的 MIRA 短片"); return; }
-            int index = chosen == null ? 0 : (files.indexOf(chosen) + 1) % files.size();
+            int index = chosen == null || first ? 0 : (files.indexOf(chosen) + 1) % files.size();
             chosen = files.get(index);
-            String name = chosen.getFileName().toString();
-            warn(name.substring(5, name.length() - 4) + " · " + projectionLabel() + " · Shift+Y 上传本服");
-            chosenUntil = noticeUntil = System.nanoTime() + 10_000_000_000L;
+            selectedClip();
         }));
     }
 
@@ -572,6 +648,7 @@ final class RearScreen extends Screen {
     }
 
     void pressShutter() {
+        if (editingTitle()) return;
         if (beforeClip != null) { stopClip(); return; }
         if (finished || request.busy()) return;
         freezeTurn();
@@ -809,8 +886,19 @@ final class RearScreen extends Screen {
     }
 
     @Override public boolean keyPressed(KeyEvent event) {
+        if (editingTitle()) {
+            if (listing) return true;
+            if (event.key() == InputConstants.KEY_ESCAPE) showTitle(false);
+            else if (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) renameLocal();
+            else super.keyPressed(event);
+            return true;
+        }
         if (request.busy()) return true;
         switch (event.key()) {
+            case InputConstants.KEY_F7 -> {
+                if (motionKeys.add(event.key())) editLocal();
+                return true;
+            }
             case InputConstants.KEY_F6 -> {
                 if (beforeClip == null && half == null && !movieMode()) minecraft.gui.setScreen(new LocalAlbum());
                 return true;
@@ -880,6 +968,7 @@ final class RearScreen extends Screen {
     }
 
     @Override public boolean mouseClicked(MouseButtonEvent e, boolean twice) {
+        if (editingTitle()) return super.mouseClicked(e, twice);
         if (request.busy() || !CameraAimController.sameCamera(minecraft)) return true;
         if (immersive) return true;
         // 窗口外松键可能丢失 release。下一次左键按下必然是一次新操作。
@@ -951,6 +1040,7 @@ final class RearScreen extends Screen {
     }
 
     @Override public boolean mouseDragged(MouseButtonEvent e, double dx, double dy) {
+        if (editingTitle()) return super.mouseDragged(e, dx, dy);
         if (dragPoint == null || e.button() != InputConstants.MOUSE_BUTTON_LEFT) return false;
         turnTo(e);
         return true;
@@ -966,6 +1056,7 @@ final class RearScreen extends Screen {
     }
 
     @Override public boolean mouseReleased(MouseButtonEvent e) {
+        if (editingTitle()) return super.mouseReleased(e);
         if (dragPoint != null && e.button() == InputConstants.MOUSE_BUTTON_LEFT) {
             // 同一帧内按下、移动、松开时，游戏可能还没派发 mouseDragged。
             turnTo(e);
@@ -1047,6 +1138,7 @@ final class RearScreen extends Screen {
     }
 
     @Override public boolean mouseScrolled(double x, double y, double dx, double dy) {
+        if (editingTitle()) return true;
         if (!immersive && half == null && !request.busy() && dragPoint == null && dy != 0) {
             int step = dy > 0 ? 1 : -1;
             var target = layout.buttonAt(x, y);
@@ -1066,6 +1158,13 @@ final class RearScreen extends Screen {
         if (!layout.full()) body(g, live, mx, my);
         ghost(g, live);
         Viewfinder.rear(minecraft, g, live);
+        if (editingTitle()) {
+            int x = width / 2, y = height / 2;
+            g.fill(x - 126, y - 40, x + 126, y + 48, 0xfa101418);
+            g.centeredText(font, titleHint, x, y - 29, MINT);
+            super.extractRenderState(g, mx, my, partial);
+            return;
+        }
         long now = System.nanoTime();
         if (beforeClip != null) {
             int room = layout.full() && !immersive ? width - 140 : live.w() - 10;
@@ -1101,6 +1200,10 @@ final class RearScreen extends Screen {
             int half = font.width(feedback) / 2 + 6, y = live.y() + (layout.full() ? 36 : beforeClip != null ? 26 : 15);
             g.fill(cx - half, y - 8, cx + half, y + 8, 0xe0101418);
             g.centeredText(font, feedback, cx, y - 4, GOLD);
+            if (!uploadBar && chosen != null && now < chosenUntil && chosenUntil == noticeUntil) {
+                g.fill(cx - 79, y + 9, cx + 79, y + 24, PANEL);
+                g.centeredText(font, "F7 改名 · Shift+Y 上传本服", cx, y + 12, MINT);
+            }
             if (uploadBar) {
                 int x = cx - half;
                 g.fill(x, y + 7, x + (int) (2 * half * VideoClient.fraction()), y + 9, MINT);

@@ -70,7 +70,7 @@ final class CommunityService {
                     player.sendMessage("§7主手持本人相纸 submit 配文 · read 或 print 期号 · view 稿号 · 印制消耗一本普通书");
                     if (allowed.contains("publish")) player.sendMessage("§7pending 待审 · review 或 reject 稿号 · publish 稿号…（每期 1–4 篇）");
                 }
-                case CAPSULE -> player.sendMessage("§7seal 年-月-日 在线玩家 [本人录像 UUID] · 照片请持本人相纸 · UTC 到期后 open 编号，录像可授权收件人公开放映");
+                case CAPSULE -> player.sendMessage("§7seal 年-月-日 在线玩家 [本人录像编号] · 照片请持本人相纸 · UTC 到期后 open 编号，录像可授权收件人公开放映");
                 case FESTIVAL -> player.sendMessage("§6" + theme() + " §7· 周一至四持本人相纸 enter，周五至日 list、view 编号、vote 编号。下周署名并可公开巡展。");
                 default -> { }
             }
@@ -92,7 +92,7 @@ final class CommunityService {
         } catch (DateTimeParseException e) {
             player.sendMessage("§e请填写有效的 UTC 日期，例如 " + store.today().plusDays(7));
         } catch (IllegalArgumentException e) {
-            player.sendMessage("§e请检查编号、页码或录像 UUID。/minemories " + args[0] + " 查看用法。");
+            player.sendMessage("§e请检查编号、页码或录像编号。/minemories " + args[0] + " 查看用法。");
         }
     }
 
@@ -142,7 +142,7 @@ final class CommunityService {
             }
             case "seal" -> {
                 if (args.length != 4 && args.length != 5) {
-                    player.sendMessage("§e/minemories capsule seal " + store.today().plusDays(7) + " 在线玩家 [录像 UUID]"); return;
+                    player.sendMessage("§e/minemories capsule seal " + store.today().plusDays(7) + " 在线玩家 [录像编号]"); return;
                 }
                 var date = LocalDate.parse(args[2]);
                 var target = Bukkit.getPlayerExact(args[3]);
@@ -150,8 +150,8 @@ final class CommunityService {
                     player.sendMessage("§e收件人不可用，可填自己或在线好友。"); return;
                 }
                 var recipient = target.getUniqueId();
-                UUID clip = args.length == 5 ? UUID.fromString(args[4]) : null;
-                if (clip != null && (plugin.projections == null || !plugin.projections.available(author.id(), clip))) {
+                UUID clip = args.length == 5 && plugin.projections != null ? plugin.projections.resolve(args[4]) : null;
+                if (args.length == 5 && (clip == null || !plugin.projections.available(author.id(), clip))) {
                     player.sendMessage("§e只能封存自己已上传的录像，使用 video list 查看编号。"); return;
                 }
                 run(player, Access.CAPSULE, action, () -> store.seal(author, map, clip, recipient, date), id -> {

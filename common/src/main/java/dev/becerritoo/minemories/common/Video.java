@@ -18,16 +18,24 @@ public record Video(int kind, UUID id, int value, byte[] image) {
             CAPABLE = 43, WIDE_24 = 44, WIDE_60 = 45, WATCH = 46, WIDE_FRAME = 47, CACHED = 48, MISS = 49,
             HD_CAPABLE = 50, HD_WATCH = 51, HD_24 = 52, HD_60 = 53,
             HD_FIRST = 54, HD_LAST = 55, HD_FRAME = 56,
-            ADAPT = 57, COPY = 58, SHELF = 59, SELECT = 60;
+            ADAPT = 57, COPY = 58, SHELF = 59, SELECT = 60,
+            // 61 为 Protocol.LOCAL_SAVE，不能归入视频消息。
+            NAMES = 62, UPLOAD_TITLE = 63, RENAME = 64, NAMED_SHELF = 65;
     public static final int WIDTH = 320, HEIGHT = 180, FPS = 60, MAX = FPS * 30, BYTES = Protocol.CHUNK_BYTES;
     private static final int HEADER = 20;
     public static final UUID NONE = new UUID(0, 0);
+
+    public static boolean opcode(int code) {
+        return code >= HELLO && code <= SELECT || code >= NAMES && code <= NAMED_SHELF;
+    }
 
     public Video {
         boolean valid = switch (kind) {
             case ADAPT -> value == 180 || value == 360 || value == 720;
             case COPY -> value < MAX && value > 0 && image != null && image.length == 2 && copies(image) < value;
-            case SHELF, SELECT -> value == 0 || value == 1;
+            case NAMES -> value == 0;
+            case UPLOAD_TITLE, RENAME -> value == 0 && ClipName.decode(image) != null;
+            case NAMED_SHELF, SHELF, SELECT -> value == 0 || value == 1;
             case SHARE -> value >= 64 && value <= 1024;
             case OFFSET -> value >= 0 && value < MAX;
             case HD_CAPABLE, HD_WATCH, CAPABLE, WATCH, MISS, PROBE, CANCEL, HELLO, SUBSCRIBE, READY, STOP, REPEAT_SUPPORTED -> value == 0;
@@ -41,7 +49,7 @@ public record Video(int kind, UUID id, int value, byte[] image) {
             default -> false;
         };
         if (!valid || id == null || image == null || image.length > BYTES
-                || (kind == COPY || kind == SHELF || kind == HD_FIRST || kind == HD_LAST || kind == HD_FRAME || kind == UPLOAD || kind == FRAME || kind == WIDE_FRAME || kind == BUFFER || kind == CLOCK || kind == REPEAT) != (image.length > 0))
+                || (kind == UPLOAD_TITLE || kind == RENAME || kind == NAMED_SHELF || kind == COPY || kind == SHELF || kind == HD_FIRST || kind == HD_LAST || kind == HD_FRAME || kind == UPLOAD || kind == FRAME || kind == WIDE_FRAME || kind == BUFFER || kind == CLOCK || kind == REPEAT) != (image.length > 0))
             throw new IllegalArgumentException("短片消息越界");
     }
 

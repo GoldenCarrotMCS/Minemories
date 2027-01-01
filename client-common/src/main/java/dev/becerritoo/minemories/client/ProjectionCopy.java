@@ -10,7 +10,6 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
 import java.nio.file.*;
-import java.util.Comparator;
 import java.util.List;
 
 final class ProjectionCopy {
@@ -19,10 +18,12 @@ final class ProjectionCopy {
     static List<Path> choices(Path directory) throws IOException {
         if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) return List.of();
         try (var files = Files.list(directory)) {
-            return files.filter(path -> path.getFileName().toString().matches(
-                            "MIRA_\\d{4}-\\d\\d-\\d\\d_\\d\\d\\.\\d\\d\\.\\d\\d(_\\d+)?\\.avi"))
+            return files.filter(path -> LocalClip.read(path) != null)
                     .filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
-                    .sorted(Comparator.reverseOrder()).limit(30).toList();
+                    .map(path -> java.util.Map.entry(path, LocalClip.modified(path)))
+                    .sorted(java.util.Map.Entry.<Path, java.nio.file.attribute.FileTime>comparingByValue()
+                            .thenComparing(java.util.Map.Entry::getKey).reversed())
+                    .limit(30).map(java.util.Map.Entry::getKey).toList();
         }
     }
 

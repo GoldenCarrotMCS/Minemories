@@ -1,6 +1,7 @@
 package dev.becerritoo.minemories.paper;
 
 import dev.becerritoo.minemories.common.Video;
+import dev.becerritoo.minemories.common.ClipName;
 import dev.becerritoo.minemories.common.VideoShelf;
 import dev.becerritoo.minemories.common.WideFrame;
 import dev.becerritoo.minemories.common.PhotoResize;
@@ -13,14 +14,21 @@ final class VideoLibrary {
     static final int PERSONAL = VideoShelf.LIMIT, TOTAL = 100;
     private static final int LEGACY = 0x4d4d5601, MAGIC = 0x4d4d5602;
     private final Path folder;
-    VideoLibrary(Path folder) { this.folder = folder; }
+    private final PlaybackCache cache;
+    private long fullLoads;
+    synchronized long fullLoads() { return fullLoads; }
+    VideoLibrary(Path folder) { this(folder, 64L << 20); }
+    VideoLibrary(Path folder, long budget) { this.folder = folder; cache = new PlaybackCache(budget); }
 
-    record Clip(UUID owner, UUID id) {
+    record Clip(UUID owner, UUID id, ClipName label) {
+        Clip(UUID owner, UUID id) { this(owner, id, ClipName.legacy(id)); }
+        Clip named(ClipName name) { return new Clip(owner, id, name); }
         String name() { return owner + "_" + id + ".mmv"; }
     }
 
     static final class Upload {
         final UUID transfer;
+        String title;
         final int fps;
         final WideFrame format;
         private Video prefix;
@@ -94,11 +102,41 @@ final class VideoLibrary {
                 if (name.length() != 77 || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) continue;
                 try {
                     var clip = new Clip(UUID.fromString(name.substring(0, 36)), UUID.fromString(name.substring(37, 73)));
-                    if (name.equals(clip.name())) result.put(clip.id(), clip);
+                    if (name.equals(clip.name())) result.put(clip.id(), readLabel(clip));
                 } catch (IllegalArgumentException ignored) { }
             }
         }
         return result;
+    }
+
+    private Path metadata(Clip clip) { return folder.resolve(clip.name() + ".name"); }
+
+    private Clip readLabel(Clip clip) {
+        Path path = metadata(clip);
+        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) return clip;
+        try (var in = new DataInputStream(Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS))) {
+            if (Files.size(path) > 148) return clip;
+            var name = new ClipName(in.readUTF(), in.readUTF());
+            if (in.read() == -1) return clip.named(name);
+        } catch (IOException | IllegalArgumentException ignored) { /* 缺少题名不影响播放。 */ }
+        return clip;
+    }
+
+    void rename(Clip clip) throws IOException {
+        if (!Files.isRegularFile(folder.resolve(clip.name()), LinkOption.NOFOLLOW_LINKS))
+            throw new IOException("短片已不存在");
+        writeLabel(clip);
+    }
+
+    private void writeLabel(Clip clip) throws IOException {
+        var temp = Files.createTempFile(folder, "name-", ".part");
+        try {
+            try (var out = output(temp)) {
+                out.writeUTF(clip.label.title());
+                out.writeUTF(clip.label.author());
+            }
+            Files.move(temp, metadata(clip), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally { Files.deleteIfExists(temp); }
     }
 
     void save(Clip clip, Upload upload) throws IOException {
@@ -106,6 +144,7 @@ final class VideoLibrary {
         var temp = Files.createTempFile(folder, "upload-", ".part");
         Path second = null, third = null;
         boolean installed = false, installedHd = false;
+        var prepared = new PlaybackCache.Builder(upload, cache.budget);
         try {
             if (upload.format != null) second = Files.createTempFile(folder, "wide-", ".part");
             if (upload.format == WideFrame.HD) third = Files.createTempFile(folder, "hd-", ".part");
@@ -131,6 +170,7 @@ final class VideoLibrary {
                         } else clean = Video.jpeg(Video.read(frame));
                         previous = frame;
                     }
+                    prepared.append(clean, large, full);
                     out.writeInt(clean.length);
                     out.write(clean);
                     if (wide != null) {
@@ -152,8 +192,10 @@ final class VideoLibrary {
                 Files.move(third, hdPath(clip), StandardCopyOption.ATOMIC_MOVE);
                 installedHd = true;
             }
+            writeLabel(clip);
             Files.move(temp, folder.resolve(clip.name()), StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException failure) {
+            Files.deleteIfExists(metadata(clip));
             if (installedHd) Files.deleteIfExists(hdPath(clip));
             if (installed) Files.deleteIfExists(sidecar(clip));
             throw failure;
@@ -161,6 +203,11 @@ final class VideoLibrary {
             Files.deleteIfExists(temp);
             if (second != null) Files.deleteIfExists(second);
             if (third != null) Files.deleteIfExists(third);
+        }
+        var compiled = prepared.finish();
+        if (compiled != null) {
+            try { cache.install(source(clip), compiled); }
+            catch (IOException ignored) { /* 已完成存盘，首次放映时再加载。 */ }
         }
     }
 
@@ -182,11 +229,21 @@ final class VideoLibrary {
 
     Copies copies(Clip clip) throws IOException { return copies(clip, false); }
 
-    Copies copies(Clip clip, boolean enableHd) throws IOException {
+    private PlaybackCache.Source source(Clip clip) throws IOException {
+        return PlaybackCache.Source.inspect(folder.resolve(clip.name()), sidecar(clip), hdPath(clip));
+    }
+
+    synchronized Copies copies(Clip clip, boolean enableHd) throws IOException {
+        var source = source(clip);
+        var cached = cache.lookup(source, enableHd);
+        if (cached != null) return cached;
+        fullLoads++;
         var standard = load(clip);
         var wide = optional(sidecar(clip), standard, WideFrame.WIDE);
         var hd = enableHd && wide != null ? optional(hdPath(clip), standard, WideFrame.HD) : null;
-        return new Copies(standard, wide, hd);
+        var result = new Copies(standard, wide, hd);
+        cache.install(source, result);
+        return result;
     }
 
     private byte[][] optional(Path file, Video.Movie standard, WideFrame format) {
@@ -213,7 +270,10 @@ final class VideoLibrary {
         return new Header(fps, count);
     }
 
-    VideoShelf.Entry preview(Clip clip) throws IOException {
+    synchronized VideoShelf.Entry preview(Clip clip) throws IOException {
+        var source = source(clip);
+        var cover = cache.cover(source);
+        if (cover != null) return cover;
         Path path = folder.resolve(clip.name());
         try (var in = new DataInputStream(Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS))) {
             var header = readHeader(in);
@@ -224,7 +284,9 @@ final class VideoLibrary {
             long size = Files.size(path);
             for (var extra : List.of(sidecar(clip), hdPath(clip)))
                 if (Files.isRegularFile(extra, LinkOption.NOFOLLOW_LINKS)) size += Files.size(extra);
-            return VideoShelf.Entry.make(clip.id(), header.count, header.fps, size, frame);
+            var entry = VideoShelf.Entry.make(clip.id(), header.count, header.fps, size, frame);
+            cache.cover(source, entry);
+            return entry;
         }
     }
 
@@ -267,7 +329,9 @@ final class VideoLibrary {
         } finally { reader.dispose(); }
     }
 
-    void delete(Clip clip) throws IOException {
+    synchronized void delete(Clip clip) throws IOException {
+        cache.remove(folder.resolve(clip.name()));
+        Files.deleteIfExists(metadata(clip));
         Files.deleteIfExists(hdPath(clip));
         Files.deleteIfExists(sidecar(clip));
         Files.deleteIfExists(folder.resolve(clip.name()));

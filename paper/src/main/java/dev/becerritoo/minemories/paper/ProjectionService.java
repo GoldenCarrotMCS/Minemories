@@ -2,6 +2,7 @@ package dev.becerritoo.minemories.paper;
 
 import dev.becerritoo.minemories.common.Protocol;
 import dev.becerritoo.minemories.common.Video;
+import dev.becerritoo.minemories.common.ClipName;
 import dev.becerritoo.minemories.common.VideoShelf;
 import dev.becerritoo.minemories.common.WideFrame;
 import dev.becerritoo.minemories.paper.VideoLibrary.Clip;
@@ -32,7 +33,8 @@ final class ProjectionService {
     private final Set<UUID> buffered = new HashSet<>();
     private final Map<UUID, Gallery> galleries = new HashMap<>();
     private final Set<UUID> pending = new HashSet<>();
-    private final Map<UUID, Long> browseAfter = new HashMap<>();
+    private final Map<UUID, Long> browseAfter = new HashMap<>(), renameAfter = new HashMap<>();
+    private final Set<UUID> named = new HashSet<>(), renaming = new HashSet<>();
     private boolean ready, closed, loading;
     private Show show;
 
@@ -79,6 +81,16 @@ final class ProjectionService {
         catch (IllegalArgumentException bad) { return; }
         long now = System.nanoTime();
         switch (part.kind()) {
+            case Video.NAMES -> named.add(who);
+            case Video.UPLOAD_TITLE -> {
+                var upload = uploads.get(who);
+                if (upload != null && upload.transfer.equals(part.id()) && !interrupted.contains(who))
+                    upload.title = ClipName.decode(part.image());
+            }
+            case Video.RENAME -> {
+                if (active(player)) command(player, new String[]{"video", "rename", part.id().toString(),
+                        ClipName.decode(part.image())});
+            }
             case Video.SELECT -> {
                 var clip = clips.get(part.id());
                 if (active(player) && Access.PLAY.allowed(player) && clip != null && who.equals(clip.owner())
@@ -168,13 +180,15 @@ final class ProjectionService {
                     result(player, upload.transfer, false, "上传中止，请检查帧顺序和权限");
                     return;
                 }
-                var clip = new Clip(who, UUID.randomUUID());
+                String title = upload.title != null ? upload.title : java.time.LocalDateTime.now()
+                        .format(java.time.format.DateTimeFormatter.ofPattern("'短片 'yyyy-MM-dd HH.mm.ss"));
+                var clip = new Clip(who, UUID.randomUUID(), new ClipName(title, ClipName.player(player.getName())));
                 saving.add(who);
                 background(() -> { library.save(clip, upload); return clip; }, stored -> {
                     saving.remove(who);
                     if (stored != null) clips.put(stored.id(), stored);
                     if (player.isOnline()) result(player, upload.transfer, stored != null,
-                            stored == null ? "无效画面或短片保存失败" : "短片已保存 · " + stored.id()
+                            stored == null ? "无效画面或短片保存失败" : "短片已保存 · " + describe(stored) + " · " + code(stored)
                                     + " · /minemories video library");
                 });
             }
@@ -191,6 +205,7 @@ final class ProjectionService {
         upload.discardPartial();
         send(player, Video.signal(Video.OFFSET, upload.transfer, upload.position()));
         send(player, Video.signal(Video.REPEAT_SUPPORTED, upload.transfer, 0));
+        if (named.contains(player.getUniqueId())) send(player, Video.signal(Video.NAMES, upload.transfer, 0));
         send(player, Video.signal(Video.READY, upload.transfer, 0));
     }
 
@@ -207,7 +222,7 @@ final class ProjectionService {
 
     static List<String> actions(org.bukkit.permissions.Permissible player) {
         var result = new ArrayList<String>();
-        if (Access.USE.allowed(player) || Access.VIDEO_ADMIN.allowed(player)) result.addAll(List.of("list", "library", "delete"));
+        if (Access.USE.allowed(player) || Access.VIDEO_ADMIN.allowed(player)) result.addAll(List.of("list", "library", "rename", "delete"));
         if (Access.PLAY.allowed(player)) result.addAll(List.of("play", "frame", "pause", "resume", "loop", "stop", "add", "queue", "clear", "gallery", "next", "move", "drop"));
         else if (Access.VIDEO_ADMIN.allowed(player)) result.add("stop");
         return result;
@@ -217,8 +232,43 @@ final class ProjectionService {
         return clip.owner().equals(player.getUniqueId()) || Access.VIDEO_ADMIN.allowed(player);
     }
 
+    private ClipName name(Clip clip) {
+        var online = Bukkit.getPlayer(clip.owner());
+        return online == null ? clip.label() : new ClipName(clip.label().title(), ClipName.player(online.getName()));
+    }
+
+    private String describe(Clip clip) {
+        var label = name(clip);
+        return "《" + label.title() + "》 · " + label.author();
+    }
+
+    private String describe(Gallery.Work work) {
+        var clip = clips.get(work.id());
+        return work.photo() == null && work.festival() == null && clip != null ? describe(clip) : work.label();
+    }
+
+    static UUID resolve(Collection<UUID> ids, String input) {
+        String key = input.toLowerCase(Locale.ROOT);
+        if (key.length() < 8 || key.length() > 36) return null;
+        UUID match = null;
+        for (var id : ids) {
+            if (!id.toString().startsWith(key)) continue;
+            if (match != null) return null;
+            match = id;
+        }
+        return match;
+    }
+
+    UUID resolve(String input) { return resolve(clips.keySet(), input); }
+
+    private String code(Clip clip) {
+        String id = clip.id().toString();
+        String prefix = id.substring(0, 8);
+        return resolve(prefix) == null ? id : prefix;
+    }
+
     List<String> ids(Player player) {
-        return clips.values().stream().filter(c -> owns(player, c)).map(c -> c.id().toString()).sorted().toList();
+        return clips.values().stream().filter(c -> owns(player, c)).map(this::code).sorted().toList();
     }
 
     void command(Player player, String[] args) {
@@ -237,9 +287,10 @@ final class ProjectionService {
         if (action.equals("library")) player.sendMessage("§e缩略图需要 dev.64 配套模组，已切换为列表。");
         if (action.equals("library") || action.equals("list")) {
             player.sendMessage("§6短片 · " + String.join(" / ", allowed) + " · 背屏 Y 选片，Shift+Y 上传");
+            player.sendMessage("§7/minemories video rename 编号 新片名");
             for (var id : ids(player)) {
-                var clip = clips.get(UUID.fromString(id));
-                player.sendMessage("§f" + id + (Access.VIDEO_ADMIN.allowed(player) ? " §7作者 " + clip.owner() : ""));
+                var clip = clips.get(resolve(id));
+                player.sendMessage("§f" + describe(clip) + " §7· " + id);
             }
             return;
         }
@@ -275,7 +326,7 @@ final class ProjectionService {
             var works = gallery.program();
             if (action.equals("queue"))
                 player.sendMessage("§6展厅 · " + String.join(" → ", java.util.stream.IntStream.range(0,works.size())
-                        .mapToObj(i -> (i+1)+" · "+works.get(i).label()).toList()));
+                        .mapToObj(i -> (i+1)+" · "+describe(works.get(i))).toList()));
             else start(player, works, true);
             return;
         }
@@ -283,15 +334,20 @@ final class ProjectionService {
             addPhoto(player);
             return;
         }
-        if (action.equals("play") || action.equals("frame") || action.equals("delete") || action.equals("add")) {
-            Clip clip = null;
-            try { if (args.length == 3) clip = clips.get(UUID.fromString(args[2])); }
-            catch (IllegalArgumentException ignored) { }
+        if (action.equals("play") || action.equals("frame") || action.equals("delete") || action.equals("add") || action.equals("rename")) {
+            boolean rename = action.equals("rename");
+            if (rename && args.length < 4) { player.sendMessage("§e/minemories video rename 编号 新片名"); return; }
+            Clip clip = rename || args.length == 3 ? clips.get(resolve(args[2])) : null;
             if (clip == null || !owns(player, clip) || deleting.contains(clip.id())) {
                 player.sendMessage("§e请使用 /minemories video list 中的有效短片编号。");
                 return;
             }
-            if (action.equals("delete")) remove(player, clip);
+            if ((rename || action.equals("delete")) && renaming.contains(clip.id())) {
+                player.sendMessage("§e正在保存片名，请稍候。");
+                return;
+            }
+            if (rename) rename(player, clip, String.join(" ", Arrays.copyOfRange(args, 3, args.length)).strip());
+            else if (action.equals("delete")) remove(player, clip);
             else if (action.equals("add")) {
                 if (!who.equals(clip.owner())) player.sendMessage("§e只能加入自己的作品。");
                 else enqueue(player, Gallery.Work.movie(clip.id()));
@@ -324,6 +380,25 @@ final class ProjectionService {
                 player.sendMessage(show.paused ? "§a已暂停。" : "§a已继续。");
             }
         }
+    }
+
+    private void rename(Player player, Clip clip, String title) {
+        if (!ClipName.valid(title)) { player.sendMessage("§e请输入 1–24 字片名，避免特殊符号。"); return; }
+        var who = player.getUniqueId();
+        long now = System.nanoTime();
+        if (renaming.size() >= 4 || now < renameAfter.getOrDefault(who, Long.MIN_VALUE)) {
+            player.sendMessage("§e片库忙，请稍后再试。");
+            return;
+        }
+        var updated = clip.named(new ClipName(title, name(clip).author()));
+        renameAfter.put(who, now + 1_000_000_000L);
+        renaming.add(clip.id());
+        background(() -> { library.rename(updated); return updated; }, saved -> {
+            renaming.remove(clip.id());
+            if (saved != null) clips.put(saved.id(), saved);
+            if (player.isOnline()) player.sendMessage(saved == null ? "§c片名保存失败，原名保留。"
+                    : "§a已改名 · " + describe(saved) + " · " + code(saved));
+        });
     }
 
     private void remove(Player player, Clip clip) {
@@ -371,7 +446,8 @@ final class ProjectionService {
             if (entries != null) entries.removeIf(e -> !clips.containsKey(e.id()) || deleting.contains(e.id()));
             if (entries == null || entries.isEmpty()) { player.sendMessage("§e封面不可用，请使用 video list。"); return; }
             if (entries.size() < mine.size()) player.sendMessage("§e已略过不可用的录像。");
-            try { send(player, new VideoShelf(entries).packet(Access.PLAY.allowed(player))); }
+            entries.replaceAll(entry -> entry.named(name(clips.get(entry.id()))));
+            try { send(player, new VideoShelf(entries).packet(Access.PLAY.allowed(player), named.contains(who))); }
             catch (java.io.IOException e) { player.sendMessage("§e目录读取失败。"); }
         });
     }
@@ -414,7 +490,7 @@ final class ProjectionService {
 
     private void enqueue(Player player, Gallery.Work work) {
         var gallery = galleries.computeIfAbsent(player.getUniqueId(), ignored -> new Gallery());
-        if (gallery.add(work)) player.sendMessage("§a已加入 " + work.label() + " · " + gallery.program().size()
+        if (gallery.add(work)) player.sendMessage("§a已加入 " + describe(work) + " · " + gallery.program().size()
                 + "/" + Gallery.LIMIT + (work.photo() == null ? "" : work.photo().full()
                 ? " · 展览将公开完整原画幅，包括相纸裁切外的区域" : " · 旧相纸仅展示裁切范围")
                 + "。瞄准墙贴执行 /minemories video gallery 公开展览。");
@@ -491,9 +567,9 @@ final class ProjectionService {
             next.fps = copies.standard().fps();
             next.start = System.nanoTime() + 1_000_000_000L;
             host.sendMessage(next.gallery ? "§a公开展览 " + (next.index + 1) + "/" + next.program.size() + " · "
-                    + work.label() + " · /minemories video next | pause | resume | loop | stop"
+                    + describe(work) + " · /minemories video next | pause | resume | loop | stop"
                     : (next.loop ? "§a动态相框 · 循环至多 10 分钟 · " : "§a预缓冲 1 秒 · ") + (next.hd != null ? "720p 可用 · " : next.wide != null ? "360p 可用 · " : "180p · ")
-                    + next.fps + " FPS · /minemories video pause | resume | loop | stop");
+                    + next.fps + " FPS · " + describe(work) + " · /minemories video pause | resume | loop | stop");
         });
     }
 
@@ -801,8 +877,10 @@ final class ProjectionService {
         modern.remove(id);
         hdViewers.remove(id);
         ceilings.remove(id);
+        named.remove(id);
         galleries.remove(id);
         browseAfter.remove(id);
+        renameAfter.remove(id);
         probes.remove(id);
         if (uploads.containsKey(id) && interrupted.add(id)) {
             deadlines.put(id, System.nanoTime() + 90_000_000_000L);
@@ -813,7 +891,7 @@ final class ProjectionService {
         if (show != null) { show.audience.remove(id); show.streams.remove(id); }
     }
 
-    boolean busy() { return loading || !pending.isEmpty() || !saving.isEmpty() || !deleting.isEmpty() || !uploads.isEmpty(); }
+    boolean busy() { return loading || !renaming.isEmpty() || !pending.isEmpty() || !saving.isEmpty() || !deleting.isEmpty() || !uploads.isEmpty(); }
 
     void close() {
         closed = true;

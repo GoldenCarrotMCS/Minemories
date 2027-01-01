@@ -40,11 +40,15 @@ final class ClipWriter {
     }
 
     ClipWriter(Path folder, CaptureOrientation orientation, LongSupplier available, CinemaFrame framing) {
+        this(folder, orientation, available, framing, null);
+    }
+
+    ClipWriter(Path folder, CaptureOrientation orientation, LongSupplier available, CinemaFrame framing, String author) {
         this.orientation = orientation;
         this.framing = framing;
         // 正常退出时让写入线程补完索引。它只接收有界队列，不调用游戏或 GPU 接口。
         Thread.ofPlatform().name("MIRA video").daemon(false).start(() -> {
-            try { result.complete(write(folder, available)); }
+            try { result.complete(write(folder, available, author)); }
             catch (Throwable error) { result.completeExceptionally(error); }
             finally { codecs.shutdownNow(); ready.complete(null); }
         });
@@ -92,8 +96,8 @@ final class ClipWriter {
     private static final ThreadLocal<BufferedImage> IMAGES = ThreadLocal.withInitial(
             () -> new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_3BYTE_BGR));
 
-    private Result write(Path folder, LongSupplier available) throws Exception {
-        try (var avi = new MjpegAvi(folder, available)) {
+    private Result write(Path folder, LongSupplier available, String author) throws Exception {
+        try (var avi = new MjpegAvi(folder, available, author)) {
             if (available.getAsLong() <= RESERVE) return new Result(null, 0, 0, true, false);
             for (int n = 0; n < SLOTS; n++) free.add(new byte[WIDTH * HEIGHT * 4]);
             ready.complete(null);

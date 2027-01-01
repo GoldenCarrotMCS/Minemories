@@ -6,6 +6,7 @@ import com.mojang.renderpearl.api.textures.FilterMode;
 import dev.becerritoo.minemories.client.net.NetworkBridge;
 import dev.becerritoo.minemories.client.net.UploadPacer;
 import dev.becerritoo.minemories.common.Video;
+import dev.becerritoo.minemories.common.ClipName;
 import dev.becerritoo.minemories.common.WideFrame;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -22,7 +23,7 @@ public final class VideoClient {
     private static DynamicTexture texture;
     private static int textureWidth;
     private final WideFrame format;
-    private final String server;
+    private final String server, title;
     private static UUID showing;
     private static PlaybackBuffer playback;
     private static long hello, retry = Long.MIN_VALUE, refresh = Long.MIN_VALUE;
@@ -47,6 +48,7 @@ public final class VideoClient {
 
     private VideoClient(RearScreen owner, Path path, WideFrame format) {
         this.format = format;
+        title = LocalClip.read(path).title();
         if (format == WideFrame.HD) deadline = System.nanoTime() + 300_000_000_000L;
         this.owner = owner;
         var current = Minecraft.getInstance().getCurrentServer();
@@ -115,6 +117,7 @@ public final class VideoClient {
         if ((reported != ceiling || now >= refresh) && Minecraft.getInstance().level != null && now >= retry) {
             retry = now + 500_000_000L;
             if (NetworkBridge.cameraControl(Video.signal(Video.ADAPT, Video.NONE, ceiling))) {
+                NetworkBridge.cameraControl(Video.signal(Video.NAMES, Video.NONE, 0));
                 reported = ceiling;
                 // 插件热重载后，玩家未看向墙贴时也能重新识别录像目录能力。
                 refresh = now + 15_000_000_000L;
@@ -144,6 +147,7 @@ public final class VideoClient {
             int begin = format == WideFrame.HD ? (movie.fps() == 60 ? Video.HD_60 : Video.HD_24)
                     : format != null ? (movie.fps() == 60 ? Video.WIDE_60 : Video.WIDE_24)
                     : (movie.fps() == 60 ? Video.BEGIN_60 : Video.BEGIN_24);
+            NetworkBridge.cameraControl(Video.signal(Video.NAMES, Video.NONE, 0));
             if (!NetworkBridge.cameraControl(Video.signal(begin, transfer, images.length))) fail("上传请求发送失败");
         }
         // 每刻最多三个数据包，等待额度时保留已编码的消息和帧号。
@@ -194,7 +198,11 @@ public final class VideoClient {
                 if (Minecraft.getInstance().gui.screen() instanceof RearScreen rear)
                     rear.videoCapability(packet.id(), packet.kind() == Video.HD_CAPABLE);
             }
-            case Video.SHELF -> VideoShelfScreen.open(packet);
+            case Video.NAMED_SHELF, Video.SHELF -> VideoShelfScreen.open(packet);
+            case Video.NAMES -> {
+                if (sending != null && sending.requested && !sending.ready && packet.id().equals(sending.transfer))
+                    NetworkBridge.cameraControl(ClipName.packet(Video.UPLOAD_TITLE, packet.id(), sending.title));
+            }
             case Video.ACCESS -> {
                 if (Minecraft.getInstance().gui.screen() instanceof RearScreen rear)
                     rear.videoAccess(packet.id(), packet.value() == 1);
@@ -216,7 +224,7 @@ public final class VideoClient {
                 if (packet.kind() == Video.RESULT) {
                     if (packet.value() == 1) interrupted = null;
                     if (Minecraft.getInstance().gui.screen() == sending.owner)
-                        sending.owner.warn(packet.value() == 1 ? "短片已保存 · /minemories video list" : "上传失败 · 请查看提示或稍后重试");
+                        sending.owner.warn(packet.value() == 1 ? "已上传《" + sending.title + "》 · video library" : "上传失败 · 请查看提示或稍后重试");
                     sending = null;
                 } else if (sending.requested && !sending.ready) {
                     var upload = sending.copy.join();
